@@ -441,6 +441,7 @@ private func run() throws {
     })
     // The phone writes a call into its log a moment after the call ends.
     let callLogDelaySeconds = 2.0
+    let callLogRetrySeconds = 5.0
     let menuBar = MenuBar(
         onAnswer: { queue.async { phone.answer() } },
         onEndCall: { queue.async { phone.endCall() } },
@@ -494,6 +495,10 @@ private func run() throws {
         DispatchQueue.main.async {
             callHistoryWindow.callRecords = callRecords
             menuBar.noteCallRecords(callRecords)
+            if menuBar.awaitsMissedCallRecord {
+                // The phone had not written the ring into its log yet. The watch gives up after three minutes.
+                queue.asyncAfter(deadline: .now() + callLogRetrySeconds) { phone.requestCallRecords() }
+            }
         }
     }
     phone.onConnected = { connected in

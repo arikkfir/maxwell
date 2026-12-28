@@ -57,13 +57,16 @@ final class MissedCallWatchTests: XCTestCase {
         let olderMissedCall = record(.missed, secondsAfterRingStart: -120)
         // The log does not show the ring yet: no notice, and the question stays open.
         XCTAssertNil(watch.missedCall(in: [olderMissedCall], at: ringStartDate.addingTimeInterval(22)))
+        XCTAssertTrue(watch.awaitsCallLog)
         let missedCall = record(.missed, secondsAfterRingStart: 1)
         XCTAssertEqual(watch.missedCall(in: [missedCall, olderMissedCall], at: ringStartDate.addingTimeInterval(40)), missedCall)
+        XCTAssertFalse(watch.awaitsCallLog)
     }
 
     func testARingTheLogNeverShowsIsGivenUp() {
         var watch = watchAfterUnansweredRing()
         XCTAssertNil(watch.missedCall(in: [], at: ringStartDate.addingTimeInterval(20 + 181)))
+        XCTAssertFalse(watch.awaitsCallLog)
         XCTAssertNil(watch.missedCall(in: [record(.missed, secondsAfterRingStart: 0)], at: ringStartDate.addingTimeInterval(20 + 182)))
     }
 

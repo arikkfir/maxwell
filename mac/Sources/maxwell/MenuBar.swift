@@ -186,6 +186,12 @@ final class MenuBar: NSObject {
         partyNumber = number
     }
 
+    /// Whether the phone is idle after an unanswered ring that its call log did not show yet. The
+    /// log is then worth asking for again. Read it on the main thread.
+    var awaitsMissedCallRecord: Bool {
+        callState == .idle && missedCallWatch.awaitsCallLog
+    }
+
     /// Takes the phone's recent calls, newest first, and puts up a notice when the call that just
     /// rang unanswered is among them as missed. Call it on the main thread.
     func noteCallRecords(_ callRecords: [CallRecord]) {

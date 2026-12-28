@@ -16,6 +16,12 @@ public struct MissedCallWatch {
 
     public init() {}
 
+    /// Whether a ring ended unanswered and the call log has not shown it yet, so that asking the
+    /// phone again is worth it.
+    public var awaitsCallLog: Bool {
+        unansweredRing != nil
+    }
+
     /// Follows the phone's call state. handledOnMac says that the Mac answered or declined the
     /// call that rings, which is then no missed call however it ends.
     public mutating func note(_ callState: Wire.CallState, handledOnMac: Bool, at date: Date) {

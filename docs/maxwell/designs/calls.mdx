@@ -328,7 +328,7 @@ flowchart TD
   newest -->|yes| notice["Banner: who, when, Dismiss, Call Back<br/>Menu bar: Missed call"]
 ```
 
-- **Who decides**: the phone's call log. From the call states alone a call that rang out looks the same as one declined on the Pixel, and the log tells them apart. `MissedCallWatch` remembers when the unanswered ring started and ended, and takes the log's newest call only when its time falls within that ring, a minute either way for the two clocks. An older missed call is therefore never mistaken for this one. While the log does not show the ring yet, the question waits for the next list, for three minutes at most.
+- **Who decides**: the phone's call log. From the call states alone a call that rang out looks the same as one declined on the Pixel, and the log tells them apart. `MissedCallWatch` remembers when the unanswered ring started and ended, and takes the log's newest call only when its time falls within that ring, a minute either way for the two clocks. An older missed call is therefore never mistaken for this one. While the log does not show the ring yet, `maxwell` asks again every five seconds, for three minutes at most.
 - **The notice**: the banner of slice 2, with the caller, the time, Dismiss and Call Back, which dials through the confirmed path. It steps aside while the phone rings or has a call, and returns after. The menu bar item says "Missed call" meanwhile.
 - **One at a time**: a second missed call replaces the first on the banner. Recent Calls shows them all.
 
