@@ -11,6 +11,8 @@ final class MediaPause {
     private static let playPauseKeyCode = 16
 
     private var pausedForCall = false
+    // The programs that played when Maxwell pressed the key for the call.
+    private var pausedProcessIDs: Set<pid_t> = []
 
     /// When Maxwell last pressed the key. macOS counts that press as input, so whoever asks how
     /// long ago the owner touched the Mac must leave it out. Read on the main thread.
@@ -37,17 +39,18 @@ final class MediaPause {
     }
 
     private func pauseIfPlaying() {
-        guard let otherProgramPlays = Self.otherProgramPlaysSound() else {
+        guard let playingProcessIDs = Self.playingProcessIDs() else {
             log("Could not ask the Mac whether something plays: leaving it alone for this call.")
             return
         }
-        guard otherProgramPlays else { return }
+        guard !playingProcessIDs.isEmpty else { return }
         guard CGPreflightPostEventAccess() else {
             log("Something plays on the Mac, but Maxwell may not press keys: it plays on under the call.")
             return
         }
         Self.pressPlayPauseKey()
         pausedForCall = true
+        pausedProcessIDs = playingProcessIDs
         log("Paused what played on the Mac for the call.")
     }
 
@@ -55,16 +58,21 @@ final class MediaPause {
         guard pausedForCall else { return }
         pausedForCall = false
         // Sound from another program means the owner started it again by hand: a second press would stop it.
-        guard Self.otherProgramPlaysSound() == false, CGPreflightPostEventAccess() else {
+        guard Self.playingProcessIDs()?.isEmpty == true, CGPreflightPostEventAccess() else {
             log("Left the Mac's player alone after the call: something plays already, or the Mac would not say.")
+            return
+        }
+        // With the paused player gone, the key would start whichever player macOS turns to next.
+        guard pausedProcessIDs.contains(where: { kill($0, 0) == 0 }) else {
+            log("Left the Mac's player alone after the call: what Maxwell paused has quit.")
             return
         }
         Self.pressPlayPauseKey()
         log("Resumed what Maxwell paused for the call.")
     }
 
-    /// Whether a program other than Maxwell sends sound to an output now, or nil when CoreAudio will not say.
-    private static func otherProgramPlaysSound() -> Bool? {
+    /// The programs other than Maxwell that send sound to an output now, or nil when CoreAudio will not say.
+    private static func playingProcessIDs() -> Set<pid_t>? {
         let systemObjectID = AudioObjectID(kAudioObjectSystemObject)
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyProcessObjectList,
@@ -75,11 +83,11 @@ final class MediaPause {
         var processObjectIDs = [AudioObjectID](repeating: 0, count: Int(byteCount) / MemoryLayout<AudioObjectID>.size)
         guard AudioObjectGetPropertyData(systemObjectID, &address, 0, nil, &byteCount, &processObjectIDs) == noErr else { return nil }
         let ownProcessID = ProcessInfo.processInfo.processIdentifier
-        return processObjectIDs.prefix(Int(byteCount) / MemoryLayout<AudioObjectID>.size).contains { processObjectID in
+        return Set(processObjectIDs.prefix(Int(byteCount) / MemoryLayout<AudioObjectID>.size).compactMap { processObjectID in
             // A program that left between the two questions answers neither, and plays nothing.
-            property(kAudioProcessPropertyIsRunningOutput, of: processObjectID, initialValue: UInt32(0)) == 1
-                && property(kAudioProcessPropertyPID, of: processObjectID, initialValue: pid_t(0)).map { $0 != ownProcessID } == true
-        }
+            guard property(kAudioProcessPropertyIsRunningOutput, of: processObjectID, initialValue: UInt32(0)) == 1 else { return nil }
+            return property(kAudioProcessPropertyPID, of: processObjectID, initialValue: pid_t(0)).flatMap { $0 == ownProcessID ? nil : $0 }
+        })
     }
 
     private static func property<Value: BitwiseCopyable>(_ selector: AudioObjectPropertySelector, of objectID: AudioObjectID, initialValue: Value) -> Value? {
