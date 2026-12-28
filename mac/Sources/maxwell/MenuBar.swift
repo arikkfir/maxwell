@@ -46,7 +46,6 @@ final class MenuBar: NSObject {
     // Set by a click and kept while the phone rings on, so that a later report of the same ringing
     // call, such as the one that brings its number, does not offer the buttons again.
     private var ringRequestSent = false
-    private var ringsDuringCall = false
     private var phoneConnected = false
     private var callState = Wire.CallState.idle
     private var ringingNumber = ""
@@ -139,10 +138,14 @@ final class MenuBar: NSObject {
         dialItem.isEnabled = callState == .idle && phoneConnected
         showInstalledAppState()
         ringPanel?.close()
-        ringPanel = callState == .ringing && !ringRequestSent && !ringsDuringCall ? makeRingPanel(caller: caller) : nil
+        ringPanel = callState == .ringing && !ringRequestSent ? makeRingPanel(caller: caller) : nil
+        if ringsDuringCall, let ringPanel, let callBannerFrame = callBanner.makeRoomBelow() {
+            // Under the call's banner, which keeps its place and its buttons.
+            ringPanel.setFrameTopLeftPoint(NSPoint(x: callBannerFrame.maxX - ringPanel.frame.width, y: callBannerFrame.minY - 8))
+        }
         ringPanel?.orderFrontRegardless()
         // A second call does not ring over the call in progress, and the Pixel only beeps for it.
-        ringSound.ringing = ringPanel != nil
+        ringSound.ringing = ringPanel != nil && !ringsDuringCall
         if callState != .ringing {
             ringPlaceDecided = false
         } else if !ringPlaceDecided && !ringsDuringCall {

@@ -66,6 +66,13 @@ final class CallBanner: NSObject {
         showDuration()
     }
 
+    /// Makes room under the banner for a second call's banner, and says where the banner is, or
+    /// nil while it does not show.
+    func makeRoomBelow() -> NSRect? {
+        hideKeypad()
+        return panel?.frame
+    }
+
     func hide() {
         durationTimer?.invalidate()
         durationTimer = nil

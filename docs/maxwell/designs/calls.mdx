@@ -52,6 +52,7 @@ Two spikes settled the route. Their tools and results are in `spikes/`.
 | 9. Pause for a call | Music or a video on the Mac pauses for a call and resumes after it. | [KFIRS-842](https://cobranch.app/kfirs/issues/KFIRS-842) |
 | 10. Recent calls | A window lists the Pixel's recent calls and calls one back. | [KFIRS-843](https://cobranch.app/kfirs/issues/KFIRS-843) |
 | 11. Missed call notice | A call nobody answered leaves a banner with Call Back. | [KFIRS-844](https://cobranch.app/kfirs/issues/KFIRS-844) |
+| 12. Second call | A call that arrives during a call can be answered, declined or merged from the Mac. | [KFIRS-845](https://cobranch.app/kfirs/issues/KFIRS-845) |
 
 ## Design of slice 1
 
@@ -331,6 +332,14 @@ flowchart TD
 - **Who decides**: the phone's call log. From the call states alone a call that rang out looks the same as one declined on the Pixel, and the log tells them apart. `MissedCallWatch` remembers when the unanswered ring started and ended, and who rang. It takes the log's newest call that can be that ring: one whose time falls within the ring, a minute either way for the two clocks, that is no outgoing call, that has the ring's number when both are known, that is newer than the log's newest call when the ring began, and that settled no earlier ring. Rings wait side by side, so a second ring does not cost the first its notice. A ring during a call counts too, since it ends in the same state whether it was answered or gave up. While the log does not show the ring yet, `maxwell` asks again every five seconds, for three minutes at most after the phone went idle.
 - **The notice**: the banner of slice 2, with the caller, the time, Dismiss and Call Back, which dials through the confirmed path. It steps aside while the phone rings or has a call, and returns after. The menu bar item says "Missed call" meanwhile.
 - **One at a time**: a second missed call replaces the first on the banner. Recent Calls shows them all.
+
+## Design of slice 12
+
+This slice has its first part only: where a second call shows.
+
+- **The second call's banner** shows under the banner of the call in progress, which keeps its buttons. An open keypad closes to make room.
+- **No ring**: the Mac does not ring over a call, and does not ask the Pixel for silence, since the Pixel only beeps for a waiting call.
+- **Still open**: what Answer and Decline do to the first call through telecom, and how the Mac swaps and merges two calls, which Android gives only to the phone's own call screen. They wait for a test with two real calls.
 
 ## Decisions
 
