@@ -490,6 +490,10 @@ private func run() throws {
         DispatchQueue.main.async { callHistoryWindow.callRecords = callRecords }
     }
     phone.onConnected = { connected in
+        if connected {
+            // So that a Recent Calls window, open or opened while the phone was away, is never left stale.
+            phone.requestCallRecords()
+        }
         DispatchQueue.main.async {
             if !connected {
                 mediaPause.callInProgress = false

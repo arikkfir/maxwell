@@ -79,9 +79,17 @@ final class RecentCalls {
     // The body of one call message: its kind, when it started in milliseconds, how long it lasted
     // in seconds, then the number, which is empty for a caller who withheld it.
     private static byte[] callBody(String typeText, String dateText, String durationText, String numberText) {
-        int type = Integer.parseInt(typeText);
-        long dateMillis = Long.parseLong(dateText);
-        long durationSeconds = "NULL".equals(durationText) ? 0 : Long.parseLong(durationText);
+        int type;
+        long dateMillis;
+        long durationSeconds;
+        try {
+            type = Integer.parseInt(typeText);
+            dateMillis = Long.parseLong(dateText);
+            durationSeconds = "NULL".equals(durationText) ? 0 : Long.parseLong(durationText);
+        } catch (NumberFormatException e) {
+            // Digits too many for a number: this row is left out, and the others still go.
+            return null;
+        }
         // The call log holds no number, or a negative code, for a caller who withheld it.
         boolean numberWithheld = "NULL".equals(numberText) || numberText.startsWith("-");
         byte[] number = numberWithheld ? new byte[0] : numberText.getBytes(StandardCharsets.UTF_8);
