@@ -28,6 +28,9 @@ final class CallAudio implements AutoCloseable {
     private static final int USAGE_CALL_ASSISTANT = 17;
     private static final int CALL_REDIRECT_PSTN = 1;
     private static final int BUFFERED_FRAME_COUNT = 10;
+    // What waits in the uplink's buffer is delay on the owner's voice, and a buffer that filled once stays full.
+    private static final int UPLINK_BUFFERED_FRAME_COUNT = 4;
+    private static final int DISCARDED_FRAME_LIMIT = 100;
 
     private final AudioManager audioManager;
     private final AudioRecord downlink;
@@ -77,7 +80,7 @@ final class CallAudio implements AutoCloseable {
         invoke(attributes, "setSystemUsage", new Class<?>[] {int.class}, USAGE_CALL_ASSISTANT);
         AudioTrack.Builder builder = new AudioTrack.Builder().setContext(context)
                 .setAudioAttributes(attributes.build()).setAudioFormat(format)
-                .setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(FRAME_BYTES * BUFFERED_FRAME_COUNT);
+                .setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(FRAME_BYTES * UPLINK_BUFFERED_FRAME_COUNT);
         invoke(builder, "setCallRedirectionMode", new Class<?>[] {int.class}, CALL_REDIRECT_PSTN);
         AudioTrack uplink = builder.build();
         if (uplink.getState() != AudioTrack.STATE_INITIALIZED) {
@@ -110,6 +113,19 @@ final class CallAudio implements AutoCloseable {
     /** Reads one frame of the far end's voice, blocking until the modem delivers it. */
     int readDownlink(byte[] frame) {
         return downlink.read(frame, 0, frame.length, AudioRecord.READ_BLOCKING);
+    }
+
+    /**
+     * Discards the far end's voice that queued up before anyone read it. Reading keeps pace with
+     * the modem but never catches up, so what waits at the start would delay the whole call.
+     */
+    void discardQueuedDownlink() {
+        byte[] frame = new byte[FRAME_BYTES];
+        for (int frameCount = 0; frameCount < DISCARDED_FRAME_LIMIT; frameCount++) {
+            if (downlink.read(frame, 0, frame.length, AudioRecord.READ_NON_BLOCKING) < frame.length) {
+                return;
+            }
+        }
     }
 
     /** Plays one frame into the call, without waiting: the downlink is the only clock. */

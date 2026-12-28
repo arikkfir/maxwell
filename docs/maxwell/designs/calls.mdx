@@ -83,6 +83,7 @@ sequenceDiagram
 
 - **Format**: 16 kHz, mono, 16-bit PCM, in 20 ms frames, uncompressed. That is 32 kB/s each way, which a home network does not notice.
 - **One clock**: the modem's downlink paces everything. Each downlink frame the agent reads sends one frame to the Mac and plays one frame from the Mac. The Mac absorbs drift in a small jitter buffer.
+- **Delay**: every queue on the way is short, because a queue that fills once stays full for the rest of the call: 80 ms waiting to play on the Mac, 80 ms in the Pixel's uplink buffer, 40 ms of the Mac's frames at the agent. The first call through the Mac's menu ran with 200 ms queues and had a delay of about half a second.
 - **Echo**: the Mac plays the far end on its speakers next to its microphone. `maxwell` runs its audio through Apple's voice processing, which cancels that echo.
 - **Quiet phone**: the `CALL_REDIRECT` audio mode takes the earpiece and the microphone out of the call. The agent also mutes the microphone, as a second guard.
 

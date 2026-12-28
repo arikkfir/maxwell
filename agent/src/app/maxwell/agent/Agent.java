@@ -35,7 +35,7 @@ public final class Agent {
     private static final int OPEN_ATTEMPT_COUNT = 8;
     private static final int OPEN_RETRY_MILLIS = 300;
     // The Mac's frames wait here for the downlink's clock; more than this is delay, so older ones go.
-    private static final int UPLINK_QUEUED_FRAME_COUNT = 5;
+    private static final int UPLINK_QUEUED_FRAME_COUNT = 2;
     private static final int CALL_STATE_CHECK_FRAME_COUNT = 10;
     private static final int UNBRIDGED_CALL_LOG_POLL_COUNT = 8;
 
@@ -197,6 +197,7 @@ public final class Agent {
         try {
             Wire.write(output, Wire.TYPE_CALL_STARTED, silence, 0);
             uplinkFrames.clear();
+            callAudio.discardQueuedDownlink();
             for (long frameCount = 0; reader.isAlive(); frameCount++) {
                 if (frameCount % CALL_STATE_CHECK_FRAME_COUNT == 0) {
                     reportCallState(output);

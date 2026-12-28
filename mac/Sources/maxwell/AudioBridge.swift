@@ -9,7 +9,9 @@ struct AudioBridgeError: Error, CustomStringConvertible {
 /// processing, so the far end does not hear itself echoed from the speakers. main creates one
 /// per call, which keeps the microphone off between calls.
 final class AudioBridge {
-    private static let queuedBufferLimit = 10
+    // Frames waiting to play are delay the far end's voice arrives with, and a queue that filled
+    // once stays full, so it is kept short: 80 ms.
+    private static let queuedBufferLimit = 4
 
     private var engine = AVAudioEngine()
     private var player = AVAudioPlayerNode()
