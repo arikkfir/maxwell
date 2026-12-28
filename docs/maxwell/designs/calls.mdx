@@ -48,6 +48,7 @@ Two spikes settled the route. Their tools and results are in `spikes/`.
 | 5. Move a call | A call in progress moves between the Mac and the Pixel from the menu. | [KFIRS-838](https://cobranch.app/kfirs/issues/KFIRS-838) |
 | 6. See the call | A banner shows who the call is with and how long, with mute, move and hang up. | [KFIRS-839](https://cobranch.app/kfirs/issues/KFIRS-839) |
 | 7. Keypad tones | The banner's keypad sends a key's tone into the call, for automated lines. | [KFIRS-840](https://cobranch.app/kfirs/issues/KFIRS-840) |
+| 8. Ring on the Mac | A call rings on the Mac, and the Pixel stays quiet while its owner is at the Mac. | [KFIRS-841](https://cobranch.app/kfirs/issues/KFIRS-841) |
 
 ## Design of slice 1
 
@@ -110,6 +111,7 @@ One socket, the agent listening on a local abstract socket that adb forwards to 
 | `dial` | Mac to agent | The number to call. Slice 3 |
 | `alive` | Both ways | None. Each side sends it every two seconds, so the other can tell a dead connection from a quiet one. Slice 4 |
 | `move call` | Mac to agent | One byte: 0 for the phone, 1 for the Mac. Slice 5 |
+| `silence ringer` | Mac to agent | None. Slice 8 |
 
 ## Design of slice 2
 
@@ -246,12 +248,29 @@ sequenceDiagram
 - **Only on the Mac**: with the call on the Pixel the keypad button is off, and the phone's own keypad serves.
 - Which key was pressed is never logged, since keys spell PINs and account numbers.
 
+## Design of slice 8
+
+A call should ring where its owner is, and from one device.
+
+```mermaid
+flowchart TD
+  ring["The phone rings"] --> mac["The Mac shows the banner and rings"]
+  mac --> used{"Mac touched in the<br/>last five minutes?"}
+  used -->|yes| silent["silence ringer: the Pixel rings on in silence"]
+  used -->|no| both["The Pixel rings too"]
+```
+
+- **The Mac's ring**: `RingSound` plays a system sound through the selected output every two seconds while the ringing banner shows, and stops with it.
+- **The Pixel's ring**: `maxwell` sends `silence ringer` once for each ringing call, and the agent asks telecom to silence the ringer, as the volume key does when the phone rings. Only that call's ring and vibration stop: the ringer volume and Do Not Disturb are untouched, and the next call rings as usual.
+- **Away from the Mac**: when no key, pointer or scroll has reached the Mac for five minutes, `maxwell` does not ask, so a phone in a pocket still rings. The Mac rings either way.
+
 ## Decisions
 
 | Decision | Why | Rejected |
 | --- | --- | --- |
 | Audio leaves through the Pixel, over the network | It works on this phone, and nothing touches the Mac's Bluetooth | Apple's hands-free API, which refuses the voice link. A USB Bluetooth adapter with BTstack: macOS may switch its Bluetooth to a plugged-in controller, and libusb access has panicked the kernel on macOS 26 and 27. BTstack on the built-in radio, which disconnects the keyboard and mouse |
 | The agent runs as the shell user under `app_process`, started over adb | The shell user holds `CALL_AUDIO_INTERCEPTION`. The Mac already needs adb for the clipboard, so nothing else is installed on the Pixel | Shizuku, a second app to install and to start by hand after each restart. Root |
+| The Pixel is silenced for one call at a time, and only with the owner at the Mac | A call must never be missed because the Mac was on. Telecom's own silencing leaves every setting as it was | Lowering the ring volume or turning Do Not Disturb on while Maxwell is connected, which silences the phone for an owner who walked away and stays wrong after a crash |
 | Key tones travel in the call's audio | The agent already plays the Mac's audio into the call, so it needs nothing new on the Pixel. Whether every network and line hears a tone through the voice codec is an open question | Telecom's own key tones, which only the phone's in-call app may send. Pressing the keys of the Pixel's call screen with `input`, which needs that screen in front with its keypad open |
 | Audio travels inside adb | adb's wireless debugging is paired, authenticated and encrypted, and the Pixel opens no port of its own | A socket of our own on the network, which needs its own pairing and encryption |
 | Our own audio builders, with a context attributed to `com.android.shell` | AudioManager's helpers refuse a caller whose package is not the shell's | The helpers alone |

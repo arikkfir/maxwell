@@ -108,6 +108,24 @@ final class CallControl {
         }
     }
 
+    /**
+     * Stops the phone's ring and vibration for the call that rings now, which goes on ringing in
+     * silence. The Mac asks for it while it rings itself with its owner at hand. Nothing else on
+     * the phone changes: the next call rings as usual.
+     */
+    void silenceRinger() {
+        if (state() != STATE_RINGING) {
+            log("Asked to silence the ringer, but the phone is not ringing.");
+            return;
+        }
+        try {
+            telecomManager.silenceRinger();
+            log("Asked telecom to silence the ringer.");
+        } catch (RuntimeException e) {
+            log("Telecom refused to silence the ringer: " + describe(e));
+        }
+    }
+
     /** Ends the active call, or declines the one that rings. */
     void end() {
         if (state() == STATE_IDLE) {

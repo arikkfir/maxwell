@@ -16,8 +16,8 @@ final class WireTests: XCTestCase {
     func testHelloAsTheAgentWritesIt() {
         // Wire.java's writeHello: type 1, length 5, version, then the sample rate as a big-endian int.
         var parser = Wire.Parser()
-        let messages = parser.append(Data([1, 0, 5, 6, 0x00, 0x00, 0x3e, 0x80]))
-        XCTAssertEqual(messages, [.hello(protocolVersion: 6, sampleRate: 16000)])
+        let messages = parser.append(Data([1, 0, 5, 7, 0x00, 0x00, 0x3e, 0x80]))
+        XCTAssertEqual(messages, [.hello(protocolVersion: 7, sampleRate: 16000)])
     }
 
     func testCallStateCarriesTheRingingNumber() {
@@ -56,6 +56,7 @@ final class WireTests: XCTestCase {
     func testAnswerAndEndCallHaveNoBody() {
         XCTAssertEqual(Array(Wire.answer()), [8, 0, 0])
         XCTAssertEqual(Array(Wire.endCall()), [9, 0, 0])
+        XCTAssertEqual(Array(Wire.silenceRinger()), [16, 0, 0])
     }
 
     func testMoveCallNamesThePlace() {
