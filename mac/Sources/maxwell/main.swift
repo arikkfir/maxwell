@@ -206,6 +206,11 @@ private final class Session {
         link?.sendMoveCall(toMac: toMac)
     }
 
+    func setMicrophoneMuted(_ microphoneMuted: Bool) {
+        log(microphoneMuted ? "The microphone is muted." : "The microphone is on again.")
+        audioBridge?.setMicrophoneMuted(microphoneMuted)
+    }
+
     // The phone may be out of reach, so nothing is asked of it here: the next agent's start ends this one.
     private func lose(_ reason: String) {
         guard !closed else { return }
@@ -328,6 +333,10 @@ private final class Phone {
         session?.moveCall(toMac: toMac)
     }
 
+    func setMicrophoneMuted(_ microphoneMuted: Bool) {
+        session?.setMicrophoneMuted(microphoneMuted)
+    }
+
     func dial(_ number: String) {
         guard let session else {
             log("Did not dial: the phone is not connected.")
@@ -382,11 +391,17 @@ private func run() throws {
     let application = NSApplication.shared
     // A menu bar item only: no Dock icon, and it never takes the keyboard from the app in front.
     application.setActivationPolicy(.accessory)
-    let dialWindow = DialWindow(onDial: { number in queue.async { phone.dial(number) } })
+    // Set once the menu bar exists, which is made after the dial window it opens.
+    var onDialled: (String) -> Void = { _ in }
+    let dialWindow = DialWindow(onDial: { number in
+        onDialled(number)
+        queue.async { phone.dial(number) }
+    })
     let menuBar = MenuBar(
         onAnswer: { queue.async { phone.answer() } },
         onEndCall: { queue.async { phone.endCall() } },
         onMoveCall: { toMac in queue.async { phone.moveCall(toMac: toMac) } },
+        onMicrophoneMuted: { microphoneMuted in queue.async { phone.setMicrophoneMuted(microphoneMuted) } },
         onOpenDialWindow: {
             // Asked again at each opening, so a contact added on the phone shows without a restart.
             queue.async { phone.requestContacts() }
@@ -399,6 +414,7 @@ private func run() throws {
             dialWindow.phoneHasCall = callState != .idle
         }
     }
+    onDialled = { number in menuBar.noteDialled(number) }
     phone.onCallOnMac = { callOnMac in
         DispatchQueue.main.async { menuBar.callOnMac = callOnMac }
     }
