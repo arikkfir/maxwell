@@ -86,6 +86,8 @@ public final class Agent {
 
     // Set by the Mac during a call that its owner wants on the phone's own earpiece and microphone.
     private volatile boolean callOnPhone;
+    // Set when the Mac asks for the call, so that a wait for the call's end gives way to taking it over.
+    private volatile boolean macAskedForCall;
 
     private void run() throws IOException {
         // A killed agent must not leave the phone silent in the middle of a call.
@@ -157,6 +159,7 @@ public final class Agent {
                     callControl.dial(new String(message.body, StandardCharsets.UTF_8));
                 } else if (message.type == Wire.TYPE_MOVE_CALL && message.body.length == 1) {
                     callOnPhone = message.body[0] == Wire.CALL_PLACE_PHONE;
+                    macAskedForCall = !callOnPhone;
                     log(callOnPhone ? "Asked to move the call to the phone." : "Asked to move the call to the Mac.");
                 } else if (message.type == Wire.TYPE_LIST_CONTACTS) {
                     // On a thread of its own: reading them takes a moment, and an answer must not wait for it.
@@ -311,15 +314,14 @@ public final class Agent {
         return null;
     }
 
-    // Waits while the call stays on the phone: until it ends, or until the Mac asks for a call that
-    // was moved to the phone. The next call starts on the Mac again.
+    // Waits while the call stays on the phone: until it ends, or until the Mac asks for it, whether
+    // it was moved to the phone or its audio never reached the Mac. The next call starts on the Mac again.
     private void waitForCallEnd(DataOutputStream output, Thread reader) throws IOException, InterruptedException {
-        boolean waitedOnPhone = callOnPhone;
+        macAskedForCall = false;
         while (reader.isAlive() && callActive()) {
-            if (waitedOnPhone && !callOnPhone) {
+            if (macAskedForCall) {
                 return;
             }
-            waitedOnPhone = callOnPhone;
             reportCallState(output);
             Thread.sleep(IDLE_POLL_MILLIS);
         }
