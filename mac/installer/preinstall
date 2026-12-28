@@ -1,0 +1,8 @@
+#!/bin/sh
+# Runs as root before Maxwell.pkg writes the app: the app is replaced while none runs.
+set -eu
+# pkill exits 1 when there was no Maxwell to stop, which is fine.
+pkill -x maxwell || true
+while pgrep -x maxwell >/dev/null; do
+  sleep 0.2
+done
