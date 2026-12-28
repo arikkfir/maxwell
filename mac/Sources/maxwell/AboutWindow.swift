@@ -6,7 +6,7 @@ final class AboutWindow: NSObject {
     private static let links: [(role: String, title: String, address: String)] = [
         ("Built by", "arikkfir.dev", "https://arikkfir.dev"),
         ("Software house", "kfirs.com", "https://www.kfirs.com"),
-        ("Source hosted on", "cobranch.app", "https://cobranch.app"),
+        ("Source hosted on", "cobranch.dev", "https://cobranch.dev"),
     ]
     private static let testedSetups: [(device: String, system: String)] = [
         ("Pixel 11 Pro XL", "Android 17"),
@@ -55,6 +55,7 @@ final class AboutWindow: NSObject {
             linkButton.isBordered = false
             linkButton.contentTintColor = .linkColor
             linkButton.tag = index
+            linkButton.refusesFirstResponder = true
             return [Self.makeRoleLabel(link.role), linkButton]
         }
         let setupRows = Self.testedSetups.map { setup -> [NSView] in
@@ -85,6 +86,8 @@ final class AboutWindow: NSObject {
             content.trailingAnchor.constraint(equalTo: background.trailingAnchor),
         ])
         window.contentView = background
+        // The window takes the height of what it shows: a fixed height stretched the rows apart.
+        window.setContentSize(NSSize(width: 340, height: content.fittingSize.height))
     }
 
     /// Opens the window in front. Maxwell has no Dock icon, so it activates itself.
@@ -106,6 +109,7 @@ final class AboutWindow: NSObject {
         grid.rowSpacing = 6
         grid.column(at: 0).xPlacement = .trailing
         grid.column(at: 1).xPlacement = .leading
+        grid.setContentHuggingPriority(.required, for: .vertical)
         return grid
     }
 
