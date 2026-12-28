@@ -11,8 +11,8 @@ struct AudioBridgeError: Error, CustomStringConvertible {
 final class AudioBridge {
     private static let queuedBufferLimit = 10
 
-    private let engine = AVAudioEngine()
-    private let player = AVAudioPlayerNode()
+    private var engine = AVAudioEngine()
+    private var player = AVAudioPlayerNode()
     private let wireFormat: AVAudioFormat
     private let playFormat: AVAudioFormat
     private let frameByteCount: Int
@@ -34,10 +34,27 @@ final class AudioBridge {
     }
 
     func start() throws {
-        try engine.inputNode.setVoiceProcessingEnabled(true)
-        // Voice processing lowers everything else the Mac plays; keep that to the minimum.
-        engine.inputNode.voiceProcessingOtherAudioDuckingConfiguration =
-            AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
+        do {
+            try startEngine(voiceProcessing: true)
+        } catch {
+            log("Echo cancellation is off: voice processing would not start with these audio devices (\(error)).")
+            stop()
+            engine = AVAudioEngine()
+            player = AVAudioPlayerNode()
+            try startEngine(voiceProcessing: false)
+        }
+    }
+
+    private func startEngine(voiceProcessing: Bool) throws {
+        // The main mixer must exist before voice processing changes the output's format, or the
+        // output unit fails to initialize (-10875).
+        _ = engine.mainMixerNode
+        if voiceProcessing {
+            try engine.inputNode.setVoiceProcessingEnabled(true)
+            // Voice processing lowers everything else the Mac plays; keep that to the minimum.
+            engine.inputNode.voiceProcessingOtherAudioDuckingConfiguration =
+                AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
+        }
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: playFormat)
 
