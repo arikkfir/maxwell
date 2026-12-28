@@ -132,7 +132,12 @@ final class MenuBar: NSObject {
             ringPlaceDecided = true
             // Away from the Mac, the owner hears a call only from the phone, so it keeps its ring.
             let anyInput = CGEventType(rawValue: ~0)!
-            if CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput) < Self.ownerAtMacSeconds {
+            let idleSeconds = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
+            // The play/pause key that Maxwell pressed for a call counts as input too. When nothing
+            // came after it, nobody is known to be at the Mac, and the phone keeps its ring.
+            let ownKeyPressAgeSeconds = MediaPause.lastKeyPressUptimeSeconds.map { ProcessInfo.processInfo.systemUptime - $0 }
+            let lastInputWasOwnKeyPress = ownKeyPressAgeSeconds.map { idleSeconds > $0 - 0.1 } ?? false
+            if idleSeconds < Self.ownerAtMacSeconds && !lastInputWasOwnKeyPress {
                 onSilenceRinger()
             }
         }
