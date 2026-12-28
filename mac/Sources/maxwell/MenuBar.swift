@@ -136,7 +136,7 @@ final class MenuBar: NSObject {
             // The play/pause key that Maxwell pressed for a call counts as input too. When nothing
             // came after it, nobody is known to be at the Mac, and the phone keeps its ring.
             let ownKeyPressAgeSeconds = MediaPause.lastKeyPressDate.map { Date().timeIntervalSince($0) }
-            let lastInputWasOwnKeyPress = ownKeyPressAgeSeconds.map { idleSeconds > $0 - 1 } ?? false
+            let lastInputWasOwnKeyPress = ownKeyPressAgeSeconds.map { idleSeconds > $0 - 0.1 } ?? false
             if idleSeconds < Self.ownerAtMacSeconds && !lastInputWasOwnKeyPress {
                 onSilenceRinger()
             }
