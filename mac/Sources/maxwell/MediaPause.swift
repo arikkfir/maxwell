@@ -12,6 +12,10 @@ final class MediaPause {
 
     private var pausedForCall = false
 
+    /// When Maxwell last pressed the key. macOS counts that press as input, so whoever asks how
+    /// long ago the owner touched the Mac must leave it out. Read on the main thread.
+    private(set) static var lastKeyPressDate: Date?
+
     /// Whether the phone rings or has a call. Setting it to what it already is changes nothing.
     var callInProgress = false {
         didSet {
@@ -74,7 +78,7 @@ final class MediaPause {
         return processObjectIDs.prefix(Int(byteCount) / MemoryLayout<AudioObjectID>.size).contains { processObjectID in
             // A program that left between the two questions answers neither, and plays nothing.
             property(kAudioProcessPropertyIsRunningOutput, of: processObjectID, initialValue: UInt32(0)) == 1
-                && property(kAudioProcessPropertyPID, of: processObjectID, initialValue: pid_t(0)) != ownProcessID
+                && property(kAudioProcessPropertyPID, of: processObjectID, initialValue: pid_t(0)).map { $0 != ownProcessID } == true
         }
     }
 
@@ -87,6 +91,7 @@ final class MediaPause {
     }
 
     private static func pressPlayPauseKey() {
+        lastKeyPressDate = Date()
         for (keyFlags, keyState) in [(0xa00, 0xa), (0xb00, 0xb)] {
             NSEvent.otherEvent(
                 with: .systemDefined, location: .zero, modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(keyFlags)),

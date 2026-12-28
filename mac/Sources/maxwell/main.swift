@@ -432,8 +432,9 @@ private func run() throws {
     let mediaPause = MediaPause()
     phone.onCallState = { callState, ringingNumber in
         DispatchQueue.main.async {
-            mediaPause.callInProgress = callState != .idle
+            // The menu bar first: it asks how long ago the owner touched the Mac, before a key is pressed for the call.
             menuBar.show(callState, ringingNumber: ringingNumber)
+            mediaPause.callInProgress = callState != .idle
             dialWindow.phoneHasCall = callState != .idle
         }
     }
