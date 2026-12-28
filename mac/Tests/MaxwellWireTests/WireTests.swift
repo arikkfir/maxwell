@@ -36,7 +36,7 @@ final class WireTests: XCTestCase {
     }
 
     func testContactAsTheAgentWritesIt() {
-        // Contacts.java's sendOne: the label, the number's length, the number, then the name.
+        // Contacts.java's contactBody: the label, the number's length, the number, then the name.
         var parser = Wire.Parser()
         let messages = parser.append(Data([11, 0, 6, 2, 2, 0x2b, 0x31, 0x41, 0x62, 12, 0, 0]))
         XCTAssertEqual(messages, [.contact(Contact(name: "Ab", number: "+1", label: .mobile)), .contactsEnd])

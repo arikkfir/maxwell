@@ -31,7 +31,7 @@ struct Adb {
         let serials = listing.split(separator: "\n").compactMap { line -> String? in
             let fields = line.split(whereSeparator: { $0 == "\t" || $0 == " " })
             return fields.count == 2 && fields[1] == "device" ? String(fields[0]) : nil
-        }
+        }.filter { !isEmulatorSerial($0) }
         guard let serial = serials.first(where: { !isWirelessSerial($0) }) ?? serials.first else {
             throw AdbError(description: "adb sees no phone, on a cable or over wireless debugging")
         }
@@ -41,6 +41,10 @@ struct Adb {
     /// Whether a serial names a phone reached over wireless debugging: an address with a port, or an mDNS name.
     static func isWirelessSerial(_ serial: String) -> Bool {
         serial.contains(":") || serial.contains("._adb-tls-connect")
+    }
+
+    private static func isEmulatorSerial(_ serial: String) -> Bool {
+        serial.hasPrefix("emulator-")
     }
 
     private func makeProcess(_ arguments: [String]) -> Process {

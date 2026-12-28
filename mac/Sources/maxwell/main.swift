@@ -184,14 +184,15 @@ private final class Session {
         link?.sendDial(number)
     }
 
+    // The phone may be out of reach, so nothing is asked of it here: the next agent's start ends this one.
     private func lose(_ reason: String) {
         guard !closed else { return }
-        close()
+        close(stoppingAgentOnPhone: false)
         onLost?(reason)
     }
 
     /// Stops the Mac's audio, ends the agent, which hands a call's audio back to the phone, and removes the forward.
-    func close() {
+    func close(stoppingAgentOnPhone: Bool = true) {
         guard !closed else { return }
         closed = true
         audioBridge?.stop()
@@ -200,7 +201,9 @@ private final class Session {
         agentProcess.terminate()
         // Tidying up on the way out: a failure here, such as a phone that is gone, changes nothing the owner can act on.
         _ = try? adb.run(["forward", "--remove", "tcp:\(forwardedPort)"])
-        _ = try? adb.run(["shell", stopAgentCommand])
+        if stoppingAgentOnPhone {
+            _ = try? adb.run(["shell", stopAgentCommand])
+        }
     }
 }
 
@@ -355,7 +358,10 @@ private func run() throws {
         },
         onQuit: quit)
     phone.onCallState = { callState, ringingNumber in
-        DispatchQueue.main.async { menuBar.show(callState, ringingNumber: ringingNumber) }
+        DispatchQueue.main.async {
+            menuBar.show(callState, ringingNumber: ringingNumber)
+            dialWindow.phoneHasCall = callState != .idle
+        }
     }
     phone.onContacts = { contacts in
         DispatchQueue.main.async {

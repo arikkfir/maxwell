@@ -36,6 +36,11 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         didSet { updateCallButton() }
     }
 
+    /// Whether the phone rings or is on a call, when it would refuse to dial. Set on the main thread.
+    var phoneHasCall = false {
+        didSet { updateCallButton() }
+    }
+
     init(onDial: @escaping (String) -> Void) {
         self.onDial = onDial
         window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 520),
@@ -134,7 +139,7 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
 
     private func updateCallButton() {
         callButton.title = phoneConnected ? "Call" : "Looking for the Pixel…"
-        callButton.isEnabled = phoneConnected && tableView.selectedRow >= 0
+        callButton.isEnabled = phoneConnected && !phoneHasCall && tableView.selectedRow >= 0
     }
 
     private static func labelText(_ label: Contact.Label) -> String {
@@ -152,7 +157,7 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     @objc private func dialSelectedRow() {
-        guard phoneConnected, rows.indices.contains(tableView.selectedRow) else { return }
+        guard phoneConnected, !phoneHasCall, rows.indices.contains(tableView.selectedRow) else { return }
         onDial(rows[tableView.selectedRow].number)
         window.close()
     }
