@@ -30,6 +30,17 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         didSet { reloadRows(keepingSelection: true) }
     }
 
+    /// Whether Maxwell is connected to the phone. Nothing is dialled while it is not, so a number
+    /// confirmed then is not lost without a word. Set on the main thread.
+    var phoneConnected = false {
+        didSet { updateCallButton() }
+    }
+
+    /// Whether the phone rings or is on a call, when it would refuse to dial. Set on the main thread.
+    var phoneHasCall = false {
+        didSet { updateCallButton() }
+    }
+
     init(onDial: @escaping (String) -> Void) {
         self.onDial = onDial
         window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 520),
@@ -81,13 +92,16 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         content.translatesAutoresizingMaskIntoConstraints = false
         searchField.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -24).isActive = true
         scrollView.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -24).isActive = true
+        // The list has no height of its own, so it is told never to shrink below a few rows.
+        scrollView.heightAnchor.constraint(greaterThanOrEqualToConstant: 160).isActive = true
         window.contentView = content
         reloadRows()
     }
 
-    /// Opens the window in front, ready for typing. Maxwell has no Dock icon, so it activates itself.
-    func show() {
-        searchField.stringValue = ""
+    /// Opens the window in front, ready for typing, with a number already in its field, or none.
+    /// Maxwell has no Dock icon, so it activates itself.
+    func show(number: String) {
+        searchField.stringValue = number
         reloadRows()
         window.center()
         NSApplication.shared.activate(ignoringOtherApps: true)
@@ -116,11 +130,16 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         if let selectedRow = keptRow ?? (rows.isEmpty || query.isEmpty ? nil : 0) {
             tableView.selectRowIndexes([selectedRow], byExtendingSelection: false)
         }
-        callButton.isEnabled = tableView.selectedRow >= 0
+        updateCallButton()
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        callButton.isEnabled = tableView.selectedRow >= 0
+        updateCallButton()
+    }
+
+    private func updateCallButton() {
+        callButton.title = phoneConnected ? "Call" : "Looking for the Pixel…"
+        callButton.isEnabled = phoneConnected && !phoneHasCall && tableView.selectedRow >= 0
     }
 
     private static func labelText(_ label: Contact.Label) -> String {
@@ -138,7 +157,7 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     @objc private func dialSelectedRow() {
-        guard rows.indices.contains(tableView.selectedRow) else { return }
+        guard phoneConnected, !phoneHasCall, rows.indices.contains(tableView.selectedRow) else { return }
         onDial(rows[tableView.selectedRow].number)
         window.close()
     }

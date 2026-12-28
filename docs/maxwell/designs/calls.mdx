@@ -5,7 +5,7 @@ description: Maxwell carries a phone call's audio between the Pixel and the Mac 
 
 import { Badge } from '@astrojs/starlight/components';
 
-<Badge text="Slices 1 and 2 work, slice 3 in progress" variant="caution" /> · [KFIRS-816](https://cobranch.app/kfirs/issues/KFIRS-816)
+<Badge text="Slices 1 and 2 work, slices 3 and 4 in progress" variant="caution" /> · [KFIRS-816](https://cobranch.app/kfirs/issues/KFIRS-816)
 
 A call's audio leaves the Pixel through Android's call audio interception, travels to the Mac inside an adb connection over Wi-Fi, and plays on the Mac's speakers. The Mac's microphone travels back the same way. The Mac's Bluetooth is never involved.
 
@@ -17,7 +17,7 @@ flowchart LR
     agent -->|"uplink"| modem
   end
   subgraph mac["Mac"]
-    app["maxwell<br/>command line tool"] --> speakers["Speakers"]
+    app["maxwell<br/>menu bar app"] --> speakers["Speakers"]
     microphone["Microphone"] --> app
   end
   agent <-->|"adb over Wi-Fi<br/>20 ms PCM frames"| app
@@ -53,7 +53,7 @@ Two spikes settled the route. Their tools and results are in `spikes/`.
 | Part | Where | What it does |
 | --- | --- | --- |
 | Agent | `agent/`, Java, runs on the Pixel under `app_process` as the shell user | Watches for a cellular call. During one, records the downlink, plays the uplink, and silences the Pixel's own earpiece and microphone. |
-| `maxwell` | `mac/`, a Swift package, a command line tool for now | Finds the Pixel through adb, starts the agent, and bridges its audio to the Mac's speakers and microphone with echo cancellation. |
+| `maxwell` | `mac/`, a Swift package, a menu bar app that `install.sh` builds | Finds the Pixel through adb, starts the agent, and bridges its audio to the Mac's speakers and microphone with echo cancellation. |
 | Link | adb | Starts the agent and carries its audio through a forwarded socket. |
 
 ### A call
@@ -83,6 +83,8 @@ sequenceDiagram
 
 - **Format**: 16 kHz, mono, 16-bit PCM, in 20 ms frames, uncompressed. That is 32 kB/s each way, which a home network does not notice.
 - **One clock**: the modem's downlink paces everything. Each downlink frame the agent reads sends one frame to the Mac and plays one frame from the Mac. The Mac absorbs drift in a small jitter buffer.
+- **Delay**: every queue on the way is short, because a queue that fills once stays full for the rest of the call: at most 160 ms waiting to play on the Mac, 80 ms in the Pixel's uplink buffer, 120 ms of the Mac's frames at the agent. The two outer ones were 80 and 60 ms until calls ran over Wi-Fi, which delivers frames in bursts: up to a seventh of them were dropped or missing, and the voice broke up. The agent also lets its queue fill to two frames after it ran dry, as the cushion for the next gap. The first calls ran with 200 ms queues and had a delay of about half a second.
+- **The Mac's microphone** is read through a sink node, which gets each few milliseconds as the hardware delivers them. A tap on the input handed it over 100 ms at a time, as measured in a call, and the far end heard that as delay and gaps.
 - **Echo**: the Mac plays the far end on its speakers next to its microphone. `maxwell` runs its audio through Apple's voice processing, which cancels that echo.
 - **Quiet phone**: the `CALL_REDIRECT` audio mode takes the earpiece and the microphone out of the call. The agent also mutes the microphone, as a second guard.
 
@@ -103,6 +105,7 @@ One socket, the agent listening on a local abstract socket that adb forwards to 
 | `contact` | Agent to Mac | One number of one contact: its label, the number's length, the number, the name. Slice 3 |
 | `contacts end` | Agent to Mac | None. Ends the answer to `list contacts`. Slice 3 |
 | `dial` | Mac to agent | The number to call. Slice 3 |
+| `alive` | Both ways | None. Each side sends it every two seconds, so the other can tell a dead connection from a quiet one. Slice 4 |
 
 ## Design of slice 2
 
@@ -155,8 +158,30 @@ sequenceDiagram
 - **Dial window**: one field searches names and numbers and takes a number typed or tapped on the dialpad. A contact with several numbers shows a row for each, so picking the row picks the number.
 - **Confirmed numbers only**: nothing is dialled until the owner picks a row. The agent dials only text that is a phone number, and only while the phone has no call.
 - **The ringing banner** shows a contact's name when the ringing number's last nine digits match one of its numbers.
-- **`tel:` links** need Maxwell to be an app bundle that macOS can name as the default for calls. That arrives with slice 4, which makes it one for Login Items.
+- **`tel:` links** need Maxwell to be an app that macOS can name for them, which slice 4 makes it.
 - **Tones during a call**, for a menu that asks to press 1, are not sent from the Mac yet.
+
+## Design of slice 4
+
+Maxwell stops being a program someone starts and watches. It is an app that opens at login, finds the Pixel by itself over the cable or Wi-Fi, and finds it again after either side slept, restarted or changed network.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Looking: Maxwell opens, at login
+  Looking --> Looking: no phone, or the agent did not start, try again in 5 s
+  Looking --> Connected: adb lists the Pixel, the agent greets
+  Connected --> Looking: the connection closes (sleep, restart, Wi-Fi lost, cable out)
+  Connected --> Connected: calls, dialling
+```
+
+- **Looking for the phone**: `maxwell` asks adb which phones it is connected to and takes the one on a cable when there is one, else the one on wireless debugging. When adb is connected to none, `maxwell` asks it to join every phone that announces wireless debugging on the network, by the name it announces, and asks again. adb joins by itself only a phone that was paired with a code, and the Pixel was approved over the cable, which adb trusts over Wi-Fi all the same. Maxwell keeps no address. Each reason it cannot connect is logged once, and the menu says "Looking for the Pixel…".
+- **Losing the phone**: every way a connection ends, the agent gone, no greeting within five seconds, ten seconds without a word from the agent, a failure of the Mac's audio, leads to the same step: close the session, then look again. A call in progress goes back to the Pixel, as before.
+- **Wireless debugging after a restart of the Pixel**: Android turns it off. Whenever `maxwell` connects over the cable it turns the setting back on, so one visit to the cable brings Wi-Fi back. Without a cable the owner turns it on in Developer options.
+- **An app**: `install.sh` builds `~/Applications/Maxwell.app`, with the agent inside, signs it for this Mac only and starts it. Its log goes to `~/Library/Logs/Maxwell.log`. `run.sh` still runs `maxwell` in a terminal, for development.
+- **Login Items**: the app adds itself on its first run, and "Open at Login" in its menu turns that off and on. Later runs leave the owner's choice alone.
+- **Phone number links**: the app declares the `tel` scheme. "Open Phone Number Links with Maxwell" in its menu asks macOS to make it their app, which macOS may ask the owner to confirm. A link opens the dial window with its number filled in, and the owner still confirms the call.
+- **A stuck adb**: every adb command `maxwell` waits for is ended after 20 seconds, and Quit ends `maxwell` within 3 seconds whatever adb does.
+- **One Maxwell**: a second `maxwell` on the same Mac exits at once. Two would each stop the other's agent to start their own.
 
 ## Decisions
 
@@ -172,6 +197,10 @@ sequenceDiagram
 | A banner of our own for a ringing call, drawn like the system's banner for an iPhone call | Both buttons are always visible and it stays up while the phone rings. The owner chose it after seeing both | A macOS notification, which folds two actions into an Options dropdown shown on hover, and needs an app bundle. Apple's own call banner is closed to other apps |
 | Contacts through the `content` command | A program under `app_process` has no content resolver, and the shell user may run `content` | Reflection into the activity manager for a provider, as scrcpy does for settings: more hidden interfaces for the same rows |
 | One row for each number | The owner picks the number in the same step as the contact | A second step that asks which number |
+| adb finds the phone on Wi-Fi | The phone announces itself and adb joins it by that name when `maxwell` asks, with authentication and encryption already there. A phone that does not trust this Mac's key refuses | An address in Maxwell's settings, which changes with the network. A discovery protocol of our own |
+| One loop that reconnects, for every failure | Sleep, restarts and network changes all look the same from the Mac: the connection closes | A case for each cause, each with its own recovery |
+| An app built and signed on this Mac, in `~/Applications` | Login Items and link schemes need an app at a place that stays. Ad hoc signing needs no Apple account | A launch agent for the bare tool, which cannot own a link scheme. A signed installer, which is [KFIRS-824](https://cobranch.app/kfirs/issues/KFIRS-824) |
+| A link fills the dial window | A web page must not be able to place a call | Dialling a link's number at once |
 | The agent is Java, with no build system | One small program compiled by `javac` and `d8`, as the spike was | Gradle and Kotlin, which arrive with the companion app if a slice needs one |
 
 ## Security and failure modes
@@ -180,11 +209,13 @@ sequenceDiagram
 | --- | --- | --- |
 | Something other than the owner makes the phone call a number | A call the owner did not want, possibly a costly one | Only the Mac that holds the run's token reaches the agent, `maxwell` sends `dial` only from a row the owner picked, and the agent refuses text that is no phone number |
 | The contacts leave the phone | Names and numbers reach the Mac | They travel inside adb's paired connection, and the Mac keeps them in memory only |
-| The agent dies during a call | Android withdraws a dead process's audio mode by itself, so the earpiece comes back. `maxwell` exits and has to be run again, until slice 4 | The agent unmutes the microphone in a shutdown hook |
+| The agent dies during a call | Android withdraws a dead process's audio mode by itself, so the earpiece comes back. `maxwell` starts a new agent within seconds, which bridges the call again | The agent unmutes the microphone in a shutdown hook |
 | The agent is killed outright (`SIGKILL`) during a call | No hook runs, so the Pixel's microphone stays muted | The call screen's mute button clears it. The next agent unmutes when its call ends, or at its start when no call is active |
-| The Mac's audio cannot start (no microphone permission, no input device) | The call would be silent both ways | `maxwell` closes its connection and exits, and the agent hands the call back to the Pixel |
-| Wi-Fi drops during a call | The Mac goes silent | The agent ends redirection when the socket closes, so the call carries on at the Pixel |
-| The Pixel restarts | Wireless debugging needs the Mac to connect again | Slice 4. Until then, `maxwell` exits with adb's error and has to be run again |
+| The Mac's audio cannot start (no microphone permission, no input device) | The call would be silent both ways | `maxwell` closes its connection, and the agent hands the call back to the Pixel. It then connects again, so a cause that stays repeats this at each call |
+| Wi-Fi drops during a call | The Mac goes silent | The agent ends redirection when the socket closes, or after ten seconds without a word from the Mac, so the call carries on at the Pixel |
+| The Pixel restarts | Android turns wireless debugging off, so Maxwell cannot reach it over Wi-Fi | `maxwell` turns it back on at the next connection over the cable, and keeps looking until then |
+| A web page or a mail holds a phone number link | A click could start a call | The link only fills the dial window. The owner confirms the call |
+| A rebuilt app has a new ad hoc signature | macOS may ask again for the microphone | Allow it once more. A stable signature comes with [KFIRS-824](https://cobranch.app/kfirs/issues/KFIRS-824) |
 | An Android update changes the hidden interfaces | The agent cannot open the call's audio | The agent logs which step failed. `spikes/call-audio-probe` isolates it |
 | Someone on the network | They would need the Mac's adb key to reach the agent | The audio never leaves the adb connection |
 | Another app on the Pixel connects to the agent's socket | It could hear the call or play into it | The agent serves only a connection that presents a random token, which `maxwell` makes for each run and passes on the agent's command line |
@@ -197,8 +228,8 @@ Developer options and wireless debugging stay on, on the Pixel. Anyone holding t
 ## Rollout and manual steps
 
 1. On the Pixel, once: turn on Developer options and Wireless debugging, and pair the Mac.
-2. On the Mac, once: `brew install android-platform-tools`, then build `maxwell` with `swift build`.
-3. Run `maxwell`. It runs until stopped, and bridges every cellular call.
+2. On the Mac, once: `brew install android-platform-tools`, a JDK and an Android SDK, then `./install.sh`.
+3. Maxwell opens at each login from then on, and bridges every cellular call.
 
 Nothing is delivered by Cobranch: both programs run on the owner's devices.
 

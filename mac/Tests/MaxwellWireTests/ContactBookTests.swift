@@ -45,4 +45,13 @@ final class ContactBookTests: XCTestCase {
         XCTAssertNil(ContactBook.dialableNumber("+"))
         XCTAssertNil(ContactBook.dialableNumber(""))
     }
+
+    func testNumberFromPhoneLink() {
+        XCTAssertEqual(ContactBook.number(fromPhoneLink: "tel:+972-54-123-4567"), "+972541234567")
+        XCTAssertEqual(ContactBook.number(fromPhoneLink: "TEL://03%20555%200100"), "035550100")
+        XCTAssertEqual(ContactBook.number(fromPhoneLink: "tel:5550100;ext=12"), "5550100")
+        XCTAssertNil(ContactBook.number(fromPhoneLink: "tel:"))
+        XCTAssertNil(ContactBook.number(fromPhoneLink: "tel:adam"))
+        XCTAssertNil(ContactBook.number(fromPhoneLink: "sms:5550100"))
+    }
 }

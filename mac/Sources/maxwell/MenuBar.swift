@@ -16,6 +16,8 @@ final class MenuBar: NSObject {
     private let answerItem = NSMenuItem(title: "Answer", action: #selector(answer), keyEquivalent: "")
     private let endCallItem = NSMenuItem(title: "Hang up", action: #selector(endCall), keyEquivalent: "")
     private let dialItem = NSMenuItem(title: "Call…", action: #selector(openDialWindow), keyEquivalent: "")
+    private let opensAtLoginItem = NSMenuItem(title: "Open at Login", action: #selector(toggleOpensAtLogin), keyEquivalent: "")
+    private let phoneLinksItem = NSMenuItem(title: "Open Phone Number Links with Maxwell", action: #selector(becomePhoneLinkApp), keyEquivalent: "")
     private let onAnswer: () -> Void
     private let onEndCall: () -> Void
     private let onOpenDialWindow: () -> Void
@@ -24,6 +26,7 @@ final class MenuBar: NSObject {
     // Set by a click and kept while the phone rings on, so that a later report of the same ringing
     // call, such as the one that brings its number, does not offer the buttons again.
     private var ringRequestSent = false
+    private var phoneConnected = false
     private var callState = Wire.CallState.idle
     private var ringingNumber = ""
 
@@ -47,12 +50,21 @@ final class MenuBar: NSObject {
         let menu = NSMenu()
         menu.autoenablesItems = false
         let quitItem = NSMenuItem(title: "Quit Maxwell", action: #selector(quit), keyEquivalent: "q")
-        for item in [stateItem, .separator(), answerItem, endCallItem, dialItem, .separator(), quitItem] {
+        let installedAppItems = InstalledApp.isRunning ? [opensAtLoginItem, phoneLinksItem, .separator()] : []
+        for item in [stateItem, .separator(), answerItem, endCallItem, dialItem, .separator()] + installedAppItems + [quitItem] {
             item.target = self
             menu.addItem(item)
         }
         stateItem.isEnabled = false
+        menu.delegate = self
         statusItem.menu = menu
+        show(.idle, ringingNumber: "")
+    }
+
+    /// Shows whether Maxwell is connected to the phone. A lost phone also ends what was shown of its call.
+    /// Call it on the main thread.
+    func showPhone(connected: Bool) {
+        phoneConnected = connected
         show(.idle, ringingNumber: "")
     }
 
@@ -66,7 +78,7 @@ final class MenuBar: NSObject {
         switch callState {
         case .idle:
             statusItem.button?.title = "☎︎"
-            stateItem.title = "No call"
+            stateItem.title = phoneConnected ? "No call" : "Looking for the Pixel…"
         case .ringing:
             statusItem.button?.title = "☎︎ Ringing"
             stateItem.title = "\(caller) is calling"
@@ -80,7 +92,8 @@ final class MenuBar: NSObject {
         answerItem.isEnabled = callState == .ringing && !ringRequestSent
         endCallItem.isEnabled = callState != .idle && !ringRequestSent
         endCallItem.title = callState == .ringing ? "Decline" : "Hang up"
-        dialItem.isEnabled = callState == .idle
+        dialItem.isEnabled = callState == .idle && phoneConnected
+        showInstalledAppState()
         ringPanel?.close()
         ringPanel = callState == .ringing && !ringRequestSent ? makeRingPanel(caller: caller) : nil
         ringPanel?.orderFrontRegardless()
@@ -190,7 +203,31 @@ final class MenuBar: NSObject {
         onOpenDialWindow()
     }
 
+    @objc private func toggleOpensAtLogin() {
+        InstalledApp.setOpensAtLogin(!InstalledApp.opensAtLogin)
+        showInstalledAppState()
+    }
+
+    @objc private func becomePhoneLinkApp() {
+        InstalledApp.becomePhoneLinkApp { [weak self] in
+            self?.showInstalledAppState()
+            log(InstalledApp.opensPhoneLinks ? "Maxwell now opens phone number links." : "macOS still opens phone number links with another app.")
+        }
+    }
+
+    private func showInstalledAppState() {
+        opensAtLoginItem.state = InstalledApp.isRunning && InstalledApp.opensAtLogin ? .on : .off
+        phoneLinksItem.state = InstalledApp.isRunning && InstalledApp.opensPhoneLinks ? .on : .off
+    }
+
     @objc private func quit() {
         onQuit()
+    }
+}
+
+extension MenuBar: NSMenuDelegate {
+    // Both ticks can change outside Maxwell, in System Settings or by another app, so each opening reads them again.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        showInstalledAppState()
     }
 }

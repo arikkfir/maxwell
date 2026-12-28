@@ -16,8 +16,8 @@ final class WireTests: XCTestCase {
     func testHelloAsTheAgentWritesIt() {
         // Wire.java's writeHello: type 1, length 5, version, then the sample rate as a big-endian int.
         var parser = Wire.Parser()
-        let messages = parser.append(Data([1, 0, 5, 3, 0x00, 0x00, 0x3e, 0x80]))
-        XCTAssertEqual(messages, [.hello(protocolVersion: Wire.protocolVersion, sampleRate: 16000)])
+        let messages = parser.append(Data([1, 0, 5, 5, 0x00, 0x00, 0x3e, 0x80]))
+        XCTAssertEqual(messages, [.hello(protocolVersion: 5, sampleRate: 16000)])
     }
 
     func testCallStateCarriesTheRingingNumber() {
@@ -36,7 +36,7 @@ final class WireTests: XCTestCase {
     }
 
     func testContactAsTheAgentWritesIt() {
-        // Contacts.java's sendOne: the label, the number's length, the number, then the name.
+        // Contacts.java's contactBody: the label, the number's length, the number, then the name.
         var parser = Wire.Parser()
         let messages = parser.append(Data([11, 0, 6, 2, 2, 0x2b, 0x31, 0x41, 0x62, 12, 0, 0]))
         XCTAssertEqual(messages, [.contact(Contact(name: "Ab", number: "+1", label: .mobile)), .contactsEnd])
@@ -56,6 +56,10 @@ final class WireTests: XCTestCase {
     func testAnswerAndEndCallHaveNoBody() {
         XCTAssertEqual(Array(Wire.answer()), [8, 0, 0])
         XCTAssertEqual(Array(Wire.endCall()), [9, 0, 0])
+    }
+
+    func testAliveHasNoBody() {
+        XCTAssertEqual(Array(Wire.alive()), [14, 0, 0])
     }
 
     func testHelloShorterThanItsFieldsIsSkipped() {

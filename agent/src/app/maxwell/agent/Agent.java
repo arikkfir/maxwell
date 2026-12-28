@@ -30,11 +30,21 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class Agent {
     private static final String SOCKET_NAME = "maxwell-agent";
     private static final int IDLE_POLL_MILLIS = 250;
+    private static final int ALIVE_INTERVAL_MILLIS = 2000;
     private static final int TOKEN_TIMEOUT_MILLIS = 5000;
+    // The Mac sends something every two seconds; a longer silence than this means it is gone.
+    private static final int SILENCE_TIMEOUT_MILLIS = 10000;
     private static final int OPEN_ATTEMPT_COUNT = 8;
     private static final int OPEN_RETRY_MILLIS = 300;
-    // The Mac's frames wait here for the downlink's clock; more than this is delay, so older ones go.
-    private static final int UPLINK_QUEUED_FRAME_COUNT = 5;
+    // The Mac's frames wait here for the downlink's clock. Over Wi-Fi they arrive in bursts, so a
+    // burst this long is kept; more is delay, and the oldest goes.
+    private static final int UPLINK_QUEUED_FRAME_COUNT = 6;
+    // After the queue ran dry it fills to this before it is played again, the cushion for the next gap.
+    private static final int UPLINK_REFILL_FRAME_COUNT = 2;
+    private static final int AUDIO_REPORT_FRAME_COUNT = 250;
+    // More of the far end's voice than this, waiting in the recorder, is delay worth a skipped frame.
+    private static final int DOWNLINK_BACKLOG_LIMIT_MILLIS = 60;
+    private static final int DOWNLINK_SKIP_INTERVAL_FRAME_COUNT = 5;
     private static final int CALL_STATE_CHECK_FRAME_COUNT = 10;
     private static final int UNBRIDGED_CALL_LOG_POLL_COUNT = 8;
 
@@ -103,11 +113,12 @@ public final class Agent {
             log("Refused a connection that did not present this run's token.");
             return;
         }
-        socket.setSoTimeout(0);
+        socket.setSoTimeout(SILENCE_TIMEOUT_MILLIS);
         ArrayBlockingQueue<byte[]> uplinkFrames = new ArrayBlockingQueue<>(UPLINK_QUEUED_FRAME_COUNT);
-        Thread reader = new Thread(() -> readUplink(input, output, uplinkFrames), "uplink-reader");
+        Thread reader = new Thread(() -> readUplink(socket, input, output, uplinkFrames), "uplink-reader");
         reader.start();
         Wire.writeHello(output, CallAudio.SAMPLE_RATE);
+        new Thread(() -> sendAlive(output, reader), "alive").start();
         reportedCallState = -1;
         try {
             while (reader.isAlive()) {
@@ -125,7 +136,7 @@ public final class Agent {
         }
     }
 
-    private void readUplink(DataInputStream input, DataOutputStream output, ArrayBlockingQueue<byte[]> uplinkFrames) {
+    private void readUplink(LocalSocket socket, DataInputStream input, DataOutputStream output, ArrayBlockingQueue<byte[]> uplinkFrames) {
         Wire.Message message = new Wire.Message();
         try {
             while (Wire.read(input, message)) {
@@ -148,6 +159,30 @@ public final class Agent {
             }
         } catch (IOException e) {
             log("Reading from the Mac ended: " + describe(e));
+        }
+        // A connection over Wi-Fi can die without closing. Shutting the socket frees a thread that
+        // waits to write to a Mac that is gone. That thread alone closes the call's audio, within a
+        // frame of this one ending, because closing it from here could cut into its read or write.
+        try {
+            socket.shutdownInput();
+            socket.shutdownOutput();
+        } catch (IOException e) {
+            log("Shutting the Mac's connection: " + describe(e));
+        }
+    }
+
+    // Tells the Mac every two seconds that the connection still carries data. A connection over
+    // Wi-Fi can die without closing, and silence is the only way the Mac can tell.
+    private void sendAlive(DataOutputStream output, Thread reader) {
+        try {
+            while (reader.isAlive()) {
+                Wire.write(output, Wire.TYPE_ALIVE, new byte[0], 0);
+                Thread.sleep(ALIVE_INTERVAL_MILLIS);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (IOException e) {
+            log("Telling the Mac the agent is alive ended: " + describe(e));
         }
     }
 
@@ -180,6 +215,13 @@ public final class Agent {
         try {
             Wire.write(output, Wire.TYPE_CALL_STARTED, silence, 0);
             uplinkFrames.clear();
+            callAudio.discardQueuedDownlink();
+            int silentFrameCount = 0;
+            boolean uplinkRefilling = true;
+            int refusedFrameCount = 0;
+            int queuedFrameCountSum = 0;
+            int skippedFrameCount = 0;
+            long backlogMillisSum = 0;
             for (long frameCount = 0; reader.isAlive(); frameCount++) {
                 if (frameCount % CALL_STATE_CHECK_FRAME_COUNT == 0) {
                     reportCallState(output);
@@ -193,9 +235,37 @@ public final class Agent {
                     log("Reading the call's audio failed with code " + readByteCount + ".");
                     break;
                 }
+                int backlogMillis = callAudio.downlinkBacklogMillis();
+                backlogMillisSum += Math.max(backlogMillis, 0);
+                // Reading keeps pace with the modem and never catches up by itself, so a frame is
+                // skipped now and then for as long as the recorder is behind.
+                if (backlogMillis > DOWNLINK_BACKLOG_LIMIT_MILLIS && frameCount % DOWNLINK_SKIP_INTERVAL_FRAME_COUNT == 0
+                        && callAudio.readWaitingDownlink(downlinkFrame)) {
+                    skippedFrameCount++;
+                }
                 Wire.write(output, Wire.TYPE_DOWNLINK_FRAME, downlinkFrame, readByteCount);
-                byte[] uplinkFrame = uplinkFrames.poll();
+                queuedFrameCountSum += uplinkFrames.size();
+                uplinkRefilling = uplinkFrames.isEmpty() || (uplinkRefilling && uplinkFrames.size() < UPLINK_REFILL_FRAME_COUNT);
+                byte[] uplinkFrame = uplinkRefilling ? null : uplinkFrames.poll();
                 int writtenByteCount = callAudio.writeUplink(uplinkFrame != null ? uplinkFrame : silence);
+                silentFrameCount += uplinkFrame == null ? 1 : 0;
+                refusedFrameCount += writtenByteCount >= 0 && writtenByteCount < CallAudio.FRAME_BYTES ? 1 : 0;
+                if ((frameCount + 1) % AUDIO_REPORT_FRAME_COUNT == 0) {
+                    // What the delay of the owner's voice is made of, every five seconds of a call.
+                    log("Uplink, last " + AUDIO_REPORT_FRAME_COUNT + " frames: " + silentFrameCount
+                            + " had nothing from the Mac, the phone's buffer refused " + refusedFrameCount + ", "
+                            + (queuedFrameCountSum * CallAudio.FRAME_MILLIS / AUDIO_REPORT_FRAME_COUNT)
+                            + " ms waited at the agent on average, " + callAudio.uplinkUnderrunCount()
+                            + " underruns so far.");
+                    log("Downlink, last " + AUDIO_REPORT_FRAME_COUNT + " frames: "
+                            + (backlogMillisSum / AUDIO_REPORT_FRAME_COUNT) + " ms waited in the phone's recorder on average, "
+                            + skippedFrameCount + " skipped to catch up.");
+                    skippedFrameCount = 0;
+                    backlogMillisSum = 0;
+                    silentFrameCount = 0;
+                    refusedFrameCount = 0;
+                    queuedFrameCountSum = 0;
+                }
                 if (writtenByteCount < 0) {
                     log("Playing into the call failed with code " + writtenByteCount + ".");
                     break;

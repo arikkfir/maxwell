@@ -22,7 +22,7 @@ public enum Wire {
         case active = 2
     }
 
-    public static let protocolVersion: UInt8 = 3
+    public static let protocolVersion: UInt8 = 5
     static let typeHello: UInt8 = 1
     static let typeCallStarted: UInt8 = 2
     static let typeCallEnded: UInt8 = 3
@@ -36,12 +36,18 @@ public enum Wire {
     static let typeContact: UInt8 = 11
     static let typeContactsEnd: UInt8 = 12
     static let typeDial: UInt8 = 13
+    static let typeAlive: UInt8 = 14
     static let headerByteCount = 3
     static let helloByteCount = 5
 
     /// The message that presents a run's token, which the agent requires before anything else.
     public static func token(_ token: String) -> Data {
         encode(type: typeToken, body: Data(token.utf8))
+    }
+
+    /// The message that says the Mac is still there, which the agent expects every few seconds.
+    public static func alive() -> Data {
+        encode(type: typeAlive, body: Data())
     }
 
     public static func uplinkFrame(_ frame: Data) -> Data {
