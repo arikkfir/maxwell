@@ -27,6 +27,7 @@ final class MenuBar: NSObject {
     // Set by a click and kept while the phone rings on, so that a later report of the same ringing
     // call, such as the one that brings its number, does not offer the buttons again.
     private var ringRequestSent = false
+    private var ringsDuringCall = false
     private var phoneConnected = false
     private var callState = Wire.CallState.idle
     private var ringingNumber = ""
@@ -85,6 +86,7 @@ final class MenuBar: NSObject {
     /// Shows the phone's call state, and who rings: the contact with that number, the number, or
     /// an unknown caller when it is empty. Call it on the main thread.
     func show(_ callState: Wire.CallState, ringingNumber: String) {
+        ringsDuringCall = callState == .ringing && (self.callState == .active || ringsDuringCall)
         self.callState = callState
         self.ringingNumber = ringingNumber
         let knownCaller = contactBook.name(forNumber: ringingNumber) ?? ringingNumber
@@ -111,9 +113,10 @@ final class MenuBar: NSObject {
         dialItem.isEnabled = callState == .idle && phoneConnected
         showInstalledAppState()
         ringPanel?.close()
-        ringPanel = callState == .ringing && !ringRequestSent ? makeRingPanel(caller: caller) : nil
+        ringPanel = callState == .ringing && !ringRequestSent && !ringsDuringCall ? makeRingPanel(caller: caller) : nil
         ringPanel?.orderFrontRegardless()
-        if callState == .ringing {
+        // A second call that rings during a call must not take the first call's party and time from its banner.
+        if callState == .ringing && !ringsDuringCall {
             // A caller who withholds the number must not inherit the number of an earlier dial that never connected.
             partyNumber = ringingNumber
         }
@@ -122,7 +125,9 @@ final class MenuBar: NSObject {
             partyNumber = ""
             callBanner.hide()
         case .ringing:
-            callBanner.hide()
+            if !ringsDuringCall {
+                callBanner.hide()
+            }
         case .active:
             let party = contactBook.name(forNumber: partyNumber) ?? partyNumber
             callBanner.show(party: party.isEmpty ? "Call" : party, callOnMac: callOnMac)
