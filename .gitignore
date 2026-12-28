@@ -3,3 +3,4 @@ spikes/hfp-probe/hfp-probe
 spikes/call-audio-probe/build/
 agent/build/
 mac/.build/
+hack/
