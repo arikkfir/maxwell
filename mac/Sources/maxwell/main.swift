@@ -460,6 +460,10 @@ private func run() throws {
             }
             callHistoryWindow.show(missedCallsOnly: false)
         },
+        onCallBack: { number in
+            onDialled(number)
+            queue.async { phone.dial(number) }
+        },
         onQuit: quit)
     let mediaPause = MediaPause()
     phone.onCallState = { callState, ringingNumber in
@@ -487,7 +491,10 @@ private func run() throws {
         }
     }
     phone.onCallRecords = { callRecords in
-        DispatchQueue.main.async { callHistoryWindow.callRecords = callRecords }
+        DispatchQueue.main.async {
+            callHistoryWindow.callRecords = callRecords
+            menuBar.noteCallRecords(callRecords)
+        }
     }
     phone.onConnected = { connected in
         if connected {

@@ -29,6 +29,21 @@ final class MenuBar: NSObject {
     private let onOpenCallHistory: () -> Void
     private let onQuit: () -> Void
     private var ringPanel: NSPanel?
+    private let onCallBack: (String) -> Void
+    private var missedCallPanel: NSPanel?
+    // The call the notice is about, until the owner dismisses it or calls back.
+    private var missedCall: CallRecord?
+    // Whether a call rang and ended without becoming active. The phone's call log then says
+    // whether it was missed, or declined on the Pixel.
+    private var ringEndedUnanswered = false
+    // A missed call older than this is not the one that just rang.
+    private static let missedCallMaxAgeSeconds = 180.0
+    private let missedCallTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter
+    }()
     private let callBanner: CallBanner
     // Who the current call is with: the number that rang, or the one the Mac dialled. Empty when neither is known.
     private var partyNumber = ""
@@ -63,6 +78,7 @@ final class MenuBar: NSObject {
          onSilenceRinger: @escaping () -> Void,
          onMicrophoneMuted: @escaping (Bool) -> Void, onKey: @escaping (Character) -> Void,
          onOpenDialWindow: @escaping () -> Void, onOpenCallHistory: @escaping () -> Void,
+         onCallBack: @escaping (String) -> Void,
          onQuit: @escaping () -> Void) {
         self.onAnswer = onAnswer
         self.onEndCall = onEndCall
@@ -71,6 +87,7 @@ final class MenuBar: NSObject {
         self.callBanner = CallBanner(onMicrophoneMuted: onMicrophoneMuted, onKey: onKey, onMoveCall: onMoveCall, onEndCall: onEndCall)
         self.onOpenDialWindow = onOpenDialWindow
         self.onOpenCallHistory = onOpenCallHistory
+        self.onCallBack = onCallBack
         self.onQuit = onQuit
         super.init()
         let menu = NSMenu()
@@ -101,11 +118,17 @@ final class MenuBar: NSObject {
         ringsDuringCall = callState == .ringing && (self.callState == .active || ringsDuringCall)
         self.callState = callState
         self.ringingNumber = ringingNumber
+        if callState == .active || ringRequestSent {
+            // Answered somewhere, or answered or declined from the Mac: not a missed call.
+            ringEndedUnanswered = false
+        } else if callState == .ringing {
+            ringEndedUnanswered = true
+        }
         let knownCaller = contactBook.name(forNumber: ringingNumber) ?? ringingNumber
         let caller = knownCaller.isEmpty ? "Unknown caller" : knownCaller
         switch callState {
         case .idle:
-            statusItem.button?.title = "☎︎"
+            statusItem.button?.title = missedCall == nil ? "☎︎" : "☎︎ Missed call"
             stateItem.title = phoneConnected ? "No call" : "Looking for the Pixel…"
         case .ringing:
             statusItem.button?.title = "☎︎ Ringing"
@@ -144,6 +167,10 @@ final class MenuBar: NSObject {
                 onSilenceRinger()
             }
         }
+        // The notice waits behind a call's own banners, and returns when the phone is idle again.
+        missedCallPanel?.close()
+        missedCallPanel = callState == .idle ? missedCall.map(makeMissedCallPanel) : nil
+        missedCallPanel?.orderFrontRegardless()
         // A second call that rings during a call must not take the first call's party and time from its banner.
         if callState == .ringing && !ringsDuringCall {
             // A caller who withholds the number must not inherit the number of an earlier dial that never connected.
@@ -166,6 +193,42 @@ final class MenuBar: NSObject {
     /// Notes the number the Mac asked the phone to dial, which names the call that follows. Call it on the main thread.
     func noteDialled(_ number: String) {
         partyNumber = number
+    }
+
+    /// Takes the phone's recent calls, newest first, and puts up a notice when the call that just
+    /// rang unanswered is among them as missed. Call it on the main thread.
+    func noteCallRecords(_ callRecords: [CallRecord]) {
+        guard ringEndedUnanswered, callState == .idle else { return }
+        ringEndedUnanswered = false
+        guard let newestCall = callRecords.first, newestCall.kind == .missed,
+              Date().timeIntervalSince(newestCall.date) < Self.missedCallMaxAgeSeconds else { return }
+        missedCall = newestCall
+        show(callState, ringingNumber: ringingNumber)
+    }
+
+    private func makeMissedCallPanel(_ missedCall: CallRecord) -> NSPanel {
+        let knownCaller = contactBook.name(forNumber: missedCall.number) ?? missedCall.number
+        let caller = knownCaller.isEmpty ? "Unknown caller" : knownCaller
+        var buttons = [Banner.makeRoundButton(symbolName: "xmark", color: .systemGray, label: "Dismiss", target: self, action: #selector(dismissMissedCall))]
+        // A caller who withheld the number cannot be called back.
+        if ContactBook.dialableNumber(missedCall.number) != nil {
+            buttons.append(Banner.makeRoundButton(symbolName: "phone.arrow.up.right.fill", color: .systemGreen, label: "Call Back", target: self, action: #selector(callBackMissedCall)))
+        }
+        return Banner.makePanel(content: Banner.makeContent(
+            titleLabel: NSTextField(labelWithString: caller),
+            detailLabel: NSTextField(labelWithString: "Missed call at \(missedCallTimeFormatter.string(from: missedCall.date))"),
+            buttons: buttons))
+    }
+
+    @objc private func dismissMissedCall() {
+        missedCall = nil
+        show(callState, ringingNumber: ringingNumber)
+    }
+
+    @objc private func callBackMissedCall() {
+        guard let number = missedCall.flatMap({ ContactBook.dialableNumber($0.number) }), phoneConnected, callState == .idle else { return }
+        dismissMissedCall()
+        onCallBack(number)
     }
 
     private func makeRingPanel(caller: String) -> NSPanel {
