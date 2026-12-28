@@ -114,7 +114,7 @@ final class MenuBar: NSObject {
         ringsDuringCall = callState == .ringing && (self.callState == .active || ringsDuringCall)
         self.callState = callState
         self.ringingNumber = ringingNumber
-        missedCallWatch.note(callState, handledOnMac: ringRequestSent, at: Date())
+        missedCallWatch.note(callState, ringingNumber: ringingNumber, handledOnMac: ringRequestSent, at: Date())
         let knownCaller = contactBook.name(forNumber: ringingNumber) ?? ringingNumber
         let caller = knownCaller.isEmpty ? "Unknown caller" : knownCaller
         switch callState {
@@ -189,7 +189,7 @@ final class MenuBar: NSObject {
     /// Whether the phone is idle after an unanswered ring that its call log did not show yet. The
     /// log is then worth asking for again. Read it on the main thread.
     var awaitsMissedCallRecord: Bool {
-        callState == .idle && missedCallWatch.awaitsCallLog
+        callState == .idle && missedCallWatch.awaitsCallLog(at: Date())
     }
 
     /// Takes the phone's recent calls, newest first, and puts up a notice when the call that just

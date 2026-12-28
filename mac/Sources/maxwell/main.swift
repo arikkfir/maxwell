@@ -495,12 +495,16 @@ private func run() throws {
         DispatchQueue.main.async {
             callHistoryWindow.callRecords = callRecords
             menuBar.noteCallRecords(callRecords)
-            if menuBar.awaitsMissedCallRecord {
-                // The phone had not written the ring into its log yet. The watch gives up after three minutes.
-                queue.asyncAfter(deadline: .now() + callLogRetrySeconds) { phone.requestCallRecords() }
-            }
         }
     }
+    // The phone may not have written a ring into its log yet, or may have failed to send the log.
+    // The watch gives up after three minutes.
+    let callLogRetryTimer = Timer(timeInterval: callLogRetrySeconds, repeats: true) { _ in
+        if menuBar.awaitsMissedCallRecord {
+            phone.requestCallRecords()
+        }
+    }
+    RunLoop.main.add(callLogRetryTimer, forMode: .common)
     phone.onConnected = { connected in
         if connected {
             // So that a Recent Calls window, open or opened while the phone was away, is never left stale.
