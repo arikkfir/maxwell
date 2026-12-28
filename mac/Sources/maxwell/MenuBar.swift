@@ -6,6 +6,10 @@ import MaxwellWire
 /// corner while the phone rings, with Answer and Decline. It never takes the keyboard, so a ringing call does not interrupt typing. main
 /// creates one and feeds it the agent's call states on the main thread.
 final class MenuBar: NSObject {
+    private static let ringPanelCornerRadius: CGFloat = 20
+    private static let ringPanelMinimumWidth: CGFloat = 300
+    private static let ringButtonDiameter: CGFloat = 34
+
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let stateItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let answerItem = NSMenuItem(title: "Answer", action: #selector(answer), keyEquivalent: "")
@@ -56,29 +60,80 @@ final class MenuBar: NSObject {
         ringPanel?.orderFrontRegardless()
     }
 
+    // Drawn after the banner macOS shows for a call on an iPhone: translucent, rounded, top right,
+    // with a round green and a round red button that are always visible.
     private func makeRingPanel(caller: String) -> NSPanel {
         let callerLabel = NSTextField(labelWithString: caller)
-        callerLabel.font = .boldSystemFont(ofSize: 15)
-        let answerButton = NSButton(title: "Answer", target: self, action: #selector(answer))
-        let declineButton = NSButton(title: "Decline", target: self, action: #selector(endCall))
-        let buttons = NSStackView(views: [declineButton, answerButton])
-        let content = NSStackView(views: [NSTextField(labelWithString: "Call on the Pixel"), callerLabel, buttons])
-        content.orientation = .vertical
-        content.edgeInsets = NSEdgeInsets(top: 14, left: 18, bottom: 14, right: 18)
+        callerLabel.font = .systemFont(ofSize: 14, weight: .semibold)
+        callerLabel.lineBreakMode = .byTruncatingTail
+        let sourceLabel = NSTextField(labelWithString: "Pixel")
+        sourceLabel.font = .systemFont(ofSize: 12)
+        sourceLabel.textColor = .secondaryLabelColor
+        let labels = NSStackView(views: [callerLabel, sourceLabel])
+        labels.orientation = .vertical
+        labels.alignment = .leading
+        labels.spacing = 2
 
-        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: content.fittingSize),
-                            styleMask: [.titled, .nonactivatingPanel, .hudWindow, .utilityWindow],
-                            backing: .buffered, defer: false)
-        panel.title = "Maxwell"
-        panel.contentView = content
-        panel.level = .floating
+        let declineButton = makeRoundButton(symbolName: "phone.down.fill", color: .systemRed, label: "Decline", action: #selector(endCall))
+        let answerButton = makeRoundButton(symbolName: "phone.fill", color: .systemGreen, label: "Answer", action: #selector(answer))
+        let content = NSStackView(views: [labels, declineButton, answerButton])
+        content.orientation = .horizontal
+        content.alignment = .centerY
+        content.spacing = 10
+        content.setCustomSpacing(24, after: labels)
+        content.edgeInsets = NSEdgeInsets(top: 12, left: 16, bottom: 12, right: 14)
+        content.translatesAutoresizingMaskIntoConstraints = false
+
+        let background = NSVisualEffectView()
+        background.material = .hudWindow
+        background.blendingMode = .behindWindow
+        background.state = .active
+        background.wantsLayer = true
+        background.layer?.cornerRadius = Self.ringPanelCornerRadius
+        background.layer?.masksToBounds = true
+        background.addSubview(content)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: background.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: background.trailingAnchor),
+            content.topAnchor.constraint(equalTo: background.topAnchor),
+            content.bottomAnchor.constraint(equalTo: background.bottomAnchor),
+            background.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.ringPanelMinimumWidth),
+        ])
+
+        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: background.fittingSize),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.contentView = background
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         if let screenFrame = NSScreen.main?.visibleFrame {
-            let margin: CGFloat = 20
+            let margin: CGFloat = 12
             panel.setFrameTopLeftPoint(NSPoint(x: screenFrame.maxX - panel.frame.width - margin, y: screenFrame.maxY - margin))
         }
         return panel
+    }
+
+    private func makeRoundButton(symbolName: String, color: NSColor, label: String, action: Selector) -> NSButton {
+        let button = NSButton(title: "", target: self, action: action)
+        button.isBordered = false
+        button.wantsLayer = true
+        button.layer?.backgroundColor = color.cgColor
+        button.layer?.cornerRadius = Self.ringButtonDiameter / 2
+        button.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: label)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
+        button.contentTintColor = .white
+        button.toolTip = label
+        button.setAccessibilityLabel(label)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            button.widthAnchor.constraint(equalToConstant: Self.ringButtonDiameter),
+            button.heightAnchor.constraint(equalToConstant: Self.ringButtonDiameter),
+        ])
+        return button
     }
 
     @objc private func answer() {
