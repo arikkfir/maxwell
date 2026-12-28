@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class Agent {
     private static final String SOCKET_NAME = "maxwell-agent";
     private static final int IDLE_POLL_MILLIS = 250;
+    private static final int TOKEN_TIMEOUT_MILLIS = 5000;
     private static final int OPEN_ATTEMPT_COUNT = 8;
     private static final int OPEN_RETRY_MILLIS = 300;
     // The Mac's frames wait here for the downlink's clock; more than this is delay, so older ones go.
@@ -90,10 +91,13 @@ public final class Agent {
         DataOutputStream output = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
         DataInputStream input = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
         Wire.Message first = new Wire.Message();
+        // Only the token has a deadline: a connection that never sends it must not hold the one seat.
+        socket.setSoTimeout(TOKEN_TIMEOUT_MILLIS);
         if (!Wire.read(input, first) || first.type != Wire.TYPE_TOKEN || !MessageDigest.isEqual(first.body, token)) {
             log("Refused a connection that did not present this run's token.");
             return;
         }
+        socket.setSoTimeout(0);
         ArrayBlockingQueue<byte[]> uplinkFrames = new ArrayBlockingQueue<>(UPLINK_QUEUED_FRAME_COUNT);
         Thread reader = new Thread(() -> readUplink(input, uplinkFrames), "uplink-reader");
         reader.start();
@@ -198,9 +202,13 @@ public final class Agent {
 
     // The mute outlives a killed agent, and nothing else would clear it.
     private void clearStaleMicrophoneMute() {
-        if (!callActive() && audioManager.isMicrophoneMute()) {
-            audioManager.setMicrophoneMute(false);
-            log("The microphone was muted with no call active: unmuted it.");
+        try {
+            if (!callActive() && audioManager.isMicrophoneMute()) {
+                audioManager.setMicrophoneMute(false);
+                log("The microphone was muted with no call active: unmuted it.");
+            }
+        } catch (RuntimeException e) {
+            log("Could not check the microphone's mute: " + describe(e));
         }
     }
 

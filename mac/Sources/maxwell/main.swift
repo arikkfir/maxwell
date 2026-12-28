@@ -57,6 +57,8 @@ private func startAgent(adb: Adb, agentJarPath: String, token: String) throws ->
 
 /// Session is one run of maxwell against the phone: the agent's process, its forwarded port and
 /// the current call's audio. Every way out goes through stop, so the phone and adb are left clean.
+private let helloTimeoutSeconds = 5.0
+
 private final class Session {
     private let adb: Adb
     private let agentProcess: Process
@@ -65,6 +67,7 @@ private final class Session {
     private var link: AgentLink?
     private var audioBridge: AudioBridge?
     private var sampleRate = 16000.0
+    private var greeted = false
 
     init(adb: Adb, agentProcess: Process, forwardedPort: UInt16, token: String) {
         self.adb = adb
@@ -83,6 +86,12 @@ private final class Session {
         self.link = link
         link.start()
         link.sendToken(token)
+        queue.asyncAfter(deadline: .now() + helloTimeoutSeconds) { [unowned self] in
+            if !self.greeted {
+                log("The agent did not answer within \(Int(helloTimeoutSeconds)) seconds.")
+                self.stop(exitCode: 1)
+            }
+        }
     }
 
     private func handle(_ message: AgentLink.Message) {
@@ -93,6 +102,7 @@ private final class Session {
                 stop(exitCode: 1)
             }
             sampleRate = Double(agentSampleRate)
+            greeted = true
             log("Connected to the agent. Waiting for a call on the phone.")
         case .callStarted:
             log("Call started: the Mac is now its speaker and microphone.")

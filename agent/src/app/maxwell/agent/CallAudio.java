@@ -32,6 +32,7 @@ final class CallAudio implements AutoCloseable {
     private final AudioManager audioManager;
     private final AudioRecord downlink;
     private final AudioTrack uplink;
+    private boolean redirected;
     private boolean closed;
 
     private CallAudio(AudioManager audioManager, AudioRecord downlink, AudioTrack uplink) {
@@ -87,12 +88,21 @@ final class CallAudio implements AutoCloseable {
     }
 
     /** Starts both directions and silences the phone. The caller must already hold this object, so that it can close it. */
-    void start() {
+    synchronized void start() {
+        if (closed) {
+            throw new IllegalStateException("the call's audio was closed before it started");
+        }
         downlink.startRecording();
         uplink.play();
+        // Set first, so that a close undoes a mode change that failed halfway.
+        redirected = true;
         // This mode takes the earpiece and the microphone out of the call; the mute is a second guard.
         audioManager.setMode(AudioManager.MODE_CALL_REDIRECT);
-        audioManager.setMicrophoneMute(true);
+        try {
+            audioManager.setMicrophoneMute(true);
+        } catch (RuntimeException e) {
+            log("Could not mute the phone's microphone, relying on the audio mode: " + describe(e));
+        }
         log("Call audio taken over: audio mode " + audioManager.getMode() + ", microphone muted "
                 + audioManager.isMicrophoneMute() + ".");
     }
@@ -113,12 +123,18 @@ final class CallAudio implements AutoCloseable {
             return;
         }
         closed = true;
-        try {
-            audioManager.setMode(AudioManager.MODE_NORMAL);
-            // Never restored to what it was before: that may be the mute of an agent that was killed in this call.
-            audioManager.setMicrophoneMute(false);
-        } catch (RuntimeException e) {
-            log("Could not hand the audio back to the phone: " + describe(e));
+        if (redirected) {
+            try {
+                audioManager.setMode(AudioManager.MODE_NORMAL);
+            } catch (RuntimeException e) {
+                log("Could not hand the audio mode back to the phone: " + describe(e));
+            }
+            try {
+                // Never restored to what it was before: that may be the mute of an agent that was killed in this call.
+                audioManager.setMicrophoneMute(false);
+            } catch (RuntimeException e) {
+                log("Could not unmute the phone's microphone: " + describe(e));
+            }
         }
         downlink.release();
         uplink.release();
