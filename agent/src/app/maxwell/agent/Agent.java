@@ -88,6 +88,10 @@ public final class Agent {
     private volatile boolean callOnPhone;
     // Set when the Mac asks for the call, so that a wait for the call's end gives way to taking it over.
     private volatile boolean macAskedForCall;
+    // Whether the call in progress was seen as a cellular call. The audio mode says so only until
+    // the agent gives a call back to the phone, which may leave the mode at normal, so this
+    // outlives a connection and is forgotten only when the call ends.
+    private boolean cellularCallSeen;
 
     private void run() throws IOException {
         // A killed agent must not leave the phone silent in the middle of a call.
@@ -122,9 +126,6 @@ public final class Agent {
         // A place asked for over an earlier connection must not keep this one's call off the Mac.
         callOnPhone = false;
         macAskedForCall = false;
-        // Whether the call in progress was seen as a cellular call. The audio mode says so only until
-        // the agent gives a call back to the phone, which may leave the mode at normal.
-        boolean cellularCallSeen = false;
         ArrayBlockingQueue<byte[]> uplinkFrames = new ArrayBlockingQueue<>(UPLINK_QUEUED_FRAME_COUNT);
         Thread reader = new Thread(() -> readUplink(socket, input, output, uplinkFrames), "uplink-reader");
         reader.start();
