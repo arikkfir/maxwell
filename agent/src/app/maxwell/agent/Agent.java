@@ -84,6 +84,9 @@ public final class Agent {
         System.exit(exitCode);
     }
 
+    // Set by the Mac during a call that its owner wants on the phone's own earpiece and microphone.
+    private volatile boolean callOnPhone;
+
     private void run() throws IOException {
         // A killed agent must not leave the phone silent in the middle of a call.
         Runtime.getRuntime().addShutdownHook(new Thread(this::closeActiveCallAudio));
@@ -123,9 +126,15 @@ public final class Agent {
         try {
             while (reader.isAlive()) {
                 reportCallState(output);
+                if (!callActive()) {
+                    // A place asked for while no cellular call runs must not keep the next call off the Mac.
+                    callOnPhone = false;
+                }
                 int audioMode = audioManager.getMode();
                 if (audioMode == AudioManager.MODE_IN_CALL && !callControl.inEmergencyCall()) {
-                    bridgeCall(output, uplinkFrames, reader);
+                    if (!callOnPhone) {
+                        bridgeCall(output, uplinkFrames, reader);
+                    }
                     waitForCallEnd(output, reader);
                 }
                 logUnbridgedCall(audioMode);
@@ -146,6 +155,9 @@ public final class Agent {
                     callControl.end();
                 } else if (message.type == Wire.TYPE_DIAL) {
                     callControl.dial(new String(message.body, StandardCharsets.UTF_8));
+                } else if (message.type == Wire.TYPE_MOVE_CALL && message.body.length == 1) {
+                    callOnPhone = message.body[0] == Wire.CALL_PLACE_PHONE;
+                    log(callOnPhone ? "Asked to move the call to the phone." : "Asked to move the call to the Mac.");
                 } else if (message.type == Wire.TYPE_LIST_CONTACTS) {
                     // On a thread of its own: reading them takes a moment, and an answer must not wait for it.
                     new Thread(() -> sendContacts(output), "contacts").start();
@@ -230,6 +242,10 @@ public final class Agent {
                         break;
                     }
                 }
+                if (callOnPhone) {
+                    log("The call moves to the phone.");
+                    break;
+                }
                 int readByteCount = callAudio.readDownlink(downlinkFrame);
                 if (readByteCount < 0) {
                     log("Reading the call's audio failed with code " + readByteCount + ".");
@@ -295,11 +311,19 @@ public final class Agent {
         return null;
     }
 
+    // Waits while the call stays on the phone: until it ends, or until the Mac asks for a call that
+    // was moved to the phone. The next call starts on the Mac again.
     private void waitForCallEnd(DataOutputStream output, Thread reader) throws IOException, InterruptedException {
+        boolean waitedOnPhone = callOnPhone;
         while (reader.isAlive() && callActive()) {
+            if (waitedOnPhone && !callOnPhone) {
+                return;
+            }
+            waitedOnPhone = callOnPhone;
             reportCallState(output);
             Thread.sleep(IDLE_POLL_MILLIS);
         }
+        callOnPhone = false;
     }
 
     // Tells the Mac the call state and who rings, each time either changes.

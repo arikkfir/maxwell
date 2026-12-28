@@ -15,11 +15,13 @@ final class MenuBar: NSObject {
     private let stateItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let answerItem = NSMenuItem(title: "Answer", action: #selector(answer), keyEquivalent: "")
     private let endCallItem = NSMenuItem(title: "Hang up", action: #selector(endCall), keyEquivalent: "")
+    private let moveCallItem = NSMenuItem(title: "Move to Pixel", action: #selector(moveCall), keyEquivalent: "")
     private let dialItem = NSMenuItem(title: "Call…", action: #selector(openDialWindow), keyEquivalent: "")
     private let opensAtLoginItem = NSMenuItem(title: "Open at Login", action: #selector(toggleOpensAtLogin), keyEquivalent: "")
     private let phoneLinksItem = NSMenuItem(title: "Open Phone Number Links with Maxwell", action: #selector(becomePhoneLinkApp), keyEquivalent: "")
     private let onAnswer: () -> Void
     private let onEndCall: () -> Void
+    private let onMoveCall: (Bool) -> Void
     private let onOpenDialWindow: () -> Void
     private let onQuit: () -> Void
     private var ringPanel: NSPanel?
@@ -29,6 +31,15 @@ final class MenuBar: NSObject {
     private var phoneConnected = false
     private var callState = Wire.CallState.idle
     private var ringingNumber = ""
+
+    /// Whether the call's audio is on the Mac, which decides where "Move" offers to take it. Set on the main thread.
+    var callOnMac = false {
+        didSet {
+            if callOnMac != oldValue {
+                show(callState, ringingNumber: ringingNumber)
+            }
+        }
+    }
 
     /// The phone's contacts, which name who rings. Set on the main thread whenever the agent sends them.
     var contactBook = ContactBook() {
@@ -40,10 +51,12 @@ final class MenuBar: NSObject {
         }
     }
 
-    init(onAnswer: @escaping () -> Void, onEndCall: @escaping () -> Void, onOpenDialWindow: @escaping () -> Void,
+    init(onAnswer: @escaping () -> Void, onEndCall: @escaping () -> Void, onMoveCall: @escaping (Bool) -> Void,
+         onOpenDialWindow: @escaping () -> Void,
          onQuit: @escaping () -> Void) {
         self.onAnswer = onAnswer
         self.onEndCall = onEndCall
+        self.onMoveCall = onMoveCall
         self.onOpenDialWindow = onOpenDialWindow
         self.onQuit = onQuit
         super.init()
@@ -51,7 +64,7 @@ final class MenuBar: NSObject {
         menu.autoenablesItems = false
         let quitItem = NSMenuItem(title: "Quit Maxwell", action: #selector(quit), keyEquivalent: "q")
         let installedAppItems = InstalledApp.isRunning ? [opensAtLoginItem, phoneLinksItem, .separator()] : []
-        for item in [stateItem, .separator(), answerItem, endCallItem, dialItem, .separator()] + installedAppItems + [quitItem] {
+        for item in [stateItem, .separator(), answerItem, endCallItem, moveCallItem, dialItem, .separator()] + installedAppItems + [quitItem] {
             item.target = self
             menu.addItem(item)
         }
@@ -65,6 +78,7 @@ final class MenuBar: NSObject {
     /// Call it on the main thread.
     func showPhone(connected: Bool) {
         phoneConnected = connected
+        callOnMac = false
         show(.idle, ringingNumber: "")
     }
 
@@ -84,7 +98,7 @@ final class MenuBar: NSObject {
             stateItem.title = "\(caller) is calling"
         case .active:
             statusItem.button?.title = "☎︎ On a call"
-            stateItem.title = "On a call"
+            stateItem.title = callOnMac ? "On a call" : "On a call, on the Pixel"
         }
         if callState != .ringing {
             ringRequestSent = false
@@ -92,6 +106,8 @@ final class MenuBar: NSObject {
         answerItem.isEnabled = callState == .ringing && !ringRequestSent
         endCallItem.isEnabled = callState != .idle && !ringRequestSent
         endCallItem.title = callState == .ringing ? "Decline" : "Hang up"
+        moveCallItem.isEnabled = callState == .active
+        moveCallItem.title = callState == .active && !callOnMac ? "Move to Mac" : "Move to Pixel"
         dialItem.isEnabled = callState == .idle && phoneConnected
         showInstalledAppState()
         ringPanel?.close()
@@ -197,6 +213,10 @@ final class MenuBar: NSObject {
         endCallItem.isEnabled = false
         ringPanel?.close()
         ringPanel = nil
+    }
+
+    @objc private func moveCall() {
+        onMoveCall(!callOnMac)
     }
 
     @objc private func openDialWindow() {
