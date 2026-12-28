@@ -74,14 +74,14 @@ public final class CallService extends InCallService {
 
     // Which key is never logged: keys spell PINs and account numbers.
     private boolean sendKey(char key) {
-        for (Call call : getCalls()) {
-            if (call.getDetails().getState() == Call.STATE_ACTIVE) {
-                call.playDtmfTone(key);
-                handler.postDelayed(call::stopDtmfTone, KEY_TONE_MILLIS);
-                return true;
-            }
+        // A conference takes the key itself: the calls merged into it are active too, and ignore one.
+        Call activeCall = callInState(Call.STATE_ACTIVE);
+        if (activeCall == null) {
+            return false;
         }
-        return false;
+        activeCall.playDtmfTone(key);
+        handler.postDelayed(activeCall::stopDtmfTone, KEY_TONE_MILLIS);
+        return true;
     }
 
     // What the Mac asked for a second call. A request that no call fits does nothing.
