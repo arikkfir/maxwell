@@ -25,17 +25,42 @@ struct Adb {
     }
 
     /// The serial of the phone to use among those adb is connected to: the one on a cable when
-    /// there is one, since a phone on a cable and on Wi-Fi is listed twice. Throws when there is none.
+    /// there is one, since a phone on a cable and on Wi-Fi is listed twice. When adb is connected
+    /// to none, it asks adb to join every phone that announces wireless debugging on the network,
+    /// and looks again. Throws when there is none.
     static func preferredSerial(executableURL: URL) throws -> String {
+        if let serial = try connectedSerial(executableURL: executableURL) {
+            return serial
+        }
+        // adb joins by itself only a phone that was paired over Wi-Fi with a code. One that was
+        // approved over the cable announces itself all the same, and joins when asked for by name.
+        let adb = Adb(executableURL: executableURL, serial: nil)
+        for line in try adb.run(["mdns", "services"]).split(separator: "\n") {
+            let fields = line.split(whereSeparator: { $0 == "\t" || $0 == " " })
+            if fields.count >= 2, fields[1] == wirelessServiceType {
+                do {
+                    try adb.run(["connect", "\(fields[0]).\(wirelessServiceType)"])
+                } catch {
+                    // A phone that will not be joined is no reason to stop: the listing below decides.
+                    log("Could not join \(fields[0]) over wireless debugging: \(error)")
+                }
+            }
+        }
+        guard let serial = try connectedSerial(executableURL: executableURL) else {
+            throw AdbError(description: "adb sees no phone, on a cable or over wireless debugging")
+        }
+        return serial
+    }
+
+    private static let wirelessServiceType = "_adb-tls-connect._tcp"
+
+    private static func connectedSerial(executableURL: URL) throws -> String? {
         let listing = try Adb(executableURL: executableURL, serial: nil).run(["devices"])
         let serials = listing.split(separator: "\n").compactMap { line -> String? in
             let fields = line.split(whereSeparator: { $0 == "\t" || $0 == " " })
             return fields.count == 2 && fields[1] == "device" ? String(fields[0]) : nil
         }.filter { !isEmulatorSerial($0) }
-        guard let serial = serials.first(where: { !isWirelessSerial($0) }) ?? serials.first else {
-            throw AdbError(description: "adb sees no phone, on a cable or over wireless debugging")
-        }
-        return serial
+        return serials.first(where: { !isWirelessSerial($0) }) ?? serials.first
     }
 
     /// Whether a serial names a phone reached over wireless debugging: an address with a port, or an mDNS name.
