@@ -23,12 +23,21 @@ enum InstalledApp {
         }
     }
 
-    /// Asks macOS to open phone number links with Maxwell. macOS may ask the owner to confirm.
-    static func becomePhoneLinkApp() {
+    static var opensPhoneLinks: Bool {
+        guard let phoneLinkURL = URL(string: "tel:"), let appURL = NSWorkspace.shared.urlForApplication(toOpen: phoneLinkURL) else {
+            return false
+        }
+        return appURL.standardizedFileURL.path == Bundle.main.bundleURL.standardizedFileURL.path
+    }
+
+    /// Asks macOS to open phone number links with Maxwell, and calls onDone on the main thread once
+    /// macOS has answered. macOS may ask the owner to confirm.
+    static func becomePhoneLinkApp(onDone: @escaping () -> Void) {
         NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpenURLsWithScheme: "tel") { error in
             if let error {
                 log("Could not become the app for phone number links: \(error)")
             }
+            DispatchQueue.main.async(execute: onDone)
         }
     }
 }
