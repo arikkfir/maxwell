@@ -21,6 +21,8 @@ cp "$products_path/maxwell" "$app_path/Contents/MacOS/maxwell"
 cp agent/build/maxwell-agent.jar "$app_path/Contents/Resources/maxwell-agent.jar"
 cp agent/build/maxwell-companion.apk "$app_path/Contents/Resources/maxwell-companion.apk"
 cp mac/Info.plist "$app_path/Contents/Info.plist"
+# The About window names the commit the app was built from.
+/usr/libexec/PlistBuddy -c "Add :MaxwellCommit string $(git rev-parse --short HEAD)" "$app_path/Contents/Info.plist"
 codesign --force --sign - "$app_path"
 open "$app_path"
 echo "Installed and started $app_path"

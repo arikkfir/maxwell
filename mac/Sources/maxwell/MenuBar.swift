@@ -14,6 +14,7 @@ final class MenuBar: NSObject {
     private let moveCallItem = NSMenuItem(title: "Move to Pixel", action: #selector(moveCall), keyEquivalent: "")
     private let dialItem = NSMenuItem(title: "Call…", action: #selector(openDialWindow), keyEquivalent: "")
     private let callHistoryItem = NSMenuItem(title: "Recent Calls", action: nil, keyEquivalent: "")
+    private let aboutWindow = AboutWindow()
     // The menu shows this many of the phone's recent calls, and the window shows them all.
     private static let menuCallRecordCount = 10
     private var callRecords = [CallRecord]()
@@ -107,9 +108,10 @@ final class MenuBar: NSObject {
         super.init()
         let menu = NSMenu()
         menu.autoenablesItems = false
+        let aboutItem = NSMenuItem(title: "About Maxwell", action: #selector(openAboutWindow), keyEquivalent: "")
         let quitItem = NSMenuItem(title: "Quit Maxwell", action: #selector(quit), keyEquivalent: "q")
         let installedAppItems = InstalledApp.isRunning ? [opensAtLoginItem, phoneLinksItem, .separator()] : []
-        for item in [stateItem, .separator(), answerItem, endCallItem, moveCallItem, dialItem, callHistoryItem, .separator()] + installedAppItems + [quitItem] {
+        for item in [stateItem, .separator(), answerItem, endCallItem, moveCallItem, dialItem, callHistoryItem, .separator()] + installedAppItems + [aboutItem, quitItem] {
             item.target = self
             menu.addItem(item)
         }
@@ -355,6 +357,10 @@ final class MenuBar: NSObject {
 
     @objc private func openDialWindow() {
         onOpenDialWindow()
+    }
+
+    @objc private func openAboutWindow() {
+        aboutWindow.show()
     }
 
     @objc private func openCallHistory() {
