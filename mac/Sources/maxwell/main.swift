@@ -160,8 +160,10 @@ private final class Session {
                 audioBridge = bridge
                 onCallOnMac?(true)
             } catch {
-                // Without the Mac's audio the call would be silent both ways: ending the agent gives it back to the phone.
-                lose("could not start the Mac's audio (\(error)), so the call goes back to the phone")
+                // Without the Mac's audio the call would be silent both ways. The connection stays, because a
+                // new one would take the call again and fail again, every few seconds for the whole call.
+                log("Could not start the Mac's audio (\(error)): the call goes back to the phone.")
+                link?.sendMoveCall(toMac: false)
             }
         case .callEnded:
             log("The call's audio left the Mac.")
@@ -342,6 +344,10 @@ private final class Phone {
 }
 
 private func run() throws {
+    if InstalledApp.isRunning {
+        // Nobody reads the output of an app that macOS started, so it goes to a file Console can show.
+        freopen(NSHomeDirectory() + "/Library/Logs/Maxwell.log", "a", stdout)
+    }
     let options = parseOptions()
     // An installed Maxwell.app carries the agent; from a terminal, run.sh names the one it built.
     let bundledAgentPath = Bundle.main.path(forResource: "maxwell-agent", ofType: "jar")
@@ -351,10 +357,6 @@ private func run() throws {
     }
 
     try refuseSecondMaxwell()
-    if InstalledApp.isRunning {
-        // Nobody reads the output of an app that macOS started, so it goes to a file Console can show.
-        freopen(NSHomeDirectory() + "/Library/Logs/Maxwell.log", "a", stdout)
-    }
 
     let queue = DispatchQueue(label: "maxwell.session")
     let phone = Phone(adbExecutableURL: try Adb.locate(), agentJarPath: agentJarPath, requestedSerial: options.serial,
@@ -438,7 +440,7 @@ private func offerOpensAtLoginOnce() {
 // until this one exits, which is why its descriptor is never closed.
 private func refuseSecondMaxwell() throws {
     let lockPath = NSTemporaryDirectory() + "maxwell.lock"
-    let lockDescriptor = open(lockPath, O_CREAT | O_RDWR, 0o600)
+    let lockDescriptor = open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
     guard lockDescriptor >= 0, flock(lockDescriptor, LOCK_EX | LOCK_NB) == 0 else {
         throw AdbError(description: "another Maxwell already runs on this Mac. Quit it from its menu first.")
     }

@@ -142,7 +142,9 @@ public final class Agent {
                     cellularCallSeen = false;
                 }
                 int audioMode = audioManager.getMode();
-                cellularCallSeen = cellularCallSeen || (audioMode == AudioManager.MODE_IN_CALL && callActive());
+                // A new agent may find the audio mode at normal in a call that an earlier one handed back.
+                // The Mac's own request for the call then stands in for the mode.
+                cellularCallSeen = cellularCallSeen || (callActive() && (audioMode == AudioManager.MODE_IN_CALL || macAskedForCall));
                 if (cellularCallSeen && !callControl.inEmergencyCall()) {
                     if (!callOnPhone) {
                         bridgeCall(output, uplinkFrames, reader);
