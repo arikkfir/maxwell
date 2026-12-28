@@ -49,6 +49,7 @@ Two spikes settled the route. Their tools and results are in `spikes/`.
 | 6. See the call | A banner shows who the call is with and how long, with mute, move and hang up. | [KFIRS-839](https://cobranch.app/kfirs/issues/KFIRS-839) |
 | 7. Keypad tones | The banner's keypad sends a key's tone into the call, for automated lines. | [KFIRS-840](https://cobranch.app/kfirs/issues/KFIRS-840) |
 | 8. Ring on the Mac | A call rings on the Mac, and the Pixel stays quiet while its owner is at the Mac. | [KFIRS-841](https://cobranch.app/kfirs/issues/KFIRS-841) |
+| 9. Pause for a call | Music or a video on the Mac pauses for a call and resumes after it. | [KFIRS-842](https://cobranch.app/kfirs/issues/KFIRS-842) |
 
 ## Design of slice 1
 
@@ -264,6 +265,25 @@ flowchart TD
 - **The Pixel's ring**: `maxwell` sends `silence ringer` once for each ringing call, and the agent asks telecom to silence the ringer, as the volume key does when the phone rings. Only that call's ring and vibration stop: the ringer volume and Do Not Disturb are untouched, and the next call rings as usual.
 - **Away from the Mac**: when no key, pointer or scroll has reached the Mac for five minutes, `maxwell` does not ask, so a phone in a pocket still rings. The Mac rings either way.
 
+## Design of slice 9
+
+What plays on the Mac pauses when the phone rings or a call starts, and plays again when the phone is idle.
+
+```mermaid
+flowchart TD
+  start["The phone rings, or a call starts"] --> plays{"Another program<br/>plays sound?"}
+  plays -->|no| nothing["Nothing is done, now or at the end"]
+  plays -->|yes| pause["Press play/pause, remember it"]
+  pause --> finish["The phone is idle again"]
+  finish --> still{"Another program<br/>plays sound?"}
+  still -->|no| resume["Press play/pause"]
+  still -->|yes| alone["Left alone: the owner resumed by hand"]
+```
+
+- **What plays**: `MediaPause` asks CoreAudio for the programs that send sound to an output now, and leaves out `maxwell` itself, whose ring and call audio must not count.
+- **Pausing**: it presses the keyboard's play/pause key, as an event, which macOS hands to the player that last played. macOS asks its owner once to allow `maxwell` under Accessibility. Without that, calls go on over what plays, and the log says so.
+- **Limits**: the key is a toggle, so `maxwell` presses it only when it heard sound, and presses it again only for what it paused. A page that ignores the media keys plays on. macOS ties the Accessibility grant of an ad hoc signed app to its build, so a rebuild asks again until the installer signs with a lasting identity.
+
 ## Decisions
 
 | Decision | Why | Rejected |
@@ -271,6 +291,7 @@ flowchart TD
 | Audio leaves through the Pixel, over the network | It works on this phone, and nothing touches the Mac's Bluetooth | Apple's hands-free API, which refuses the voice link. A USB Bluetooth adapter with BTstack: macOS may switch its Bluetooth to a plugged-in controller, and libusb access has panicked the kernel on macOS 26 and 27. BTstack on the built-in radio, which disconnects the keyboard and mouse |
 | The agent runs as the shell user under `app_process`, started over adb | The shell user holds `CALL_AUDIO_INTERCEPTION`. The Mac already needs adb for the clipboard, so nothing else is installed on the Pixel | Shizuku, a second app to install and to start by hand after each restart. Root |
 | The Pixel is silenced for one call at a time, and only with the owner at the Mac | A call must never be missed because the Mac was on. Telecom's own silencing leaves every setting as it was | Lowering the ring volume or turning Do Not Disturb on while Maxwell is connected, which silences the phone for an owner who walked away and stays wrong after a crash |
+| Playback is paused with the play/pause key | It reaches any player, in a browser too, and needs one permission | The system's now-playing service, which macOS 15.4 closed to apps without Apple's entitlement, and scripting each player, which asks permission for each one and leaves browsers out |
 | Key tones travel in the call's audio | The agent already plays the Mac's audio into the call, so it needs nothing new on the Pixel. Whether every network and line hears a tone through the voice codec is an open question | Telecom's own key tones, which only the phone's in-call app may send. Pressing the keys of the Pixel's call screen with `input`, which needs that screen in front with its keypad open |
 | Audio travels inside adb | adb's wireless debugging is paired, authenticated and encrypted, and the Pixel opens no port of its own | A socket of our own on the network, which needs its own pairing and encryption |
 | Our own audio builders, with a context attributed to `com.android.shell` | AudioManager's helpers refuse a caller whose package is not the shell's | The helpers alone |
