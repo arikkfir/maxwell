@@ -12,4 +12,21 @@ tests included. Anything that takes over the Mac's built-in Bluetooth radio is r
 
 ## Layout
 
+- `agent/` is the program that runs on the Pixel as the shell user, started over adb.
+- `mac/` is `maxwell`, the Mac's command line tool.
+- `docs/maxwell/designs/` holds the designs, starting with [calls](docs/maxwell/designs/calls.mdx).
 - `spikes/` holds throwaway experiments that settle technical unknowns before the real apps.
+
+## Calls on the Mac
+
+A cellular call that is active on the Pixel plays on the Mac's speakers, and the Mac's microphone
+goes into the call.
+
+1. On the Pixel, turn on Developer options and USB debugging (or Wireless debugging, paired with
+   the Mac), and check that `adb devices` lists it as `device`.
+2. Build the agent: `agent/build.sh` (needs a JDK and an Android SDK in `ANDROID_HOME`).
+3. Run the Mac tool, which builds it first, and leave it running:
+   `swift run -c release --package-path mac maxwell --agent agent/build/maxwell-agent.jar`.
+4. Make or answer a call on the Pixel. Stop `maxwell` with Control-C.
+
+macOS asks once to let the terminal use the microphone.

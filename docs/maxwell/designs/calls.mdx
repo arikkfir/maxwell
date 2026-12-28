@@ -1,0 +1,156 @@
+---
+title: Calls on the Mac
+description: Maxwell carries a phone call's audio between the Pixel and the Mac over the network, through a shell helper on the Pixel, with no Bluetooth on the Mac.
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge text="Slice 1 in progress" variant="caution" /> · [KFIRS-815](https://cobranch.app/kfirs/issues/KFIRS-815)
+
+A call's audio leaves the Pixel through Android's call audio interception, travels to the Mac inside an adb connection over Wi-Fi, and plays on the Mac's speakers. The Mac's microphone travels back the same way. The Mac's Bluetooth is never involved.
+
+```mermaid
+flowchart LR
+  far["Far end"] <-->|cellular| modem["Pixel modem"]
+  subgraph pixel["Pixel"]
+    modem -->|"downlink"| agent["Maxwell agent<br/>shell user, app_process"]
+    agent -->|"uplink"| modem
+  end
+  subgraph mac["Mac"]
+    app["maxwell<br/>command line tool"] --> speakers["Speakers"]
+    microphone["Microphone"] --> app
+  end
+  agent <-->|"adb over Wi-Fi<br/>20 ms PCM frames"| app
+```
+
+## Context and goal
+
+Take a phone call while working at the Mac, with the Mac as speaker and microphone. Two rules shape the design:
+
+- **The Mac's Bluetooth keyboard and mouse never disconnect**, at any stage, tests included.
+- Personal use on one home network, a free Apple account, and a Pixel with developer options on.
+
+Two spikes settled the route. Their tools and results are in `spikes/`.
+
+| Route | Outcome | Evidence |
+| --- | --- | --- |
+| Apple's public hands-free API | Call control works. macOS refuses the voice link. | `spikes/hfp-probe`, [KFIRS-812](https://cobranch.app/kfirs/issues/KFIRS-812) |
+| Android's call audio interception, as the shell user | Works on the Pixel 11 Pro XL, Android 17. | `spikes/call-audio-probe`, [KFIRS-813](https://cobranch.app/kfirs/issues/KFIRS-813) |
+
+## Slices
+
+| Slice | What works when it ships | Issue |
+| --- | --- | --- |
+| 1. Talk through the Mac | A call answered on the Pixel is heard and spoken through the Mac. | [KFIRS-815](https://cobranch.app/kfirs/issues/KFIRS-815) |
+| 2. Answer from the Mac | A menu bar app shows the caller, with answer, decline and hang up. | To be filed |
+| 3. Dial from the Mac | A call starts from the Mac. | To be filed |
+| 4. Everyday reliability | Maxwell reconnects by itself after a restart or a network change. | To be filed |
+
+## Design of slice 1
+
+### The parts
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| Agent | `agent/`, Java, runs on the Pixel under `app_process` as the shell user | Watches for a cellular call. During one, records the downlink, plays the uplink, and silences the Pixel's own earpiece and microphone. |
+| `maxwell` | `mac/`, a Swift package, a command line tool for now | Finds the Pixel through adb, starts the agent, and bridges its audio to the Mac's speakers and microphone with echo cancellation. |
+| Link | adb | Starts the agent and carries its audio through a forwarded socket. |
+
+### A call
+
+```mermaid
+sequenceDiagram
+  participant M as maxwell (Mac)
+  participant A as Agent (Pixel)
+  participant P as Android audio
+  M->>A: adb: push the agent, start it with a token, forward its socket
+  M->>A: token
+  A->>M: hello (version, sample rate)
+  Note over A,P: A call becomes active on the Pixel
+  A->>P: open downlink recorder and uplink player
+  A->>P: audio mode CALL_REDIRECT, mute the microphone
+  A->>M: call started
+  loop every 20 ms, clocked by the downlink
+    A->>M: downlink frame
+    M->>A: uplink frame
+  end
+  Note over A,P: The call ends
+  A->>P: withdraw the audio mode, restore the microphone
+  A->>M: call ended
+```
+
+### Audio
+
+- **Format**: 16 kHz, mono, 16-bit PCM, in 20 ms frames, uncompressed. That is 32 kB/s each way, which a home network does not notice.
+- **One clock**: the modem's downlink paces everything. Each downlink frame the agent reads sends one frame to the Mac and plays one frame from the Mac. The Mac absorbs drift in a small jitter buffer.
+- **Echo**: the Mac plays the far end on its speakers next to its microphone. `maxwell` runs its audio through Apple's voice processing, which cancels that echo.
+- **Quiet phone**: the `CALL_REDIRECT` audio mode takes the earpiece and the microphone out of the call. The agent also mutes the microphone, as a second guard.
+
+### The wire
+
+One socket, the agent listening on a local abstract socket that adb forwards to the Mac. Every message is a one-byte type, a two-byte length, and a body.
+
+| Type | Direction | Body |
+| --- | --- | --- |
+| `token` | Mac to agent | This run's token, first on the connection |
+| `hello` | Agent to Mac | Protocol version, sample rate |
+| `call started`, `call ended` | Agent to Mac | None |
+| `downlink frame` | Agent to Mac | 20 ms of PCM |
+| `uplink frame` | Mac to agent | 20 ms of PCM |
+
+## Decisions
+
+| Decision | Why | Rejected |
+| --- | --- | --- |
+| Audio leaves through the Pixel, over the network | It works on this phone, and nothing touches the Mac's Bluetooth | Apple's hands-free API, which refuses the voice link. A USB Bluetooth adapter with BTstack: macOS may switch its Bluetooth to a plugged-in controller, and libusb access has panicked the kernel on macOS 26 and 27. BTstack on the built-in radio, which disconnects the keyboard and mouse |
+| The agent runs as the shell user under `app_process`, started over adb | The shell user holds `CALL_AUDIO_INTERCEPTION`. The Mac already needs adb for the clipboard, so nothing else is installed on the Pixel | Shizuku, a second app to install and to start by hand after each restart. Root |
+| Audio travels inside adb | adb's wireless debugging is paired, authenticated and encrypted, and the Pixel opens no port of its own | A socket of our own on the network, which needs its own pairing and encryption |
+| Our own audio builders, with a context attributed to `com.android.shell` | AudioManager's helpers refuse a caller whose package is not the shell's | The helpers alone |
+| Uncompressed PCM | Simple, and cheap on a home network | Opus, worth it only once Maxwell leaves the home network |
+| A command line tool first | Slice 1 needs no interface. The menu bar app arrives with answering in slice 2 | Building the app first |
+| The agent is Java, with no build system | One small program compiled by `javac` and `d8`, as the spike was | Gradle and Kotlin, which arrive with the companion app if a slice needs one |
+
+## Security and failure modes
+
+| Risk | What happens | Guard |
+| --- | --- | --- |
+| The agent dies during a call | Android withdraws a dead process's audio mode by itself, so the earpiece comes back. `maxwell` exits and has to be run again, until slice 4 | The agent unmutes the microphone in a shutdown hook |
+| The agent is killed outright (`SIGKILL`) during a call | No hook runs, so the Pixel's microphone stays muted | The call screen's mute button clears it. The next agent unmutes when its call ends, or at its start when no call is active |
+| The Mac's audio cannot start (no microphone permission, no input device) | The call would be silent both ways | `maxwell` closes its connection and exits, and the agent hands the call back to the Pixel |
+| Wi-Fi drops during a call | The Mac goes silent | The agent ends redirection when the socket closes, so the call carries on at the Pixel |
+| The Pixel restarts | Wireless debugging needs the Mac to connect again | Slice 4. Until then, `maxwell` exits with adb's error and has to be run again |
+| An Android update changes the hidden interfaces | The agent cannot open the call's audio | The agent logs which step failed. `spikes/call-audio-probe` isolates it |
+| Someone on the network | They would need the Mac's adb key to reach the agent | The audio never leaves the adb connection |
+| Another app on the Pixel connects to the agent's socket | It could hear the call or play into it | The agent serves only a connection that presents a random token, which `maxwell` makes for each run and passes on the agent's command line |
+| Another program of the same user on the Mac | It can read the token from the process list, and can run adb itself anyway | None: the owner's Mac account is trusted |
+| Call recording | Maxwell could keep a call's audio | It never writes audio to disk |
+| Emergency calls | Audio depends on the Mac and the network | The agent leaves emergency calls alone once call control exists in slice 2. Until then, keep the phone at hand |
+
+Developer options and wireless debugging stay on, on the Pixel. Anyone holding the unlocked Mac can run adb commands on the phone.
+
+## Rollout and manual steps
+
+1. On the Pixel, once: turn on Developer options and Wireless debugging, and pair the Mac.
+2. On the Mac, once: `brew install android-platform-tools`, then build `maxwell` with `swift build`.
+3. Run `maxwell`. It runs until stopped, and bridges every cellular call.
+
+Nothing is delivered by Cobranch: both programs run on the owner's devices.
+
+## What a real call showed
+
+On 2026-12-28, on a Pixel 11 Pro XL with Android 17 and a Mac with macOS 27.2.1, over USB:
+
+| Check | Result |
+| --- | --- |
+| The far end's voice on the Mac | Heard only on the Mac's speakers, a USB pair at 48 kHz |
+| The Pixel during the call | Silent: audio mode `CALL_REDIRECT`, microphone muted |
+| The Mac's microphone in the call | A person on the far end heard the owner well, through a USB webcam at 16 kHz, in a three-minute call |
+| The end of the call | The agent saw it within a second and handed the audio back |
+
+## Open questions
+
+| Question | How it gets answered |
+| --- | --- |
+| Does `CALL_REDIRECT` alone take the Pixel's microphone out of the call? The mute works from the shell user, so the two were never told apart. | A call with the mute left out |
+| How long is the delay through adb over Wi-Fi? The calls so far ran over USB, where nobody noticed a delay. | A call over wireless debugging. A socket of our own stays the fallback |
+| Do WhatsApp and other app calls work? Android has a separate redirection for them. | A spike after slice 1 |
