@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>app.maxwell.hfp-probe</string>
+  <key>CFBundleName</key><string>hfp-probe</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>hfp-probe connects to your phone as a hands-free unit to test call audio.</string>
+</dict>
+</plist>
