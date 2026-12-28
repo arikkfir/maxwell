@@ -1,9 +1,10 @@
+import AppKit
 import Foundation
 import MaxwellWire
 
-// maxwell: the Mac's side of Maxwell. For now it does one thing: while a cellular call is
-// active on the Pixel, it plays the call on the Mac's speakers and sends the Mac's microphone
-// into the call. The design is in docs/maxwell/designs/calls.mdx.
+// maxwell: the Mac's side of Maxwell. It sits in the menu bar, shows a call that rings on the
+// Pixel, answers or ends it, and while a call is active it plays the call on the Mac's speakers
+// and sends the Mac's microphone into it. The design is in docs/maxwell/designs/calls.mdx.
 
 private let phoneAgentPath = "/data/local/tmp/maxwell-agent.jar"
 private let agentSocketName = "maxwell-agent"
@@ -69,6 +70,8 @@ private final class Session {
     private var audioBridge: AudioBridge?
     private var sampleRate = 16000.0
     private var greeted = false
+    /// Called on the session's queue each time the phone's call state changes.
+    var onCallState: ((Wire.CallState, String) -> Void)?
 
     init(adb: Adb, agentProcess: Process, forwardedPort: UInt16, token: String) {
         self.adb = adb
@@ -124,7 +127,17 @@ private final class Session {
             audioBridge = nil
         case .downlinkFrame(let frame):
             audioBridge?.play(frame)
+        case .callState(let callState, let ringingNumber):
+            onCallState?(callState, ringingNumber)
         }
+    }
+
+    func answer() {
+        link?.sendAnswer()
+    }
+
+    func endCall() {
+        link?.sendEndCall()
     }
 
     /// Stops the Mac's audio, ends the agent, which hands a call's audio back to the phone, and removes the forward.
@@ -157,7 +170,6 @@ private func run() throws {
 
     let queue = DispatchQueue(label: "maxwell.session")
     let session = Session(adb: adb, agentProcess: agentProcess, forwardedPort: forwardedPort, token: token)
-    queue.async { session.start(queue: queue) }
 
     signal(SIGINT, SIG_IGN)
     let interruptSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: queue)
@@ -166,7 +178,19 @@ private func run() throws {
         session.stop(exitCode: 0)
     }
     interruptSource.resume()
-    dispatchMain()
+
+    let application = NSApplication.shared
+    // A menu bar item only: no Dock icon, and it never takes the keyboard from the app in front.
+    application.setActivationPolicy(.accessory)
+    let menuBar = MenuBar(
+        onAnswer: { queue.async { session.answer() } },
+        onEndCall: { queue.async { session.endCall() } },
+        onQuit: { queue.async { session.stop(exitCode: 0) } })
+    session.onCallState = { callState, ringingNumber in
+        DispatchQueue.main.async { menuBar.show(callState, ringingNumber: ringingNumber) }
+    }
+    queue.async { session.start(queue: queue) }
+    application.run()
 }
 
 do {

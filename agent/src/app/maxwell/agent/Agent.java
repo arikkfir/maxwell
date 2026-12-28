@@ -40,6 +40,9 @@ public final class Agent {
     private final Context context;
     private final AudioManager audioManager;
     private final TelephonyManager telephonyManager;
+    private final CallControl callControl;
+    private int reportedCallState;
+    private String reportedRingingNumber;
     private final AtomicReference<CallAudio> activeCallAudio = new AtomicReference<>();
     private final byte[] token;
 
@@ -48,6 +51,7 @@ public final class Agent {
         this.token = token.getBytes(StandardCharsets.UTF_8);
         this.audioManager = ShellEnvironment.audioManager(context);
         this.telephonyManager = ShellEnvironment.telephonyManager(context);
+        this.callControl = new CallControl(context, telephonyManager);
     }
 
     public static void main(String[] args) {
@@ -102,11 +106,13 @@ public final class Agent {
         Thread reader = new Thread(() -> readUplink(input, uplinkFrames), "uplink-reader");
         reader.start();
         Wire.writeHello(output, CallAudio.SAMPLE_RATE);
+        reportedCallState = -1;
         try {
             while (reader.isAlive()) {
-                if (audioManager.getMode() == AudioManager.MODE_IN_CALL) {
+                reportCallState(output);
+                if (audioManager.getMode() == AudioManager.MODE_IN_CALL && !callControl.inEmergencyCall()) {
                     bridgeCall(output, uplinkFrames, reader);
-                    waitForCallEnd(reader);
+                    waitForCallEnd(output, reader);
                 }
                 Thread.sleep(IDLE_POLL_MILLIS);
             }
@@ -119,6 +125,11 @@ public final class Agent {
         Wire.Message message = new Wire.Message();
         try {
             while (Wire.read(input, message)) {
+                if (message.type == Wire.TYPE_ANSWER) {
+                    callControl.answer();
+                } else if (message.type == Wire.TYPE_END_CALL) {
+                    callControl.end();
+                }
                 if (message.type != Wire.TYPE_UPLINK_FRAME || message.body.length != CallAudio.FRAME_BYTES) {
                     continue;
                 }
@@ -143,9 +154,12 @@ public final class Agent {
             Wire.write(output, Wire.TYPE_CALL_STARTED, silence, 0);
             uplinkFrames.clear();
             for (long frameCount = 0; reader.isAlive(); frameCount++) {
-                if (frameCount % CALL_STATE_CHECK_FRAME_COUNT == 0 && !callActive()) {
-                    log("The call ended.");
-                    break;
+                if (frameCount % CALL_STATE_CHECK_FRAME_COUNT == 0) {
+                    reportCallState(output);
+                    if (!callActive()) {
+                        log("The call ended.");
+                        break;
+                    }
                 }
                 int readByteCount = callAudio.readDownlink(downlinkFrame);
                 if (readByteCount < 0) {
@@ -184,10 +198,27 @@ public final class Agent {
         return null;
     }
 
-    private void waitForCallEnd(Thread reader) throws InterruptedException {
+    private void waitForCallEnd(DataOutputStream output, Thread reader) throws IOException, InterruptedException {
         while (reader.isAlive() && callActive()) {
+            reportCallState(output);
             Thread.sleep(IDLE_POLL_MILLIS);
         }
+    }
+
+    // Tells the Mac the call state and who rings, each time either changes.
+    private void reportCallState(DataOutputStream output) throws IOException {
+        int callState = callControl.state();
+        String ringingNumber = callState == CallControl.STATE_RINGING ? callControl.ringingNumber() : "";
+        if (callState == reportedCallState && ringingNumber.equals(reportedRingingNumber)) {
+            return;
+        }
+        reportedCallState = callState;
+        reportedRingingNumber = ringingNumber;
+        byte[] number = ringingNumber.getBytes(StandardCharsets.UTF_8);
+        byte[] body = new byte[1 + number.length];
+        body[0] = (byte) callState;
+        System.arraycopy(number, 0, body, 1, number.length);
+        Wire.write(output, Wire.TYPE_CALL_STATE, body, body.length);
     }
 
     // The audio mode can't tell: while the agent holds CALL_REDIRECT, it stays there after the call.

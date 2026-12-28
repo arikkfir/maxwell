@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.media.AudioManager;
 import android.os.Looper;
+import android.telecom.TelecomManager;
 import android.telephony.TelephonyManager;
 
 import java.lang.reflect.Constructor;
@@ -48,12 +49,23 @@ final class ShellEnvironment {
             systemThread.setAccessible(true);
             systemThread.setBoolean(activityThread, true);
         }
+        try {
+            // An app's process does this at its start. Without it the telephony registry has no
+            // service manager, and nothing can listen for the phone's state.
+            activityThreadClass.getMethod("initializeMainlineModules").invoke(null);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            log("Could not initialize the mainline modules, the caller's number may be missing: " + describe(e));
+        }
         Context systemContext = (Context) activityThreadClass.getMethod("getSystemContext").invoke(activityThread);
         return new ShellContext(systemContext);
     }
 
     static AudioManager audioManager(Context context) {
         return service(AudioManager.class, Context.AUDIO_SERVICE, context);
+    }
+
+    static TelecomManager telecomManager(Context context) {
+        return service(TelecomManager.class, Context.TELECOM_SERVICE, context);
     }
 
     static TelephonyManager telephonyManager(Context context) {

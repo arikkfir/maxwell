@@ -10,15 +10,26 @@ public enum Wire {
         case callStarted
         case callEnded
         case downlinkFrame(Data)
+        case callState(CallState, ringingNumber: String)
     }
 
-    public static let protocolVersion: UInt8 = 1
+    /// What the phone's calls are doing, as the agent reports it.
+    public enum CallState: UInt8 {
+        case idle = 0
+        case ringing = 1
+        case active = 2
+    }
+
+    public static let protocolVersion: UInt8 = 2
     static let typeHello: UInt8 = 1
     static let typeCallStarted: UInt8 = 2
     static let typeCallEnded: UInt8 = 3
     static let typeDownlinkFrame: UInt8 = 4
     static let typeUplinkFrame: UInt8 = 5
     static let typeToken: UInt8 = 6
+    static let typeCallState: UInt8 = 7
+    static let typeAnswer: UInt8 = 8
+    static let typeEndCall: UInt8 = 9
     static let headerByteCount = 3
     static let helloByteCount = 5
 
@@ -29,6 +40,16 @@ public enum Wire {
 
     public static func uplinkFrame(_ frame: Data) -> Data {
         encode(type: typeUplinkFrame, body: frame)
+    }
+
+    /// Asks the agent to answer the call that rings.
+    public static func answer() -> Data {
+        encode(type: typeAnswer, body: Data())
+    }
+
+    /// Asks the agent to end the active call, or to decline the one that rings.
+    public static func endCall() -> Data {
+        encode(type: typeEndCall, body: Data())
     }
 
     static func encode(type: UInt8, body: Data) -> Data {
@@ -64,6 +85,11 @@ public enum Wire {
                     messages.append(.callEnded)
                 case Wire.typeDownlinkFrame:
                     messages.append(.downlinkFrame(Data(body)))
+                case Wire.typeCallState:
+                    if let stateByte = body.first, let callState = CallState(rawValue: stateByte) {
+                        let ringingNumber = String(decoding: body.dropFirst(), as: UTF8.self)
+                        messages.append(.callState(callState, ringingNumber: ringingNumber))
+                    }
                 default:
                     break
                 }

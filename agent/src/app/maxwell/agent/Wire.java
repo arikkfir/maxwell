@@ -10,7 +10,7 @@ import java.io.IOException;
  * docs/maxwell/designs/calls.mdx lists them.
  */
 final class Wire {
-    static final int PROTOCOL_VERSION = 1;
+    static final int PROTOCOL_VERSION = 2;
 
     static final int TYPE_HELLO = 1;
     static final int TYPE_CALL_STARTED = 2;
@@ -18,6 +18,9 @@ final class Wire {
     static final int TYPE_DOWNLINK_FRAME = 4;
     static final int TYPE_UPLINK_FRAME = 5;
     static final int TYPE_TOKEN = 6;
+    static final int TYPE_CALL_STATE = 7;
+    static final int TYPE_ANSWER = 8;
+    static final int TYPE_END_CALL = 9;
 
     private Wire() {
     }
