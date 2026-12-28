@@ -10,6 +10,8 @@ final class AgentLink {
     private let onMessage: (Wire.Message) -> Void
     private let onClose: (String) -> Void
     private var parser = Wire.Parser()
+    /// When the agent last sent anything, on the link's queue. The agent sends `alive` every two seconds.
+    private(set) var lastReceiveTime = Date()
 
     init(port: UInt16, queue: DispatchQueue, onMessage: @escaping (Wire.Message) -> Void, onClose: @escaping (String) -> Void) {
         let parameters = NWParameters.tcp
@@ -75,6 +77,7 @@ final class AgentLink {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
             guard let self else { return }
             if let data {
+                self.lastReceiveTime = Date()
                 self.parser.append(data).forEach(self.onMessage)
             }
             if let error {

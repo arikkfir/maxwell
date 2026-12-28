@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class Agent {
     private static final String SOCKET_NAME = "maxwell-agent";
     private static final int IDLE_POLL_MILLIS = 250;
+    private static final int ALIVE_INTERVAL_MILLIS = 2000;
     private static final int TOKEN_TIMEOUT_MILLIS = 5000;
     private static final int OPEN_ATTEMPT_COUNT = 8;
     private static final int OPEN_RETRY_MILLIS = 300;
@@ -108,6 +109,7 @@ public final class Agent {
         Thread reader = new Thread(() -> readUplink(input, output, uplinkFrames), "uplink-reader");
         reader.start();
         Wire.writeHello(output, CallAudio.SAMPLE_RATE);
+        new Thread(() -> sendAlive(output, reader), "alive").start();
         reportedCallState = -1;
         try {
             while (reader.isAlive()) {
@@ -148,6 +150,21 @@ public final class Agent {
             }
         } catch (IOException e) {
             log("Reading from the Mac ended: " + describe(e));
+        }
+    }
+
+    // Tells the Mac every two seconds that the connection still carries data. A connection over
+    // Wi-Fi can die without closing, and silence is the only way the Mac can tell.
+    private void sendAlive(DataOutputStream output, Thread reader) {
+        try {
+            while (reader.isAlive()) {
+                Wire.write(output, Wire.TYPE_ALIVE, new byte[0], 0);
+                Thread.sleep(ALIVE_INTERVAL_MILLIS);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (IOException e) {
+            log("Telling the Mac the agent is alive ended: " + describe(e));
         }
     }
 

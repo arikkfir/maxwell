@@ -30,6 +30,12 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         didSet { reloadRows(keepingSelection: true) }
     }
 
+    /// Whether Maxwell is connected to the phone. Nothing is dialled while it is not, so a number
+    /// confirmed then is not lost without a word. Set on the main thread.
+    var phoneConnected = false {
+        didSet { updateCallButton() }
+    }
+
     init(onDial: @escaping (String) -> Void) {
         self.onDial = onDial
         window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 520),
@@ -117,11 +123,16 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         if let selectedRow = keptRow ?? (rows.isEmpty || query.isEmpty ? nil : 0) {
             tableView.selectRowIndexes([selectedRow], byExtendingSelection: false)
         }
-        callButton.isEnabled = tableView.selectedRow >= 0
+        updateCallButton()
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        callButton.isEnabled = tableView.selectedRow >= 0
+        updateCallButton()
+    }
+
+    private func updateCallButton() {
+        callButton.title = phoneConnected ? "Call" : "Looking for the Pixel…"
+        callButton.isEnabled = phoneConnected && tableView.selectedRow >= 0
     }
 
     private static func labelText(_ label: Contact.Label) -> String {
@@ -139,7 +150,7 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     @objc private func dialSelectedRow() {
-        guard rows.indices.contains(tableView.selectedRow) else { return }
+        guard phoneConnected, rows.indices.contains(tableView.selectedRow) else { return }
         onDial(rows[tableView.selectedRow].number)
         window.close()
     }

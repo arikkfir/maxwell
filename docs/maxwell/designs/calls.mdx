@@ -103,6 +103,7 @@ One socket, the agent listening on a local abstract socket that adb forwards to 
 | `contact` | Agent to Mac | One number of one contact: its label, the number's length, the number, the name. Slice 3 |
 | `contacts end` | Agent to Mac | None. Ends the answer to `list contacts`. Slice 3 |
 | `dial` | Mac to agent | The number to call. Slice 3 |
+| `alive` | Agent to Mac | None. Sent every two seconds, so the Mac can tell a dead connection from a quiet one. Slice 4 |
 
 ## Design of slice 2
 
@@ -172,11 +173,12 @@ stateDiagram-v2
 ```
 
 - **Looking for the phone**: `maxwell` asks adb which phones it is connected to and takes the one on a cable when there is one, else the one on wireless debugging. adb itself finds a paired phone on the same Wi-Fi and connects to it, so Maxwell keeps no address. Each reason it cannot connect is logged once, and the menu says "Looking for the Pixel…".
-- **Losing the phone**: every way a connection ends, the agent gone, no greeting within five seconds, a failure of the Mac's audio, leads to the same step: close the session, then look again. A call in progress goes back to the Pixel, as before.
+- **Losing the phone**: every way a connection ends, the agent gone, no greeting within five seconds, ten seconds without a word from the agent, a failure of the Mac's audio, leads to the same step: close the session, then look again. A call in progress goes back to the Pixel, as before.
 - **Wireless debugging after a restart of the Pixel**: Android turns it off. Whenever `maxwell` connects over the cable it turns the setting back on, so one visit to the cable brings Wi-Fi back. Without a cable the owner turns it on in Developer options.
 - **An app**: `install.sh` builds `~/Applications/Maxwell.app`, with the agent inside, signs it for this Mac only and starts it. Its log goes to `~/Library/Logs/Maxwell.log`. `run.sh` still runs `maxwell` in a terminal, for development.
 - **Login Items**: the app adds itself on its first run, and "Open at Login" in its menu turns that off and on. Later runs leave the owner's choice alone.
 - **Phone number links**: the app declares the `tel` scheme. "Open Phone Number Links with Maxwell" in its menu asks macOS to make it their app, which macOS may ask the owner to confirm. A link opens the dial window with its number filled in, and the owner still confirms the call.
+- **A stuck adb**: every adb command `maxwell` waits for is ended after 20 seconds, and Quit ends `maxwell` within 3 seconds whatever adb does.
 - **One Maxwell**: a second `maxwell` on the same Mac exits at once. Two would each stop the other's agent to start their own.
 
 ## Decisions

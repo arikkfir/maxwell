@@ -16,7 +16,7 @@ final class WireTests: XCTestCase {
     func testHelloAsTheAgentWritesIt() {
         // Wire.java's writeHello: type 1, length 5, version, then the sample rate as a big-endian int.
         var parser = Wire.Parser()
-        let messages = parser.append(Data([1, 0, 5, 3, 0x00, 0x00, 0x3e, 0x80]))
+        let messages = parser.append(Data([1, 0, 5, 4, 0x00, 0x00, 0x3e, 0x80]))
         XCTAssertEqual(messages, [.hello(protocolVersion: Wire.protocolVersion, sampleRate: 16000)])
     }
 

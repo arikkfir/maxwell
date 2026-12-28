@@ -7,6 +7,9 @@ struct AdbError: Error, CustomStringConvertible {
 /// Adb runs Android's adb tool against one phone. maxwell reaches the Pixel only through it:
 /// to copy the agent over, to start it as the shell user, and to forward its socket.
 struct Adb {
+    // No adb command that maxwell waits for takes this long on a phone that answers.
+    private static let commandTimeoutSeconds = 20.0
+
     let executableURL: URL
     let serial: String?
 
@@ -47,7 +50,8 @@ struct Adb {
         return process
     }
 
-    /// Runs adb to its end and returns what it printed, or throws with its error output.
+    /// Runs adb to its end and returns what it printed, or throws with its error output. A command
+    /// that outlasts the timeout is ended, and throws: a phone that left Wi-Fi can leave adb hanging.
     @discardableResult
     func run(_ arguments: [String]) throws -> String {
         let process = makeProcess(arguments)
@@ -56,6 +60,9 @@ struct Adb {
         process.standardOutput = output
         process.standardError = errorOutput
         try process.run()
+        let timeout = DispatchWorkItem { process.terminate() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + Self.commandTimeoutSeconds, execute: timeout)
+        defer { timeout.cancel() }
         let outputData = output.fileHandleForReading.readDataToEndOfFile()
         let errorData = errorOutput.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
@@ -75,7 +82,13 @@ struct Adb {
         process.standardError = output
         var pendingText = ""
         output.fileHandleForReading.readabilityHandler = { handle in
-            pendingText += String(decoding: handle.availableData, as: UTF8.self)
+            let data = handle.availableData
+            guard !data.isEmpty else {
+                // The end of the output: left in place, the handler would be called again and again.
+                handle.readabilityHandler = nil
+                return
+            }
+            pendingText += String(decoding: data, as: UTF8.self)
             while let newline = pendingText.firstIndex(of: "\n") {
                 onLine(String(pendingText[..<newline]).trimmingCharacters(in: .whitespacesAndNewlines))
                 pendingText = String(pendingText[pendingText.index(after: newline)...])

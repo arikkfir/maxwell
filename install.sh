@@ -11,6 +11,10 @@ app_path="$HOME/Applications/Maxwell.app"
 
 # The app is replaced while none runs: pkill exits 1 when there was no Maxwell to stop, which is fine.
 pkill -x maxwell || true
+# A Maxwell that is still ending holds the lock that makes the new one exit at once.
+while pgrep -x maxwell >/dev/null; do
+  sleep 0.2
+done
 rm -rf "$app_path"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
 cp "$products_path/maxwell" "$app_path/Contents/MacOS/maxwell"

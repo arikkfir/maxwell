@@ -22,7 +22,7 @@ public enum Wire {
         case active = 2
     }
 
-    public static let protocolVersion: UInt8 = 3
+    public static let protocolVersion: UInt8 = 4
     static let typeHello: UInt8 = 1
     static let typeCallStarted: UInt8 = 2
     static let typeCallEnded: UInt8 = 3

@@ -17,6 +17,9 @@ private let stopAgentCommand = "pkill -f '[a]pp.maxwell.agent.Agent' || true"
 
 private let reconnectDelaySeconds = 5.0
 private let helloTimeoutSeconds = 5.0
+private let silenceCheckIntervalSeconds = 5.0
+private let silenceTimeoutSeconds = 10.0
+private let quitTimeoutSeconds = 3.0
 private let opensAtLoginOfferedKey = "opensAtLoginOffered"
 
 private struct Options {
@@ -101,6 +104,20 @@ private final class Session {
         queue.asyncAfter(deadline: .now() + helloTimeoutSeconds) { [weak self] in
             if let self, !self.greeted {
                 self.lose("the agent did not answer within \(Int(helloTimeoutSeconds)) seconds")
+            }
+        }
+        checkForSilence(queue: queue)
+    }
+
+    // A connection over Wi-Fi can die without closing, after sleep or a change of network. The agent
+    // sends something every two seconds, so a longer silence means the connection is gone.
+    private func checkForSilence(queue: DispatchQueue) {
+        queue.asyncAfter(deadline: .now() + silenceCheckIntervalSeconds) { [weak self] in
+            guard let self, !self.closed, let link = self.link else { return }
+            if Date().timeIntervalSince(link.lastReceiveTime) > silenceTimeoutSeconds {
+                self.lose("the agent went silent")
+            } else {
+                self.checkForSilence(queue: queue)
             }
         }
     }
@@ -221,10 +238,10 @@ private final class Phone {
             }
             let token = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
             let agentProcess = try startAgent(adb: adb, agentJarPath: agentJarPath, token: token)
-            let forwardedPortText = try adb.run(["forward", "tcp:0", "localabstract:\(agentSocketName)"])
-            guard let forwardedPort = UInt16(forwardedPortText) else {
+            let forwardedPortText = try? adb.run(["forward", "tcp:0", "localabstract:\(agentSocketName)"])
+            guard let forwardedPort = UInt16(forwardedPortText ?? "") else {
                 agentProcess.terminate()
-                throw AdbError(description: "adb forward answered '\(forwardedPortText)', not a port")
+                throw AdbError(description: "adb could not forward a port to the agent")
             }
             let session = Session(adb: adb, agentProcess: agentProcess, forwardedPort: forwardedPort, token: token)
             session.onCallState = onCallState
@@ -274,7 +291,11 @@ private final class Phone {
     }
 
     func dial(_ number: String) {
-        session?.dial(number)
+        guard let session else {
+            log("Did not dial: the phone is not connected.")
+            return
+        }
+        session.dial(number)
     }
 
     /// Leaves the phone and adb clean and ends maxwell.
@@ -303,13 +324,22 @@ private func run() throws {
     let phone = Phone(adbExecutableURL: try Adb.locate(), agentJarPath: agentJarPath, requestedSerial: options.serial,
                       queue: queue)
 
-    signal(SIGINT, SIG_IGN)
-    let interruptSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: queue)
-    interruptSource.setEventHandler {
-        log("Stopping.")
-        phone.quit()
+    // Quitting tidies up on the queue, which an adb command may hold for a while, so it also has a deadline.
+    let quit = {
+        DispatchQueue.global().asyncAfter(deadline: .now() + quitTimeoutSeconds) { exit(0) }
+        queue.async { phone.quit() }
     }
-    interruptSource.resume()
+    // Control-C in a terminal, and the request to end that install.sh and macOS send.
+    let stopSources = [SIGINT, SIGTERM].map { stopSignal -> DispatchSourceSignal in
+        signal(stopSignal, SIG_IGN)
+        let stopSource = DispatchSource.makeSignalSource(signal: stopSignal, queue: .global())
+        stopSource.setEventHandler {
+            log("Stopping.")
+            quit()
+        }
+        stopSource.resume()
+        return stopSource
+    }
 
     let application = NSApplication.shared
     // A menu bar item only: no Dock icon, and it never takes the keyboard from the app in front.
@@ -323,7 +353,7 @@ private func run() throws {
             queue.async { phone.requestContacts() }
             dialWindow.show(number: "")
         },
-        onQuit: { queue.async { phone.quit() } })
+        onQuit: quit)
     phone.onCallState = { callState, ringingNumber in
         DispatchQueue.main.async { menuBar.show(callState, ringingNumber: ringingNumber) }
     }
@@ -335,7 +365,10 @@ private func run() throws {
         }
     }
     phone.onConnected = { connected in
-        DispatchQueue.main.async { menuBar.showPhone(connected: connected) }
+        DispatchQueue.main.async {
+            menuBar.showPhone(connected: connected)
+            dialWindow.phoneConnected = connected
+        }
     }
     let phoneLinks = PhoneLinks(onNumber: { number in
         queue.async { phone.requestContacts() }
@@ -345,7 +378,7 @@ private func run() throws {
     offerOpensAtLoginOnce()
     queue.async { phone.connect() }
     // Held to the end of the run: the Apple event manager does not retain its handler.
-    withExtendedLifetime(phoneLinks) {
+    withExtendedLifetime((phoneLinks, stopSources)) {
         application.run()
     }
 }
