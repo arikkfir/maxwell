@@ -131,6 +131,7 @@ public final class Agent {
                 if (!callActive()) {
                     // A place asked for while no cellular call runs must not keep the next call off the Mac.
                     callOnPhone = false;
+                    macAskedForCall = false;
                 }
                 int audioMode = audioManager.getMode();
                 if (audioMode == AudioManager.MODE_IN_CALL && !callControl.inEmergencyCall()) {
@@ -317,9 +318,9 @@ public final class Agent {
     // Waits while the call stays on the phone: until it ends, or until the Mac asks for it, whether
     // it was moved to the phone or its audio never reached the Mac. The next call starts on the Mac again.
     private void waitForCallEnd(DataOutputStream output, Thread reader) throws IOException, InterruptedException {
-        macAskedForCall = false;
         while (reader.isAlive() && callActive()) {
             if (macAskedForCall) {
+                macAskedForCall = false;
                 return;
             }
             reportCallState(output);
