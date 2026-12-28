@@ -30,7 +30,6 @@ flowchart LR
 - It touches no Bluetooth, on the phone or the Mac.
 - On the Mac it writes `~/call-audio-probe.log` and `~/maxwell-downlink.wav`. The recording holds
   the other side's voice: delete it after listening.
-- It was built, but never run on a phone, before its first run on the Pixel.
 
 ## Run it
 
@@ -57,3 +56,17 @@ flowchart LR
 
 `./build.sh` needs a JDK and an Android SDK (`ANDROID_HOME`) with `platforms;android-36` and
 `build-tools;36.0.0`. It writes `build/call-audio-probe.jar`.
+
+## Result
+
+Run on 2026-12-28 on a Pixel 11 Pro XL, Android 17 (API 37, build CP4A.261205.008.B2), over adb
+through USB, during an outgoing cellular call to a recorded support line.
+
+| Part | Outcome |
+| --- | --- |
+| `isPstnCallAudioInterceptable` | `true` |
+| Downlink | Works. Opened with our own builder, fed by device type 18 (the call), peak level about 22000 of 32767, and the recording plays the far end. |
+| Uplink | Opened with our own builder and played to device type 18 (the call). No person listened on the far end, so that the beeps arrived is not confirmed yet. |
+| `redirect` | Not exercised. |
+
+Android hands a call's audio to the shell user on this phone. Maxwell's calls are built on this route.
