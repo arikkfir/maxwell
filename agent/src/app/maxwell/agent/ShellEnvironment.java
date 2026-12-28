@@ -49,6 +49,13 @@ final class ShellEnvironment {
             systemThread.setAccessible(true);
             systemThread.setBoolean(activityThread, true);
         }
+        try {
+            // An app's process does this at its start. Without it the telephony registry has no
+            // service manager, and nothing can listen for the phone's state.
+            activityThreadClass.getMethod("initializeMainlineModules").invoke(null);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            log("Could not initialize the mainline modules, the caller's number may be missing: " + describe(e));
+        }
         Context systemContext = (Context) activityThreadClass.getMethod("getSystemContext").invoke(activityThread);
         return new ShellContext(systemContext);
     }
