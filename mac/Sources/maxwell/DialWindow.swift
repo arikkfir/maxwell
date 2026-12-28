@@ -7,6 +7,7 @@ import MaxwellWire
 /// owner picks a row, with Return, a double click or the Call button. MenuBar opens it.
 final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
     private static let dialpadKeys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"]
+    private static let dialpadKeyWidth: CGFloat = 64
     private static let rowColumnIdentifier = NSUserInterfaceItemIdentifier("row")
 
     /// One thing the owner can call: a contact's number, or the number typed into the field.
@@ -57,12 +58,15 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
             Self.dialpadKeys[firstKeyIndex..<firstKeyIndex + 3].map { key -> NSView in
                 let button = NSButton(title: key, target: self, action: #selector(typeDialpadKey(_:)))
                 button.bezelStyle = .rounded
+                button.widthAnchor.constraint(equalToConstant: Self.dialpadKeyWidth).isActive = true
                 return button
             }
         }
         let dialpad = NSGridView(views: dialpadRows)
         dialpad.rowSpacing = 4
         dialpad.columnSpacing = 4
+        // The dialpad keeps its own width, so the stack centres it rather than stretching it.
+        dialpad.setContentHuggingPriority(.required, for: .horizontal)
 
         callButton.target = self
         callButton.action = #selector(dialSelectedRow)
