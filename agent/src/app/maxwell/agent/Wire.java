@@ -1,0 +1,61 @@
+package app.maxwell.agent;
+
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+
+/**
+ * Wire is the agent's side of the protocol it speaks with the Mac: messages of a one-byte
+ * type, a two-byte length and a body, in both directions on one socket. The design page
+ * docs/maxwell/designs/calls.mdx lists them.
+ */
+final class Wire {
+    static final int PROTOCOL_VERSION = 1;
+
+    static final int TYPE_HELLO = 1;
+    static final int TYPE_CALL_STARTED = 2;
+    static final int TYPE_CALL_ENDED = 3;
+    static final int TYPE_DOWNLINK_FRAME = 4;
+    static final int TYPE_UPLINK_FRAME = 5;
+
+    private Wire() {
+    }
+
+    static void writeHello(DataOutputStream output, int sampleRate) throws IOException {
+        synchronized (output) {
+            output.writeByte(TYPE_HELLO);
+            output.writeShort(5);
+            output.writeByte(PROTOCOL_VERSION);
+            output.writeInt(sampleRate);
+            output.flush();
+        }
+    }
+
+    static void write(DataOutputStream output, int type, byte[] body, int length) throws IOException {
+        synchronized (output) {
+            output.writeByte(type);
+            output.writeShort(length);
+            output.write(body, 0, length);
+            output.flush();
+        }
+    }
+
+    /** Reads the next message's type and body into message, or returns false at the end of the stream. */
+    static boolean read(DataInputStream input, Message message) throws IOException {
+        int type = input.read();
+        if (type < 0) {
+            return false;
+        }
+        int length = input.readUnsignedShort();
+        byte[] body = new byte[length];
+        input.readFully(body);
+        message.type = type;
+        message.body = body;
+        return true;
+    }
+
+    static final class Message {
+        int type;
+        byte[] body;
+    }
+}

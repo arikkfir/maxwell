@@ -1,0 +1,126 @@
+package app.maxwell.agent;
+
+import static app.maxwell.agent.ShellEnvironment.describe;
+import static app.maxwell.agent.ShellEnvironment.invoke;
+import static app.maxwell.agent.ShellEnvironment.log;
+
+import android.content.Context;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioRecord;
+import android.media.AudioTrack;
+
+/**
+ * CallAudio is one cellular call's audio, taken over from the phone: a recorder on the far
+ * end's voice, a player into the call, and the phone's own earpiece and microphone kept
+ * out of it. It uses the call redirection that Android 13 added for system apps, with the
+ * attributes AudioManager's own helpers set. The agent opens one per call and closes it
+ * when the call or the Mac goes away.
+ */
+final class CallAudio implements AutoCloseable {
+    static final int SAMPLE_RATE = 16000;
+    static final int FRAME_MILLIS = 20;
+    static final int FRAME_BYTES = SAMPLE_RATE * FRAME_MILLIS / 1000 * 2;
+
+    // Hidden framework values, as AudioManager's call redirection helpers use them.
+    private static final int CAPTURE_PRESET_VOICE_DOWNLINK = 3;
+    private static final int USAGE_CALL_ASSISTANT = 17;
+    private static final int CALL_REDIRECT_PSTN = 1;
+    private static final int BUFFERED_FRAME_COUNT = 10;
+
+    private final AudioManager audioManager;
+    private final AudioRecord downlink;
+    private final AudioTrack uplink;
+    private final boolean microphoneMuted;
+    private boolean closed;
+
+    private CallAudio(AudioManager audioManager, AudioRecord downlink, AudioTrack uplink) {
+        this.audioManager = audioManager;
+        this.downlink = downlink;
+        this.uplink = uplink;
+        this.microphoneMuted = audioManager.isMicrophoneMute();
+    }
+
+    /** Opens both directions of the active call and silences the phone, or throws when Android refuses. */
+    static CallAudio open(Context context, AudioManager audioManager) throws ReflectiveOperationException {
+        AudioRecord downlink = openDownlink(context);
+        AudioTrack uplink;
+        try {
+            uplink = openUplink(context);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            downlink.release();
+            throw e;
+        }
+        CallAudio callAudio = new CallAudio(audioManager, downlink, uplink);
+        try {
+            callAudio.start();
+        } catch (RuntimeException e) {
+            callAudio.close();
+            throw e;
+        }
+        return callAudio;
+    }
+
+    private static AudioRecord openDownlink(Context context) throws ReflectiveOperationException {
+        AudioFormat format = new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(SAMPLE_RATE).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build();
+        AudioAttributes.Builder attributes = new AudioAttributes.Builder();
+        invoke(attributes, "setInternalCapturePreset", new Class<?>[] {int.class}, CAPTURE_PRESET_VOICE_DOWNLINK);
+        AudioRecord.Builder builder = new AudioRecord.Builder().setContext(context).setAudioFormat(format)
+                .setBufferSizeInBytes(FRAME_BYTES * BUFFERED_FRAME_COUNT);
+        invoke(builder, "setAudioAttributes", new Class<?>[] {AudioAttributes.class}, attributes.build());
+        invoke(builder, "setCallRedirectionMode", new Class<?>[] {int.class}, CALL_REDIRECT_PSTN);
+        return builder.build();
+    }
+
+    private static AudioTrack openUplink(Context context) throws ReflectiveOperationException {
+        AudioFormat format = new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(SAMPLE_RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build();
+        AudioAttributes.Builder attributes = new AudioAttributes.Builder()
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH);
+        invoke(attributes, "setSystemUsage", new Class<?>[] {int.class}, USAGE_CALL_ASSISTANT);
+        AudioTrack.Builder builder = new AudioTrack.Builder().setContext(context)
+                .setAudioAttributes(attributes.build()).setAudioFormat(format)
+                .setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(FRAME_BYTES * BUFFERED_FRAME_COUNT);
+        invoke(builder, "setCallRedirectionMode", new Class<?>[] {int.class}, CALL_REDIRECT_PSTN);
+        return builder.build();
+    }
+
+    private void start() {
+        downlink.startRecording();
+        uplink.play();
+        // This mode takes the earpiece and the microphone out of the call; the mute is a second guard.
+        audioManager.setMode(AudioManager.MODE_CALL_REDIRECT);
+        audioManager.setMicrophoneMute(true);
+        log("Call audio taken over: audio mode " + audioManager.getMode() + ", microphone muted "
+                + audioManager.isMicrophoneMute() + ".");
+    }
+
+    /** Reads one frame of the far end's voice, blocking until the modem delivers it. */
+    int readDownlink(byte[] frame) {
+        return downlink.read(frame, 0, frame.length, AudioRecord.READ_BLOCKING);
+    }
+
+    /** Plays one frame into the call, without waiting: the downlink is the only clock. */
+    int writeUplink(byte[] frame) {
+        return uplink.write(frame, 0, frame.length, AudioTrack.WRITE_NON_BLOCKING);
+    }
+
+    @Override
+    public synchronized void close() {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        try {
+            audioManager.setMode(AudioManager.MODE_NORMAL);
+            audioManager.setMicrophoneMute(microphoneMuted);
+        } catch (RuntimeException e) {
+            log("Could not hand the audio back to the phone: " + describe(e));
+        }
+        downlink.release();
+        uplink.release();
+        log("Call audio handed back to the phone: audio mode " + audioManager.getMode() + ".");
+    }
+}
