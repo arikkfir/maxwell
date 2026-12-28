@@ -46,6 +46,7 @@ final class MenuBar: NSObject {
     // Set by a click and kept while the phone rings on, so that a later report of the same ringing
     // call, such as the one that brings its number, does not offer the buttons again.
     private var ringRequestSent = false
+    private var ringsDuringCall = false
     private var phoneConnected = false
     private var callState = Wire.CallState.idle
     private var ringingNumber = ""
@@ -130,9 +131,9 @@ final class MenuBar: NSObject {
         if callState != .ringing {
             ringRequestSent = false
         }
-        answerItem.isEnabled = callState == .ringing && !ringRequestSent
+        answerItem.isEnabled = callState == .ringing && !ringRequestSent && !ringsDuringCall
         endCallItem.isEnabled = callState != .idle && !ringRequestSent
-        endCallItem.title = callState == .ringing ? "Decline" : "Hang up"
+        endCallItem.title = callState == .ringing && !ringsDuringCall ? "Decline" : "Hang up"
         moveCallItem.isEnabled = callState == .active
         moveCallItem.title = callState == .active && !callOnMac ? "Move to Mac" : "Move to Pixel"
         dialItem.isEnabled = callState == .idle && phoneConnected
@@ -231,9 +232,12 @@ final class MenuBar: NSObject {
     private func makeRingPanel(caller: String) -> NSPanel {
         let declineButton = Banner.makeRoundButton(symbolName: "phone.down.fill", color: .systemRed, label: "Decline", target: self, action: #selector(endCall))
         let answerButton = Banner.makeRoundButton(symbolName: "phone.fill", color: .systemGreen, label: "Answer", target: self, action: #selector(answer))
+        // With a call in progress the phone's answer and end act on that call, not on the one that
+        // rings, so the second call is only shown, and its owner answers or declines it on the Pixel.
         return Banner.makePanel(content: Banner.makeContent(
-            titleLabel: NSTextField(labelWithString: caller), detailLabel: NSTextField(labelWithString: "Pixel"),
-            buttons: [declineButton, answerButton]))
+            titleLabel: NSTextField(labelWithString: caller),
+            detailLabel: NSTextField(labelWithString: ringsDuringCall ? "Second call, answer on the Pixel" : "Pixel"),
+            buttons: ringsDuringCall ? [] : [declineButton, answerButton]))
     }
 
     @objc private func answer() {
