@@ -13,6 +13,8 @@ public enum Wire {
         case callState(CallState, ringingNumber: String)
         case contact(Contact)
         case contactsEnd
+        case callRecord(CallRecord)
+        case callRecordsEnd
     }
 
     /// What the phone's calls are doing, as the agent reports it.
@@ -22,7 +24,7 @@ public enum Wire {
         case active = 2
     }
 
-    public static let protocolVersion: UInt8 = 7
+    public static let protocolVersion: UInt8 = 8
     static let typeHello: UInt8 = 1
     static let typeCallStarted: UInt8 = 2
     static let typeCallEnded: UInt8 = 3
@@ -39,6 +41,10 @@ public enum Wire {
     static let typeAlive: UInt8 = 14
     static let typeMoveCall: UInt8 = 15
     static let typeSilenceRinger: UInt8 = 16
+    static let typeListCalls: UInt8 = 17
+    static let typeCallRecord: UInt8 = 18
+    static let typeCallRecordsEnd: UInt8 = 19
+    static let callRecordHeaderByteCount = 13
     static let headerByteCount = 3
     static let helloByteCount = 5
 
@@ -79,6 +85,11 @@ public enum Wire {
     /// Asks the agent for the phone's contacts, which it answers with one message for each number.
     public static func listContacts() -> Data {
         encode(type: typeListContacts, body: Data())
+    }
+
+    /// Asks the agent for the phone's recent calls, which it answers with one message for each call.
+    public static func listCalls() -> Data {
+        encode(type: typeListCalls, body: Data())
     }
 
     /// Asks the agent to call a number.
@@ -135,6 +146,17 @@ public enum Wire {
                     }
                 case Wire.typeContactsEnd:
                     messages.append(.contactsEnd)
+                case Wire.typeCallRecord where body.count >= Wire.callRecordHeaderByteCount:
+                    // A kind, when it started in milliseconds, how long it lasted in seconds, then the number.
+                    let dateMillis = body[1...8].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+                    let durationSeconds = body[9...12].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+                    messages.append(.callRecord(CallRecord(
+                        kind: CallRecord.Kind(rawValue: body[0]) ?? .other,
+                        date: Date(timeIntervalSince1970: Double(dateMillis) / 1000),
+                        durationSeconds: Int(durationSeconds),
+                        number: String(decoding: body[Wire.callRecordHeaderByteCount...], as: UTF8.self))))
+                case Wire.typeCallRecordsEnd:
+                    messages.append(.callRecordsEnd)
                 default:
                     break
                 }
