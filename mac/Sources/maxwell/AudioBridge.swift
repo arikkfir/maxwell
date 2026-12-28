@@ -29,7 +29,7 @@ final class AudioBridge {
     private var queuedBufferCountSum = 0
     private var microphoneBufferReported = false
     private var playerAttached = false
-    private var tapInstalled = false
+    private let captureQueue = DispatchQueue(label: "maxwell.capture")
 
     init(sampleRate: Double, frameMillis: Int, onUplinkFrame: @escaping (Data) -> Void) throws {
         guard let wireFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: true),
@@ -69,17 +69,25 @@ final class AudioBridge {
         engine.connect(player, to: engine.mainMixerNode, format: playFormat)
 
         let microphoneFormat = engine.inputNode.outputFormat(forBus: 0)
-        guard let converter = AVAudioConverter(from: microphoneFormat, to: wireFormat) else {
+        guard let voiceFormat = AVAudioFormat(standardFormatWithSampleRate: microphoneFormat.sampleRate, channels: 1),
+              let converter = AVAudioConverter(from: voiceFormat, to: wireFormat) else {
             throw AudioBridgeError(description: "no converter from the microphone's format \(microphoneFormat)")
         }
-        if microphoneFormat.channelCount > 1 {
-            converter.channelMap = [0]
-        }
         self.converter = converter
-        engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: microphoneFormat) { [weak self] buffer, _ in
-            self?.capture(buffer)
+        // A sink node, not a tap: a tap hands the microphone over 100 ms at a time, which the far
+        // end hears as delay. The sink gets each few milliseconds as the hardware delivers them.
+        let sampleStride = microphoneFormat.isInterleaved ? Int(microphoneFormat.channelCount) : 1
+        let sinkNode = AVAudioSinkNode { [weak self] _, frameCount, audioBufferList in
+            // The first channel is the voice, after echo cancelling when that is on.
+            guard let self, let samples = audioBufferList.pointee.mBuffers.mData?.assumingMemoryBound(to: Float.self) else {
+                return noErr
+            }
+            let voiceSamples = (0..<Int(frameCount)).map { samples[$0 * sampleStride] }
+            self.captureQueue.async { self.capture(voiceSamples, format: voiceFormat) }
+            return noErr
         }
-        tapInstalled = true
+        engine.attach(sinkNode)
+        engine.connect(engine.inputNode, to: sinkNode, format: microphoneFormat)
         engine.prepare()
         try engine.start()
         player.play()
@@ -88,10 +96,6 @@ final class AudioBridge {
 
     func stop() {
         // Only what a start reached: undoing a step that never ran raises an exception Swift cannot catch.
-        if tapInstalled {
-            engine.inputNode.removeTap(onBus: 0)
-            tapInstalled = false
-        }
         if playerAttached {
             player.stop()
             playerAttached = false
@@ -144,8 +148,13 @@ final class AudioBridge {
         }
     }
 
-    private func capture(_ microphoneBuffer: AVAudioPCMBuffer) {
-        guard let converter else { return }
+    // Runs on the capture queue, one call for each delivery of the microphone.
+    private func capture(_ voiceSamples: [Float], format: AVAudioFormat) {
+        guard let converter, !voiceSamples.isEmpty,
+              let microphoneBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(voiceSamples.count)),
+              let bufferSamples = microphoneBuffer.floatChannelData?[0] else { return }
+        voiceSamples.withUnsafeBufferPointer { bufferSamples.update(from: $0.baseAddress!, count: voiceSamples.count) }
+        microphoneBuffer.frameLength = AVAudioFrameCount(voiceSamples.count)
         if !microphoneBufferReported {
             microphoneBufferReported = true
             let millis = Int(Double(microphoneBuffer.frameLength) / microphoneBuffer.format.sampleRate * 1000)

@@ -35,8 +35,8 @@ public final class Agent {
     private static final int OPEN_ATTEMPT_COUNT = 8;
     private static final int OPEN_RETRY_MILLIS = 300;
     // The Mac's frames wait here for the downlink's clock; more than this is delay, so older ones go.
-    // Room for one burst: the Mac's microphone can arrive several frames at a time.
-    private static final int UPLINK_QUEUED_FRAME_COUNT = 6;
+    // The Mac's frames arrive evenly, so what waits here is only delay: the oldest goes when a fourth arrives.
+    private static final int UPLINK_QUEUED_FRAME_COUNT = 3;
     private static final int AUDIO_REPORT_FRAME_COUNT = 250;
     private static final int CALL_STATE_CHECK_FRAME_COUNT = 10;
     private static final int UNBRIDGED_CALL_LOG_POLL_COUNT = 8;
