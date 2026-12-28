@@ -7,10 +7,6 @@ import MaxwellWire
 /// a dropdown. It never takes the keyboard, so a ringing call does not interrupt typing. main
 /// creates one and feeds it the agent's call states on the main thread.
 final class MenuBar: NSObject {
-    private static let ringPanelCornerRadius: CGFloat = 18
-    private static let ringPanelMinimumWidth: CGFloat = 340
-    private static let ringButtonDiameter: CGFloat = 34
-
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let stateItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let answerItem = NSMenuItem(title: "Answer", action: #selector(answer), keyEquivalent: "")
@@ -25,9 +21,13 @@ final class MenuBar: NSObject {
     private let onOpenDialWindow: () -> Void
     private let onQuit: () -> Void
     private var ringPanel: NSPanel?
+    private let callBanner: CallBanner
+    // Who the current call is with: the number that rang, or the one the Mac dialled. Empty when neither is known.
+    private var partyNumber = ""
     // Set by a click and kept while the phone rings on, so that a later report of the same ringing
     // call, such as the one that brings its number, does not offer the buttons again.
     private var ringRequestSent = false
+    private var ringsDuringCall = false
     private var phoneConnected = false
     private var callState = Wire.CallState.idle
     private var ringingNumber = ""
@@ -44,19 +44,20 @@ final class MenuBar: NSObject {
     /// The phone's contacts, which name who rings. Set on the main thread whenever the agent sends them.
     var contactBook = ContactBook() {
         didSet {
-            // Contacts that arrive while the phone rings put the caller's name on the banner.
-            if callState == .ringing {
+            // Contacts that arrive while the phone rings or has a call put the other party's name on the banner.
+            if callState != .idle {
                 show(callState, ringingNumber: ringingNumber)
             }
         }
     }
 
     init(onAnswer: @escaping () -> Void, onEndCall: @escaping () -> Void, onMoveCall: @escaping (Bool) -> Void,
-         onOpenDialWindow: @escaping () -> Void,
+         onMicrophoneMuted: @escaping (Bool) -> Void, onOpenDialWindow: @escaping () -> Void,
          onQuit: @escaping () -> Void) {
         self.onAnswer = onAnswer
         self.onEndCall = onEndCall
         self.onMoveCall = onMoveCall
+        self.callBanner = CallBanner(onMicrophoneMuted: onMicrophoneMuted, onMoveCall: onMoveCall, onEndCall: onEndCall)
         self.onOpenDialWindow = onOpenDialWindow
         self.onQuit = onQuit
         super.init()
@@ -85,6 +86,7 @@ final class MenuBar: NSObject {
     /// Shows the phone's call state, and who rings: the contact with that number, the number, or
     /// an unknown caller when it is empty. Call it on the main thread.
     func show(_ callState: Wire.CallState, ringingNumber: String) {
+        ringsDuringCall = callState == .ringing && (self.callState == .active || ringsDuringCall)
         self.callState = callState
         self.ringingNumber = ringingNumber
         let knownCaller = contactBook.name(forNumber: ringingNumber) ?? ringingNumber
@@ -111,87 +113,38 @@ final class MenuBar: NSObject {
         dialItem.isEnabled = callState == .idle && phoneConnected
         showInstalledAppState()
         ringPanel?.close()
-        ringPanel = callState == .ringing && !ringRequestSent ? makeRingPanel(caller: caller) : nil
+        ringPanel = callState == .ringing && !ringRequestSent && !ringsDuringCall ? makeRingPanel(caller: caller) : nil
         ringPanel?.orderFrontRegardless()
-    }
-
-    // Drawn after the banner macOS shows for a call on an iPhone: translucent, rounded, top right,
-    // with a round green and a round red button that are always visible.
-    private func makeRingPanel(caller: String) -> NSPanel {
-        let callerLabel = NSTextField(labelWithString: caller)
-        callerLabel.font = .systemFont(ofSize: 14, weight: .semibold)
-        callerLabel.lineBreakMode = .byTruncatingTail
-        let sourceLabel = NSTextField(labelWithString: "Pixel")
-        sourceLabel.font = .systemFont(ofSize: 12)
-        sourceLabel.textColor = .secondaryLabelColor
-        let labels = NSStackView(views: [callerLabel, sourceLabel])
-        labels.orientation = .vertical
-        labels.alignment = .leading
-        labels.spacing = 2
-        // The labels take the spare width, which keeps the buttons at the right edge.
-        labels.setContentHuggingPriority(.defaultLow, for: .horizontal)
-
-        let declineButton = makeRoundButton(symbolName: "phone.down.fill", color: .systemRed, label: "Decline", action: #selector(endCall))
-        let answerButton = makeRoundButton(symbolName: "phone.fill", color: .systemGreen, label: "Answer", action: #selector(answer))
-        let content = NSStackView(views: [labels, declineButton, answerButton])
-        content.orientation = .horizontal
-        content.alignment = .centerY
-        content.distribution = .fill
-        content.spacing = 10
-        content.setCustomSpacing(24, after: labels)
-        content.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 14)
-        content.translatesAutoresizingMaskIntoConstraints = false
-
-        let background = NSVisualEffectView()
-        background.material = .hudWindow
-        background.blendingMode = .behindWindow
-        background.state = .active
-        background.wantsLayer = true
-        background.layer?.cornerRadius = Self.ringPanelCornerRadius
-        background.layer?.masksToBounds = true
-        background.addSubview(content)
-        NSLayoutConstraint.activate([
-            content.leadingAnchor.constraint(equalTo: background.leadingAnchor),
-            content.trailingAnchor.constraint(equalTo: background.trailingAnchor),
-            content.topAnchor.constraint(equalTo: background.topAnchor),
-            content.bottomAnchor.constraint(equalTo: background.bottomAnchor),
-            background.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.ringPanelMinimumWidth),
-        ])
-
-        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: background.fittingSize),
-                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.contentView = background
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.isReleasedWhenClosed = false
-        panel.hidesOnDeactivate = false
-        if let screenFrame = NSScreen.main?.visibleFrame {
-            let margin: CGFloat = 12
-            panel.setFrameTopLeftPoint(NSPoint(x: screenFrame.maxX - panel.frame.width - margin, y: screenFrame.maxY - margin))
+        // A second call that rings during a call must not take the first call's party and time from its banner.
+        if callState == .ringing && !ringsDuringCall {
+            // A caller who withholds the number must not inherit the number of an earlier dial that never connected.
+            partyNumber = ringingNumber
         }
-        return panel
+        switch callState {
+        case .idle:
+            partyNumber = ""
+            callBanner.hide()
+        case .ringing:
+            if !ringsDuringCall {
+                callBanner.hide()
+            }
+        case .active:
+            let party = contactBook.name(forNumber: partyNumber) ?? partyNumber
+            callBanner.show(party: party.isEmpty ? "Call" : party, callOnMac: callOnMac)
+        }
     }
 
-    private func makeRoundButton(symbolName: String, color: NSColor, label: String, action: Selector) -> NSButton {
-        let button = NSButton(title: "", target: self, action: action)
-        button.isBordered = false
-        button.wantsLayer = true
-        button.layer?.backgroundColor = color.cgColor
-        button.layer?.cornerRadius = Self.ringButtonDiameter / 2
-        button.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: label)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
-        button.contentTintColor = .white
-        button.toolTip = label
-        button.setAccessibilityLabel(label)
-        button.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            button.widthAnchor.constraint(equalToConstant: Self.ringButtonDiameter),
-            button.heightAnchor.constraint(equalToConstant: Self.ringButtonDiameter),
-        ])
-        return button
+    /// Notes the number the Mac asked the phone to dial, which names the call that follows. Call it on the main thread.
+    func noteDialled(_ number: String) {
+        partyNumber = number
+    }
+
+    private func makeRingPanel(caller: String) -> NSPanel {
+        let declineButton = Banner.makeRoundButton(symbolName: "phone.down.fill", color: .systemRed, label: "Decline", target: self, action: #selector(endCall))
+        let answerButton = Banner.makeRoundButton(symbolName: "phone.fill", color: .systemGreen, label: "Answer", target: self, action: #selector(answer))
+        return Banner.makePanel(content: Banner.makeContent(
+            titleLabel: NSTextField(labelWithString: caller), detailLabel: NSTextField(labelWithString: "Pixel"),
+            buttons: [declineButton, answerButton]))
     }
 
     @objc private func answer() {

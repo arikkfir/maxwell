@@ -46,6 +46,7 @@ Two spikes settled the route. Their tools and results are in `spikes/`.
 | 3. Dial from the Mac | A contact picked or a number typed on the Mac is dialled by the Pixel. | [KFIRS-818](https://cobranch.app/kfirs/issues/KFIRS-818) |
 | 4. Everyday reliability | Maxwell starts at login, runs over Wi-Fi and reconnects by itself. `tel:` links open in it. | [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
 | 5. Move a call | A call in progress moves between the Mac and the Pixel from the menu. | [KFIRS-838](https://cobranch.app/kfirs/issues/KFIRS-838) |
+| 6. See the call | A banner shows who the call is with and how long, with mute, move and hang up. | [KFIRS-839](https://cobranch.app/kfirs/issues/KFIRS-839) |
 
 ## Design of slice 1
 
@@ -203,6 +204,25 @@ stateDiagram-v2
 - **The next call** starts on the Mac: the agent forgets the place when the call ends, and when the Mac disconnects.
 - The Mac knows the place from `call started` and `call ended`, which now mean that the audio came to the Mac and left it, while `call state` says whether the phone has a call.
 - "Move to Mac" is also offered for a call whose audio never came to the Mac. For an app's internet call it does nothing, since only a cellular call's audio can be taken over.
+
+## Design of slice 6
+
+While a call is active, a banner sits where the ringing banner was, at the top right of the screen, and never takes the keyboard.
+
+```mermaid
+flowchart LR
+  subgraph banner["Banner of a call in progress"]
+    who["Name or number<br/>time · Mac, Muted or Pixel"] --- mute(("Mute")) --- move(("Move")) --- end_(("Hang up"))
+  end
+  mute --> bridge["AudioBridge drops the microphone's samples"]
+  move --> wire["move call, as in slice 5"]
+  end_ --> hang["end call, as in slice 2"]
+```
+
+- **Who**: the number that rang, or the number the Mac dialled, shown as its contact's name when it has one. A call dialled on the Pixel itself shows "Call", since the agent learns a number only while the phone rings.
+- **How long**: counted on the Mac from the moment the call became active there, so a call that was already running when Maxwell connected starts at zero.
+- **Mute** is the Mac's own: `AudioBridge` stops sending the microphone, and the agent plays silence into the call for the frames that do not come. The Pixel's mute is untouched. Each time the call's audio comes to the Mac it starts unmuted, and on the Pixel the button is off, since the phone's own microphone carries the call.
+- `Banner` makes the panel and the round buttons for both banners.
 
 ## Decisions
 

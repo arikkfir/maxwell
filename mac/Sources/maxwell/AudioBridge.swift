@@ -32,6 +32,8 @@ final class AudioBridge {
     private var microphoneBufferReported = false
     private var playerAttached = false
     private let captureQueue = DispatchQueue(label: "maxwell.capture")
+    // Read and written on the capture queue.
+    private var microphoneMuted = false
 
     init(sampleRate: Double, frameMillis: Int, onUplinkFrame: @escaping (Data) -> Void) throws {
         guard let wireFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: true),
@@ -140,6 +142,14 @@ final class AudioBridge {
         engine.stop()
     }
 
+    /// Keeps the microphone out of the call, or lets it in again. The agent sends silence for the frames that do not come.
+    func setMicrophoneMuted(_ microphoneMuted: Bool) {
+        captureQueue.async {
+            self.microphoneMuted = microphoneMuted
+            self.pendingUplinkBytes.removeAll()
+        }
+    }
+
     /// Plays one frame of the far end. Frames that pile up are dropped: late audio is worse than a gap.
     func play(_ frame: Data) {
         let sampleCount = frame.count / 2
@@ -187,7 +197,7 @@ final class AudioBridge {
 
     // Runs on the capture queue, one call for each delivery of the microphone.
     private func capture(_ voiceSamples: [Float], format: AVAudioFormat) {
-        guard let converter, !voiceSamples.isEmpty,
+        guard !microphoneMuted, let converter, !voiceSamples.isEmpty,
               let microphoneBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(voiceSamples.count)),
               let bufferSamples = microphoneBuffer.floatChannelData?[0] else { return }
         voiceSamples.withUnsafeBufferPointer { bufferSamples.update(from: $0.baseAddress!, count: voiceSamples.count) }
