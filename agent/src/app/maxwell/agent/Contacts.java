@@ -79,7 +79,8 @@ final class Contacts {
     // The body of one contact message, or null for a row that does not fit one.
     private static byte[] contactBody(String labelText, String numberText, String nameText) {
         byte[] number = numberText.getBytes(StandardCharsets.UTF_8);
-        byte[] name = nameText.getBytes(StandardCharsets.UTF_8);
+        // `content query` prints NULL for a contact without a name.
+        byte[] name = "NULL".equals(nameText) ? new byte[0] : nameText.getBytes(StandardCharsets.UTF_8);
         if (number.length == 0 || number.length > NUMBER_MAX_BYTES || name.length > NAME_MAX_BYTES) {
             return null;
         }

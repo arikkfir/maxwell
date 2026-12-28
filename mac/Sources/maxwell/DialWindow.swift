@@ -26,7 +26,8 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
 
     /// The phone's contacts. Set on the main thread whenever the agent sends them.
     var contactBook = ContactBook() {
-        didSet { reloadRows() }
+        // A list that arrives while the owner picks must not move the selection to another number.
+        didSet { reloadRows(keepingSelection: true) }
     }
 
     init(onDial: @escaping (String) -> Void) {
@@ -94,11 +95,14 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         window.makeFirstResponder(searchField)
     }
 
-    private func reloadRows() {
-        let query = searchField.stringValue
-        var matchedRows = contactBook.search(query).map { contact in
-            Row(title: contact.name.isEmpty ? contact.number : contact.name,
-                detail: "\(Self.labelText(contact.label))  \(contact.number)", number: contact.number)
+    private func reloadRows(keepingSelection: Bool = false) {
+        let query = searchField.stringValue.trimmingCharacters(in: .whitespaces)
+        let selectedNumber = rows.indices.contains(tableView.selectedRow) ? rows[tableView.selectedRow].number : nil
+        // A contact's number that the phone would refuse to dial, such as one with letters, is not offered.
+        var matchedRows = contactBook.search(query).compactMap { contact -> Row? in
+            guard let number = ContactBook.dialableNumber(contact.number) else { return nil }
+            return Row(title: contact.name.isEmpty ? contact.number : contact.name,
+                       detail: "\(Self.labelText(contact.label))  \(contact.number)", number: number)
         }
         if let typedNumber = ContactBook.dialableNumber(query) {
             matchedRows.insert(Row(title: "Call \(typedNumber)", detail: "The number you typed", number: typedNumber), at: 0)
@@ -108,8 +112,9 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         // Nothing is selected before the owner has typed, so Return in a window just opened dials nobody.
         // The table would otherwise keep the row selected before the reload.
         tableView.deselectAll(nil)
-        if !rows.isEmpty && !query.isEmpty {
-            tableView.selectRowIndexes([0], byExtendingSelection: false)
+        let keptRow = keepingSelection ? rows.firstIndex(where: { $0.number == selectedNumber }) : nil
+        if let selectedRow = keptRow ?? (rows.isEmpty || query.isEmpty ? nil : 0) {
+            tableView.selectRowIndexes([selectedRow], byExtendingSelection: false)
         }
         callButton.isEnabled = tableView.selectedRow >= 0
     }
