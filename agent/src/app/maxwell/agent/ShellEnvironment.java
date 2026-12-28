@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.media.AudioManager;
 import android.os.Looper;
+import android.telecom.TelecomManager;
 import android.telephony.TelephonyManager;
 
 import java.lang.reflect.Constructor;
@@ -54,6 +55,10 @@ final class ShellEnvironment {
 
     static AudioManager audioManager(Context context) {
         return service(AudioManager.class, Context.AUDIO_SERVICE, context);
+    }
+
+    static TelecomManager telecomManager(Context context) {
+        return service(TelecomManager.class, Context.TELECOM_SERVICE, context);
     }
 
     static TelephonyManager telephonyManager(Context context) {

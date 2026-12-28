@@ -47,6 +47,14 @@ final class AgentLink {
         send(Wire.token(token))
     }
 
+    func sendAnswer() {
+        send(Wire.answer())
+    }
+
+    func sendEndCall() {
+        send(Wire.endCall())
+    }
+
     func sendUplinkFrame(_ frame: Data) {
         send(Wire.uplinkFrame(frame))
     }

@@ -42,7 +42,7 @@ Two spikes settled the route. Their tools and results are in `spikes/`.
 | Slice | What works when it ships | Issue |
 | --- | --- | --- |
 | 1. Talk through the Mac | A call answered on the Pixel is heard and spoken through the Mac. | [KFIRS-815](https://cobranch.app/kfirs/issues/KFIRS-815) |
-| 2. Answer from the Mac | A menu bar app shows the caller, with answer, decline and hang up. | To be filed |
+| 2. Answer from the Mac | A menu bar app shows the caller, with answer, decline and hang up. | [KFIRS-817](https://cobranch.app/kfirs/issues/KFIRS-817) |
 | 3. Dial from the Mac | A call starts from the Mac. | To be filed |
 | 4. Everyday reliability | Maxwell reconnects by itself after a restart or a network change. | To be filed |
 
@@ -97,6 +97,34 @@ One socket, the agent listening on a local abstract socket that adb forwards to 
 | `call started`, `call ended` | Agent to Mac | None |
 | `downlink frame` | Agent to Mac | 20 ms of PCM |
 | `uplink frame` | Mac to agent | 20 ms of PCM |
+| `call state` | Agent to Mac | Idle, ringing or active, then the ringing number. Sent on every change. Slice 2 |
+| `answer`, `end call` | Mac to agent | None. `end call` declines a call that rings. Slice 2 |
+
+## Design of slice 2
+
+```mermaid
+sequenceDiagram
+  participant T as Android telecom
+  participant A as Agent (Pixel)
+  participant M as maxwell (Mac)
+  participant O as Owner
+  T->>A: call state ringing, number
+  A->>M: call state: ringing, number
+  M->>O: menu bar "Ringing", panel with Answer and Decline
+  O->>M: Answer
+  M->>A: answer
+  A->>T: acceptRingingCall
+  T->>A: call state active
+  A->>M: call state: active, then call started and audio as in slice 1
+  O->>M: Hang up
+  M->>A: end call
+  A->>T: endCall
+```
+
+- **Call control on the Pixel**: the agent asks Android's telecom service, as the shell user, to answer and to end a call. Where telecom refuses, it presses a headset's call and end keys with `input keyevent`. It learns who calls from a phone state listener, which is the only source of the number.
+- **On the Mac**: `maxwell` becomes a menu bar item with no Dock icon. While the phone rings, a small panel in the screen's corner shows the caller with Answer and Decline. Neither takes the keyboard, so a call never interrupts typing.
+- **Names**: the panel shows the number as the phone reports it. Contact names come with messages, which bring the contacts to the Mac.
+- **Emergency calls**: the agent asks telecom whether the active call is one and then leaves its audio on the phone.
 
 ## Decisions
 
@@ -108,6 +136,8 @@ One socket, the agent listening on a local abstract socket that adb forwards to 
 | Our own audio builders, with a context attributed to `com.android.shell` | AudioManager's helpers refuse a caller whose package is not the shell's | The helpers alone |
 | Uncompressed PCM | Simple, and cheap on a home network | Opus, worth it only once Maxwell leaves the home network |
 | A command line tool first | Slice 1 needs no interface. The menu bar app arrives with answering in slice 2 | Building the app first |
+| Call control from the agent, through telecom | It needs nothing installed on the Pixel, and the shell user already holds the permissions | A companion app with an `InCallService`, which gives richer call details but is an app to install, grant and keep alive. It stays the next step if telecom falls short |
+| A panel of our own for a ringing call | A plain executable can show it, and it stays up until the call is answered or stops ringing | A system notification, which needs a signed app bundle and can be silenced by Focus |
 | The agent is Java, with no build system | One small program compiled by `javac` and `d8`, as the spike was | Gradle and Kotlin, which arrive with the companion app if a slice needs one |
 
 ## Security and failure modes
@@ -124,7 +154,7 @@ One socket, the agent listening on a local abstract socket that adb forwards to 
 | Another app on the Pixel connects to the agent's socket | It could hear the call or play into it | The agent serves only a connection that presents a random token, which `maxwell` makes for each run and passes on the agent's command line |
 | Another program of the same user on the Mac | It can read the token from the process list, and can run adb itself anyway | None: the owner's Mac account is trusted |
 | Call recording | Maxwell could keep a call's audio | It never writes audio to disk |
-| Emergency calls | Audio depends on the Mac and the network | The agent leaves emergency calls alone once call control exists in slice 2. Until then, keep the phone at hand |
+| Emergency calls | Audio depends on the Mac and the network | The agent leaves an emergency call's audio on the phone. If telecom will not say whether a call is one, the agent logs that once and carries every call |
 
 Developer options and wireless debugging stay on, on the Pixel. Anyone holding the unlocked Mac can run adb commands on the phone.
 
@@ -151,6 +181,7 @@ On 2026-12-28, on a Pixel 11 Pro XL with Android 17 and a Mac with macOS 27.2.1,
 
 | Question | How it gets answered |
 | --- | --- |
+| Does telecom let the shell user answer and end calls, and does the listener deliver the number? The key presses are the fallback. | The first run of slice 2 with an incoming call |
 | Does `CALL_REDIRECT` alone take the Pixel's microphone out of the call? The mute works from the shell user, so the two were never told apart. | A call with the mute left out |
 | How long is the delay through adb over Wi-Fi? The calls so far ran over USB, where nobody noticed a delay. | A call over wireless debugging. A socket of our own stays the fallback |
 | Do WhatsApp and other app calls work? Android has a separate redirection for them. | A spike after slice 1 |

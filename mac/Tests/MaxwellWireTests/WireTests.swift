@@ -20,6 +20,26 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(messages, [.hello(protocolVersion: 1, sampleRate: 16000)])
     }
 
+    func testCallStateCarriesTheRingingNumber() {
+        var parser = Wire.Parser()
+        let messages = parser.append(Data([7, 0, 4, 1, 0x2b, 0x31, 0x32, 7, 0, 1, 2, 7, 0, 1, 0]))
+        XCTAssertEqual(messages, [
+            .callState(.ringing, ringingNumber: "+12"),
+            .callState(.active, ringingNumber: ""),
+            .callState(.idle, ringingNumber: ""),
+        ])
+    }
+
+    func testCallStateWithAnUnknownStateOrNoBodyIsSkipped() {
+        var parser = Wire.Parser()
+        XCTAssertEqual(parser.append(Data([7, 0, 1, 9, 7, 0, 0, 3, 0, 0])), [.callEnded])
+    }
+
+    func testAnswerAndEndCallHaveNoBody() {
+        XCTAssertEqual(Array(Wire.answer()), [8, 0, 0])
+        XCTAssertEqual(Array(Wire.endCall()), [9, 0, 0])
+    }
+
     func testHelloShorterThanItsFieldsIsSkipped() {
         var parser = Wire.Parser()
         XCTAssertEqual(parser.append(Data([1, 0, 2, 1, 0, 2, 0, 0])), [.callStarted])
