@@ -35,8 +35,11 @@ final class Contacts {
     private Contacts() {
     }
 
-    /** Writes every contact's numbers to the Mac, then the message that ends the list. */
-    static void send(DataOutputStream output) throws IOException {
+    /**
+     * Writes every contact's numbers to the Mac, then the message that ends the list. One list at a
+     * time: a second request waits, so the Mac never receives two lists mixed.
+     */
+    static synchronized void send(DataOutputStream output) throws IOException {
         int sentCount = 0;
         try {
             Process query = new ProcessBuilder(QUERY).redirectErrorStream(true).start();

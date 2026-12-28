@@ -136,7 +136,9 @@ private final class Session {
         case .contact(let contact):
             receivedContacts.append(contact)
         case .contactsEnd:
+            // The agent sends whole lists one after another, so what arrived since the last end is one list.
             onContacts?(receivedContacts)
+            receivedContacts = []
         }
     }
 
@@ -150,7 +152,6 @@ private final class Session {
 
     /// Asks the agent for the phone's contacts, which arrive through onContacts.
     func requestContacts() {
-        receivedContacts = []
         link?.sendListContacts()
     }
 

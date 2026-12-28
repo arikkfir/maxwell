@@ -38,9 +38,8 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         window.hidesOnDeactivate = false
 
         searchField.placeholderString = "Name or number"
+        // No action of its own: a search field sends its action at each keystroke, which would dial.
         searchField.delegate = self
-        searchField.target = self
-        searchField.action = #selector(dialSelectedRow)
 
         let column = NSTableColumn(identifier: Self.rowColumnIdentifier)
         tableView.addTableColumn(column)
@@ -132,10 +131,13 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         reloadRows()
     }
 
-    // The arrow keys move the list's selection while the field keeps the keyboard.
+    // Return dials the selected row, and the arrow keys move the selection, while the field keeps the keyboard.
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         let step: Int
         switch commandSelector {
+        case #selector(NSResponder.insertNewline(_:)):
+            dialSelectedRow()
+            return true
         case #selector(NSResponder.moveDown(_:)): step = 1
         case #selector(NSResponder.moveUp(_:)): step = -1
         default: return false
