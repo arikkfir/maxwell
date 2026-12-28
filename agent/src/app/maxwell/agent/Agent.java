@@ -142,9 +142,14 @@ public final class Agent {
                     cellularCallSeen = false;
                 }
                 int audioMode = audioManager.getMode();
+                if (audioMode == AudioManager.MODE_IN_COMMUNICATION) {
+                    // An app's internet call, which may have followed a cellular call unseen while the Mac was away.
+                    cellularCallSeen = false;
+                }
                 // A new agent may find the audio mode at normal in a call that an earlier one handed back.
-                // The Mac's own request for the call then stands in for the mode.
-                cellularCallSeen = cellularCallSeen || (callActive() && (audioMode == AudioManager.MODE_IN_CALL || macAskedForCall));
+                // The Mac's own request for the call then stands in for the mode, which an app's call never leaves at normal.
+                cellularCallSeen = cellularCallSeen || (callActive() && (audioMode == AudioManager.MODE_IN_CALL
+                        || (audioMode == AudioManager.MODE_NORMAL && macAskedForCall)));
                 if (cellularCallSeen && !callControl.inEmergencyCall()) {
                     if (!callOnPhone) {
                         bridgeCall(output, uplinkFrames, reader);
