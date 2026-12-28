@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds Maxwell.app and puts it in /Applications, in place of the one there, and starts it.
-# As an app Maxwell can open at login and open phone number links. package.sh makes an
-# installer of the same app, for a Mac without this repository.
+# As an app Maxwell can open at login and open phone number links. package.sh makes a
+# disk image of the same app, for a Mac without this repository.
 set -eu
 cd "$(dirname "$0")"
 mac/build-app.sh
@@ -13,7 +13,7 @@ pkill -x maxwell || true
 while pgrep -x maxwell >/dev/null; do
   sleep 0.2
 done
-# Where install.sh put the app before there was an installer. Two copies would both claim phone number links.
+# Where install.sh put the app at first. Two copies would both claim phone number links.
 rm -rf "$HOME/Applications/Maxwell.app"
 rm -rf "$app_path"
 cp -R mac/.build/Maxwell.app "$app_path"

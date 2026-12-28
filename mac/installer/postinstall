@@ -1,7 +1,0 @@
-#!/bin/sh
-# Runs as root after Maxwell.pkg wrote the app: starts it as the person at the screen, since an
-# app that root starts would run as root and see none of that person's permissions.
-set -eu
-console_user=$(stat -f %Su /dev/console)
-console_user_id=$(id -u "$console_user")
-launchctl asuser "$console_user_id" sudo -u "$console_user" open /Applications/Maxwell.app

@@ -28,7 +28,7 @@ goes into the call. Call… in its menu dials a contact of the Pixel's, or a num
 2. Once, install a JDK and an Android SDK with `platforms;android-36` and `build-tools;36.0.0`,
    and set `ANDROID_HOME` to the SDK.
 3. Run `./install.sh`, which builds `/Applications/Maxwell.app` and starts it. `./package.sh` builds
-   `mac/.build/Maxwell.pkg` instead, an installer of the same app for a Mac without this repository. It opens at each
+   `mac/.build/Maxwell.dmg` instead, a disk image of the same app for a Mac without this repository. It opens at each
    login from then on, and finds the Pixel by itself, over the cable or Wi-Fi.
 4. Make a call on the Pixel, answer one from the Mac, or dial from Call… in the menu.
 
