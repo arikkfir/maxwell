@@ -106,6 +106,8 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         rows = matchedRows
         tableView.reloadData()
         // Nothing is selected before the owner has typed, so Return in a window just opened dials nobody.
+        // The table would otherwise keep the row selected before the reload.
+        tableView.deselectAll(nil)
         if !rows.isEmpty && !query.isEmpty {
             tableView.selectRowIndexes([0], byExtendingSelection: false)
         }

@@ -38,11 +38,13 @@ public struct ContactBook {
         }
     }
 
-    /// The contacts whose name holds the query, or whose number holds its digits. An empty query matches all.
+    /// The contacts whose name holds the query, or whose number holds the digits of a query
+    /// without letters. An empty query matches all.
     public func search(_ query: String) -> [Contact] {
         let trimmedQuery = query.trimmingCharacters(in: .whitespaces)
         guard !trimmedQuery.isEmpty else { return contacts }
-        let queryDigits = Self.digits(of: trimmedQuery)
+        // A query with letters is a name: its digits alone would match numbers that have nothing to do with it.
+        let queryDigits = trimmedQuery.contains(where: \.isLetter) ? "" : Self.digits(of: trimmedQuery)
         return contacts.filter { contact in
             contact.name.range(of: trimmedQuery, options: [.caseInsensitive, .diacriticInsensitive]) != nil
                 || (!queryDigits.isEmpty && Self.digits(of: contact.number).contains(queryDigits))

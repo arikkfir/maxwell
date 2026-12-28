@@ -21,6 +21,7 @@ final class ContactBookTests: XCTestCase {
         XCTAssertEqual(book.search("5550").map(\.number), ["03-555-0100"])
         XCTAssertEqual(book.search("").count, 3)
         XCTAssertEqual(book.search("nobody"), [])
+        XCTAssertEqual(book.search("adam 5"), [])
     }
 
     func testNameForNumberMatchesAcrossPrefixes() {
