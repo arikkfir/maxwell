@@ -18,6 +18,7 @@ final class AgentLink {
     private static let typeCallEnded: UInt8 = 3
     private static let typeDownlinkFrame: UInt8 = 4
     private static let typeUplinkFrame: UInt8 = 5
+    private static let typeToken: UInt8 = 6
     private static let headerByteCount = 3
 
     private let connection: NWConnection
@@ -57,9 +58,18 @@ final class AgentLink {
         connection.cancel()
     }
 
+    /// Presents this run's token, which the agent requires before anything else.
+    func sendToken(_ token: String) {
+        send(type: Self.typeToken, body: Data(token.utf8))
+    }
+
     func sendUplinkFrame(_ frame: Data) {
-        var message = Data([Self.typeUplinkFrame, UInt8(frame.count >> 8), UInt8(frame.count & 0xff)])
-        message.append(frame)
+        send(type: Self.typeUplinkFrame, body: frame)
+    }
+
+    private func send(type: UInt8, body: Data) {
+        var message = Data([type, UInt8(body.count >> 8), UInt8(body.count & 0xff)])
+        message.append(body)
         connection.send(content: message, completion: .contentProcessed { _ in })
     }
 

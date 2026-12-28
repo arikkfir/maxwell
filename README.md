@@ -25,8 +25,8 @@ goes into the call.
 1. On the Pixel, turn on Developer options and USB debugging (or Wireless debugging, paired with
    the Mac), and check that `adb devices` lists it as `device`.
 2. Build the agent: `agent/build.sh` (needs a JDK and an Android SDK in `ANDROID_HOME`).
-3. Build the Mac tool: `swift build -c release --package-path mac`.
-4. Run `mac/.build/release/maxwell --agent agent/build/maxwell-agent.jar` and leave it running.
-5. Make or answer a call on the Pixel. Stop `maxwell` with Control-C.
+3. Run the Mac tool, which builds it first, and leave it running:
+   `swift run -c release --package-path mac maxwell --agent agent/build/maxwell-agent.jar`.
+4. Make or answer a call on the Pixel. Stop `maxwell` with Control-C.
 
 macOS asks once to let the terminal use the microphone.

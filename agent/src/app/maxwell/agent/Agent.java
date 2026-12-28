@@ -16,13 +16,15 @@ import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Agent is Maxwell's program on the Pixel. It runs as the shell user under app_process,
  * started by the Mac over adb, and serves one Mac at a time on a local socket that adb
- * forwards. While a cellular call is active it carries the call's audio both ways and
+ * forwards, once it presents the token this run was started with. While a cellular call is active it carries the call's audio both ways and
  * keeps the phone itself quiet.
  */
 public final class Agent {
@@ -38,9 +40,11 @@ public final class Agent {
     private final AudioManager audioManager;
     private final TelephonyManager telephonyManager;
     private final AtomicReference<CallAudio> activeCallAudio = new AtomicReference<>();
+    private final byte[] token;
 
-    private Agent(Context context) {
+    private Agent(Context context, String token) {
         this.context = context;
+        this.token = token.getBytes(StandardCharsets.UTF_8);
         this.audioManager = ShellEnvironment.audioManager(context);
         this.telephonyManager = ShellEnvironment.telephonyManager(context);
     }
@@ -50,7 +54,10 @@ public final class Agent {
         try {
             log("Maxwell agent on " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + " (API "
                     + Build.VERSION.SDK_INT + "), uid " + Process.myUid());
-            new Agent(ShellEnvironment.context()).run();
+            if (args.length != 1 || args[0].isEmpty()) {
+                throw new IllegalArgumentException("usage: Agent <token>");
+            }
+            new Agent(ShellEnvironment.context(), args[0]).run();
         } catch (Throwable t) {
             log("The agent stopped on an error: " + describe(t));
             t.printStackTrace(System.out);
@@ -63,6 +70,7 @@ public final class Agent {
     private void run() throws IOException {
         // A killed agent must not leave the phone silent in the middle of a call.
         Runtime.getRuntime().addShutdownHook(new Thread(this::closeActiveCallAudio));
+        clearStaleMicrophoneMute();
         try (LocalServerSocket server = new LocalServerSocket(SOCKET_NAME)) {
             log("Listening on localabstract:" + SOCKET_NAME + ".");
             while (true) {
@@ -81,6 +89,11 @@ public final class Agent {
     private void serve(LocalSocket socket) throws IOException {
         DataOutputStream output = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
         DataInputStream input = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
+        Wire.Message first = new Wire.Message();
+        if (!Wire.read(input, first) || first.type != Wire.TYPE_TOKEN || !MessageDigest.isEqual(first.body, token)) {
+            log("Refused a connection that did not present this run's token.");
+            return;
+        }
         ArrayBlockingQueue<byte[]> uplinkFrames = new ArrayBlockingQueue<>(UPLINK_QUEUED_FRAME_COUNT);
         Thread reader = new Thread(() -> readUplink(input, uplinkFrames), "uplink-reader");
         reader.start();
@@ -120,10 +133,12 @@ public final class Agent {
         if (callAudio == null) {
             return;
         }
-        activeCallAudio.set(callAudio);
         byte[] downlinkFrame = new byte[CallAudio.FRAME_BYTES];
         byte[] silence = new byte[CallAudio.FRAME_BYTES];
         try {
+            // Published before it silences the phone, so the shutdown hook can always undo it.
+            activeCallAudio.set(callAudio);
+            callAudio.start();
             Wire.write(output, Wire.TYPE_CALL_STARTED, silence, 0);
             uplinkFrames.clear();
             for (long frameCount = 0; reader.isAlive(); frameCount++) {
@@ -138,7 +153,11 @@ public final class Agent {
                 }
                 Wire.write(output, Wire.TYPE_DOWNLINK_FRAME, downlinkFrame, readByteCount);
                 byte[] uplinkFrame = uplinkFrames.poll();
-                callAudio.writeUplink(uplinkFrame != null ? uplinkFrame : silence);
+                int writtenByteCount = callAudio.writeUplink(uplinkFrame != null ? uplinkFrame : silence);
+                if (writtenByteCount < 0) {
+                    log("Playing into the call failed with code " + writtenByteCount + ".");
+                    break;
+                }
             }
         } finally {
             closeActiveCallAudio();
@@ -172,6 +191,14 @@ public final class Agent {
         } catch (RuntimeException e) {
             log("Could not read the call state (" + describe(e) + "), treating the call as ended.");
             return false;
+        }
+    }
+
+    // The mute outlives a killed agent, and the next run would then restore it as if the owner had set it.
+    private void clearStaleMicrophoneMute() {
+        if (!callActive() && audioManager.isMicrophoneMute()) {
+            audioManager.setMicrophoneMute(false);
+            log("The microphone was muted with no call active: unmuted it.");
         }
     }
 

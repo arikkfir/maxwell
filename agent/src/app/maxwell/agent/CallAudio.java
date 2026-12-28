@@ -42,24 +42,15 @@ final class CallAudio implements AutoCloseable {
         this.microphoneMuted = audioManager.isMicrophoneMute();
     }
 
-    /** Opens both directions of the active call and silences the phone, or throws when Android refuses. */
+    /** Opens both directions of the active call, or throws when Android refuses. The phone is untouched until start. */
     static CallAudio open(Context context, AudioManager audioManager) throws ReflectiveOperationException {
         AudioRecord downlink = openDownlink(context);
-        AudioTrack uplink;
         try {
-            uplink = openUplink(context);
+            return new CallAudio(audioManager, downlink, openUplink(context));
         } catch (ReflectiveOperationException | RuntimeException e) {
             downlink.release();
             throw e;
         }
-        CallAudio callAudio = new CallAudio(audioManager, downlink, uplink);
-        try {
-            callAudio.start();
-        } catch (RuntimeException e) {
-            callAudio.close();
-            throw e;
-        }
-        return callAudio;
     }
 
     private static AudioRecord openDownlink(Context context) throws ReflectiveOperationException {
@@ -87,7 +78,8 @@ final class CallAudio implements AutoCloseable {
         return builder.build();
     }
 
-    private void start() {
+    /** Starts both directions and silences the phone. The caller must already hold this object, so that it can close it. */
+    void start() {
         downlink.startRecording();
         uplink.play();
         // This mode takes the earpiece and the microphone out of the call; the mute is a second guard.

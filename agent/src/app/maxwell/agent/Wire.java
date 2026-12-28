@@ -17,6 +17,7 @@ final class Wire {
     static final int TYPE_CALL_ENDED = 3;
     static final int TYPE_DOWNLINK_FRAME = 4;
     static final int TYPE_UPLINK_FRAME = 5;
+    static final int TYPE_TOKEN = 6;
 
     private Wire() {
     }

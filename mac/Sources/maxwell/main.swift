@@ -9,6 +9,9 @@ private let agentSocketName = "maxwell-agent"
 private let agentClassName = "app.maxwell.agent.Agent"
 private let frameMillis = 20
 private let agentStartTimeout: TimeInterval = 15
+// Ends an earlier agent. The bracket keeps pkill from matching, and killing, the shell that runs
+// this very command; pkill exits 1 when no agent runs, which is the usual case.
+private let stopAgentCommand = "pkill -f '[a]pp.maxwell.agent.Agent' || true"
 
 private struct Options {
     var agentJarPath = "maxwell-agent.jar"
@@ -34,12 +37,12 @@ private func parseOptions() -> Options {
 }
 
 /// Copies the agent to the phone, starts it as the shell user, and returns its process once it listens.
-private func startAgent(adb: Adb, agentJarPath: String) throws -> Process {
+private func startAgent(adb: Adb, agentJarPath: String, token: String) throws -> Process {
     try adb.run(["push", agentJarPath, phoneAgentPath])
-    // pkill exits 1 when no earlier agent runs, which is the usual case.
-    try adb.run(["shell", "pkill -f \(agentClassName) || true"])
+    try adb.run(["shell", stopAgentCommand])
     let listening = DispatchSemaphore(value: 0)
-    let agentProcess = try adb.start(["shell", "CLASSPATH=\(phoneAgentPath) app_process /system/bin \(agentClassName)"]) { line in
+    let startCommand = "CLASSPATH=\(phoneAgentPath) app_process /system/bin \(agentClassName) \(token)"
+    let agentProcess = try adb.start(["shell", startCommand]) { line in
         log("[pixel] \(line)")
         if line.contains("Listening on") {
             listening.signal()
@@ -52,43 +55,57 @@ private func startAgent(adb: Adb, agentJarPath: String) throws -> Process {
     return agentProcess
 }
 
-private func run() throws {
-    let options = parseOptions()
-    guard FileManager.default.fileExists(atPath: options.agentJarPath) else {
-        throw AdbError(description: "no agent at \(options.agentJarPath). Pass its path with --agent.")
-    }
-    let adb = Adb(executableURL: try Adb.locate(), serial: options.serial)
-    log("Phone: \(try adb.run(["shell", "getprop", "ro.product.model"])) (\(try adb.run(["get-state"])))")
+/// Session is one run of maxwell against the phone: the agent's process, its forwarded port and
+/// the current call's audio. Every way out goes through stop, so the phone and adb are left clean.
+private final class Session {
+    private let adb: Adb
+    private let agentProcess: Process
+    private let forwardedPort: UInt16
+    private let token: String
+    private var link: AgentLink?
+    private var audioBridge: AudioBridge?
+    private var sampleRate = 16000.0
 
-    let agentProcess = try startAgent(adb: adb, agentJarPath: options.agentJarPath)
-    let forwardedPortText = try adb.run(["forward", "tcp:0", "localabstract:\(agentSocketName)"])
-    guard let forwardedPort = UInt16(forwardedPortText) else {
-        throw AdbError(description: "adb forward answered '\(forwardedPortText)', not a port")
+    init(adb: Adb, agentProcess: Process, forwardedPort: UInt16, token: String) {
+        self.adb = adb
+        self.agentProcess = agentProcess
+        self.forwardedPort = forwardedPort
+        self.token = token
     }
 
-    let linkQueue = DispatchQueue(label: "maxwell.link")
-    var audioBridge: AudioBridge?
-    var sampleRate = 16000.0
-    var link: AgentLink!
-    link = AgentLink(port: forwardedPort, queue: linkQueue, onMessage: { message in
+    func start(queue: DispatchQueue) {
+        let link = AgentLink(port: forwardedPort, queue: queue, onMessage: { [unowned self] message in
+            self.handle(message)
+        }, onClose: { [unowned self] reason in
+            log("Lost the agent: \(reason).")
+            self.stop(exitCode: 1)
+        })
+        self.link = link
+        link.start()
+        link.sendToken(token)
+    }
+
+    private func handle(_ message: AgentLink.Message) {
         switch message {
         case .hello(let protocolVersion, let agentSampleRate):
             guard protocolVersion == AgentLink.protocolVersion else {
                 log("The agent speaks protocol \(protocolVersion), this maxwell speaks \(AgentLink.protocolVersion).")
-                exit(1)
+                stop(exitCode: 1)
             }
             sampleRate = Double(agentSampleRate)
             log("Connected to the agent. Waiting for a call on the phone.")
         case .callStarted:
             log("Call started: the Mac is now its speaker and microphone.")
             do {
-                let bridge = try AudioBridge(sampleRate: sampleRate, frameMillis: frameMillis) { frame in
-                    link.sendUplinkFrame(frame)
+                let bridge = try AudioBridge(sampleRate: sampleRate, frameMillis: frameMillis) { [weak self] frame in
+                    self?.link?.sendUplinkFrame(frame)
                 }
                 try bridge.start()
                 audioBridge = bridge
             } catch {
-                log("Could not start the Mac's audio: \(error)")
+                // Without the Mac's audio the call would be silent both ways: give it back to the phone.
+                log("Could not start the Mac's audio (\(error)). Handing the call back to the phone.")
+                stop(exitCode: 1)
             }
         case .callEnded:
             log("Call ended.")
@@ -97,22 +114,45 @@ private func run() throws {
         case .downlinkFrame(let frame):
             audioBridge?.play(frame)
         }
-    }, onClose: { reason in
-        log("Lost the agent: \(reason).")
-        exit(1)
-    })
-    link.start()
+    }
+
+    /// Stops the Mac's audio, ends the agent, which hands a call's audio back to the phone, and removes the forward.
+    func stop(exitCode: Int32) -> Never {
+        audioBridge?.stop()
+        link?.close()
+        agentProcess.terminate()
+        // Tidying up on the way out: a failure here changes nothing the owner can act on.
+        _ = try? adb.run(["forward", "--remove", "tcp:\(forwardedPort)"])
+        _ = try? adb.run(["shell", stopAgentCommand])
+        exit(exitCode)
+    }
+}
+
+private func run() throws {
+    let options = parseOptions()
+    guard FileManager.default.fileExists(atPath: options.agentJarPath) else {
+        throw AdbError(description: "no agent at \(options.agentJarPath). Pass its path with --agent.")
+    }
+    let adb = Adb(executableURL: try Adb.locate(), serial: options.serial)
+    log("Phone: \(try adb.run(["shell", "getprop", "ro.product.model"])) (\(try adb.run(["get-state"])))")
+
+    let token = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+    let agentProcess = try startAgent(adb: adb, agentJarPath: options.agentJarPath, token: token)
+    let forwardedPortText = try adb.run(["forward", "tcp:0", "localabstract:\(agentSocketName)"])
+    guard let forwardedPort = UInt16(forwardedPortText) else {
+        agentProcess.terminate()
+        throw AdbError(description: "adb forward answered '\(forwardedPortText)', not a port")
+    }
+
+    let queue = DispatchQueue(label: "maxwell.session")
+    let session = Session(adb: adb, agentProcess: agentProcess, forwardedPort: forwardedPort, token: token)
+    queue.async { session.start(queue: queue) }
 
     signal(SIGINT, SIG_IGN)
-    let interruptSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: linkQueue)
+    let interruptSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: queue)
     interruptSource.setEventHandler {
         log("Stopping.")
-        audioBridge?.stop()
-        agentProcess.terminate()
-        // The agent hands the call's audio back to the phone as it dies; the forward is only tidied up.
-        _ = try? adb.run(["forward", "--remove", "tcp:\(forwardedPort)"])
-        _ = try? adb.run(["shell", "pkill -f \(agentClassName) || true"])
-        exit(0)
+        session.stop(exitCode: 0)
     }
     interruptSource.resume()
     dispatchMain()
