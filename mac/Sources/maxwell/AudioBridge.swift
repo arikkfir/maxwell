@@ -23,6 +23,11 @@ final class AudioBridge {
     private var converter: AVAudioConverter?
     private var pendingUplinkBytes = Data()
     private var queuedBufferCount = 0
+    private static let reportedFrameCount = 250
+    private var playedFrameCount = 0
+    private var droppedFrameCount = 0
+    private var queuedBufferCountSum = 0
+    private var microphoneBufferReported = false
     private var playerAttached = false
     private var tapInstalled = false
 
@@ -102,10 +107,25 @@ final class AudioBridge {
               let samples = buffer.floatChannelData?[0] else { return }
         lock.lock()
         let queueFull = queuedBufferCount >= Self.queuedBufferLimit
+        queuedBufferCountSum += queuedBufferCount
+        playedFrameCount += 1
+        droppedFrameCount += queueFull ? 1 : 0
         if !queueFull {
             queuedBufferCount += 1
         }
+        // What the delay of the far end's voice is made of, every five seconds of a call.
+        let report = playedFrameCount == Self.reportedFrameCount
+            ? "Downlink, last \(playedFrameCount) frames: \(droppedFrameCount) dropped, \(queuedBufferCountSum * 20 / playedFrameCount) ms waited to play on average."
+            : nil
+        if report != nil {
+            playedFrameCount = 0
+            droppedFrameCount = 0
+            queuedBufferCountSum = 0
+        }
         lock.unlock()
+        if let report {
+            log(report)
+        }
         if queueFull {
             return
         }
@@ -126,6 +146,11 @@ final class AudioBridge {
 
     private func capture(_ microphoneBuffer: AVAudioPCMBuffer) {
         guard let converter else { return }
+        if !microphoneBufferReported {
+            microphoneBufferReported = true
+            let millis = Int(Double(microphoneBuffer.frameLength) / microphoneBuffer.format.sampleRate * 1000)
+            log("The microphone delivers \(millis) ms at a time.")
+        }
         let rateRatio = wireFormat.sampleRate / microphoneBuffer.format.sampleRate
         let capacity = AVAudioFrameCount(Double(microphoneBuffer.frameLength) * rateRatio) + 32
         guard let wireBuffer = AVAudioPCMBuffer(pcmFormat: wireFormat, frameCapacity: capacity) else { return }

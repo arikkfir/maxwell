@@ -35,7 +35,9 @@ public final class Agent {
     private static final int OPEN_ATTEMPT_COUNT = 8;
     private static final int OPEN_RETRY_MILLIS = 300;
     // The Mac's frames wait here for the downlink's clock; more than this is delay, so older ones go.
-    private static final int UPLINK_QUEUED_FRAME_COUNT = 2;
+    // Room for one burst: the Mac's microphone can arrive several frames at a time.
+    private static final int UPLINK_QUEUED_FRAME_COUNT = 6;
+    private static final int AUDIO_REPORT_FRAME_COUNT = 250;
     private static final int CALL_STATE_CHECK_FRAME_COUNT = 10;
     private static final int UNBRIDGED_CALL_LOG_POLL_COUNT = 8;
 
@@ -198,6 +200,9 @@ public final class Agent {
             Wire.write(output, Wire.TYPE_CALL_STARTED, silence, 0);
             uplinkFrames.clear();
             callAudio.discardQueuedDownlink();
+            int silentFrameCount = 0;
+            int refusedFrameCount = 0;
+            int queuedFrameCountSum = 0;
             for (long frameCount = 0; reader.isAlive(); frameCount++) {
                 if (frameCount % CALL_STATE_CHECK_FRAME_COUNT == 0) {
                     reportCallState(output);
@@ -212,8 +217,21 @@ public final class Agent {
                     break;
                 }
                 Wire.write(output, Wire.TYPE_DOWNLINK_FRAME, downlinkFrame, readByteCount);
+                queuedFrameCountSum += uplinkFrames.size();
                 byte[] uplinkFrame = uplinkFrames.poll();
                 int writtenByteCount = callAudio.writeUplink(uplinkFrame != null ? uplinkFrame : silence);
+                silentFrameCount += uplinkFrame == null ? 1 : 0;
+                refusedFrameCount += writtenByteCount >= 0 && writtenByteCount < CallAudio.FRAME_BYTES ? 1 : 0;
+                if ((frameCount + 1) % AUDIO_REPORT_FRAME_COUNT == 0) {
+                    // What the delay of the owner's voice is made of, every five seconds of a call.
+                    log("Uplink, last " + AUDIO_REPORT_FRAME_COUNT + " frames: " + silentFrameCount
+                            + " had nothing from the Mac, the phone's buffer refused " + refusedFrameCount + ", "
+                            + (queuedFrameCountSum * CallAudio.FRAME_MILLIS / AUDIO_REPORT_FRAME_COUNT)
+                            + " ms waited at the agent on average.");
+                    silentFrameCount = 0;
+                    refusedFrameCount = 0;
+                    queuedFrameCountSum = 0;
+                }
                 if (writtenByteCount < 0) {
                     log("Playing into the call failed with code " + writtenByteCount + ".");
                     break;
