@@ -29,6 +29,8 @@ final class CallControl {
     private final TelecomManager telecomManager;
     private volatile String ringingNumber = "";
     private boolean emergencyUnknownLogged;
+    // Held here because the framework keeps only a weak hold on a listener.
+    private PhoneStateListener ringingNumberListener;
 
     CallControl(Context context, TelephonyManager telephonyManager) {
         this.telephonyManager = telephonyManager;
@@ -39,13 +41,13 @@ final class CallControl {
     // Only the listener is told who calls. Without it the Mac still learns that the phone rings.
     private void listenForRingingNumber() {
         try {
-            PhoneStateListener listener = new PhoneStateListener(Runnable::run) {
+            ringingNumberListener = new PhoneStateListener(Runnable::run) {
                 @Override
                 public void onCallStateChanged(int state, String phoneNumber) {
                     ringingNumber = state == TelephonyManager.CALL_STATE_RINGING && phoneNumber != null ? phoneNumber : "";
                 }
             };
-            telephonyManager.listen(listener, PhoneStateListener.LISTEN_CALL_STATE);
+            telephonyManager.listen(ringingNumberListener, PhoneStateListener.LISTEN_CALL_STATE);
         } catch (RuntimeException e) {
             log("Could not listen for the caller's number, calls will show without it: " + describe(e));
         }
@@ -73,24 +75,28 @@ final class CallControl {
         return ringingNumber;
     }
 
-    /** Whether the active call is an emergency call, which the agent must leave on the phone. */
+    /** Whether the active call is an emergency call, which the agent must leave on the phone. Unknown counts as yes. */
     boolean inEmergencyCall() {
         try {
             return (Boolean) invoke(telecomManager, "isInEmergencyCall", new Class<?>[0]);
         } catch (ReflectiveOperationException | RuntimeException e) {
-            // Treating every call as an emergency would take all calls away from the Mac.
             if (!emergencyUnknownLogged) {
                 emergencyUnknownLogged = true;
-                log("Cannot tell emergency calls apart (" + describe(e) + "): they will be carried like any call.");
+                log("Cannot tell emergency calls apart (" + describe(e) + "): every call's audio stays on the phone.");
             }
-            return false;
+            return true;
         }
     }
 
+    /** Answers the call that rings. A request that arrives after the ringing stopped does nothing. */
     void answer() {
+        if (state() != STATE_RINGING) {
+            log("Asked to answer, but the phone is not ringing.");
+            return;
+        }
         try {
             telecomManager.acceptRingingCall();
-            log("Answered the call.");
+            log("Asked telecom to answer the call.");
         } catch (RuntimeException e) {
             log("Telecom refused to answer (" + describe(e) + "), pressing the call key.");
             pressKey(KEYCODE_CALL);
@@ -99,12 +105,16 @@ final class CallControl {
 
     /** Ends the active call, or declines the one that rings. */
     void end() {
+        if (state() == STATE_IDLE) {
+            log("Asked to end a call, but the phone has none.");
+            return;
+        }
         try {
             if (telecomManager.endCall()) {
                 log("Ended the call.");
                 return;
             }
-            log("Telecom had no call to end, pressing the end key.");
+            log("Telecom ended no call, pressing the end key.");
         } catch (RuntimeException e) {
             log("Telecom refused to end the call (" + describe(e) + "), pressing the end key.");
         }

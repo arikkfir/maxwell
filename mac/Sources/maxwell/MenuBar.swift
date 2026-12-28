@@ -80,11 +80,21 @@ final class MenuBar: NSObject {
     }
 
     @objc private func answer() {
+        requestSent()
         onAnswer()
     }
 
     @objc private func endCall() {
+        requestSent()
         onEndCall()
+    }
+
+    // One request for each call state: a second click would reach the phone as a second key press.
+    private func requestSent() {
+        answerItem.isEnabled = false
+        endCallItem.isEnabled = false
+        ringPanel?.close()
+        ringPanel = nil
     }
 
     @objc private func quit() {
