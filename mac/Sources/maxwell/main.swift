@@ -3,7 +3,7 @@ import Foundation
 import MaxwellWire
 
 // maxwell: the Mac's side of Maxwell. It sits in the menu bar, shows a call that rings on the
-// Pixel, answers or ends it, and while a call is active it plays the call on the Mac's speakers
+// Pixel, answers or ends it, dials a contact or a number, and while a call is active it plays the call on the Mac's speakers
 // and sends the Mac's microphone into it. The design is in docs/maxwell/designs/calls.mdx.
 
 private let phoneAgentPath = "/data/local/tmp/maxwell-agent.jar"
@@ -72,6 +72,9 @@ private final class Session {
     private var greeted = false
     /// Called on the session's queue each time the phone's call state changes.
     var onCallState: ((Wire.CallState, String) -> Void)?
+    /// Called on the session's queue with the phone's contacts, each time the agent has sent them all.
+    var onContacts: (([Contact]) -> Void)?
+    private var receivedContacts = [Contact]()
 
     init(adb: Adb, agentProcess: Process, forwardedPort: UInt16, token: String) {
         self.adb = adb
@@ -108,6 +111,7 @@ private final class Session {
             sampleRate = Double(agentSampleRate)
             greeted = true
             log("Connected to the agent. Waiting for a call on the phone.")
+            requestContacts()
         case .callStarted:
             log("Call started: the Mac is now its speaker and microphone.")
             do {
@@ -129,6 +133,12 @@ private final class Session {
             audioBridge?.play(frame)
         case .callState(let callState, let ringingNumber):
             onCallState?(callState, ringingNumber)
+        case .contact(let contact):
+            receivedContacts.append(contact)
+        case .contactsEnd:
+            // The agent sends whole lists one after another, so what arrived since the last end is one list.
+            onContacts?(receivedContacts)
+            receivedContacts = []
         }
     }
 
@@ -138,6 +148,16 @@ private final class Session {
 
     func endCall() {
         link?.sendEndCall()
+    }
+
+    /// Asks the agent for the phone's contacts, which arrive through onContacts.
+    func requestContacts() {
+        link?.sendListContacts()
+    }
+
+    func dial(_ number: String) {
+        log("Dialling from the Mac.")
+        link?.sendDial(number)
     }
 
     /// Stops the Mac's audio, ends the agent, which hands a call's audio back to the phone, and removes the forward.
@@ -182,12 +202,25 @@ private func run() throws {
     let application = NSApplication.shared
     // A menu bar item only: no Dock icon, and it never takes the keyboard from the app in front.
     application.setActivationPolicy(.accessory)
+    let dialWindow = DialWindow(onDial: { number in queue.async { session.dial(number) } })
     let menuBar = MenuBar(
         onAnswer: { queue.async { session.answer() } },
         onEndCall: { queue.async { session.endCall() } },
+        onOpenDialWindow: {
+            // Asked again at each opening, so a contact added on the phone shows without a restart.
+            queue.async { session.requestContacts() }
+            dialWindow.show()
+        },
         onQuit: { queue.async { session.stop(exitCode: 0) } })
     session.onCallState = { callState, ringingNumber in
         DispatchQueue.main.async { menuBar.show(callState, ringingNumber: ringingNumber) }
+    }
+    session.onContacts = { contacts in
+        DispatchQueue.main.async {
+            let contactBook = ContactBook(contacts: contacts)
+            dialWindow.contactBook = contactBook
+            menuBar.contactBook = contactBook
+        }
     }
     queue.async { session.start(queue: queue) }
     application.run()

@@ -55,6 +55,14 @@ final class AgentLink {
         send(Wire.endCall())
     }
 
+    func sendListContacts() {
+        send(Wire.listContacts())
+    }
+
+    func sendDial(_ number: String) {
+        send(Wire.dial(number))
+    }
+
     func sendUplinkFrame(_ frame: Data) {
         send(Wire.uplinkFrame(frame))
     }

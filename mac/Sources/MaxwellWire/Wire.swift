@@ -11,6 +11,8 @@ public enum Wire {
         case callEnded
         case downlinkFrame(Data)
         case callState(CallState, ringingNumber: String)
+        case contact(Contact)
+        case contactsEnd
     }
 
     /// What the phone's calls are doing, as the agent reports it.
@@ -20,7 +22,7 @@ public enum Wire {
         case active = 2
     }
 
-    public static let protocolVersion: UInt8 = 2
+    public static let protocolVersion: UInt8 = 3
     static let typeHello: UInt8 = 1
     static let typeCallStarted: UInt8 = 2
     static let typeCallEnded: UInt8 = 3
@@ -30,6 +32,10 @@ public enum Wire {
     static let typeCallState: UInt8 = 7
     static let typeAnswer: UInt8 = 8
     static let typeEndCall: UInt8 = 9
+    static let typeListContacts: UInt8 = 10
+    static let typeContact: UInt8 = 11
+    static let typeContactsEnd: UInt8 = 12
+    static let typeDial: UInt8 = 13
     static let headerByteCount = 3
     static let helloByteCount = 5
 
@@ -50,6 +56,16 @@ public enum Wire {
     /// Asks the agent to end the active call, or to decline the one that rings.
     public static func endCall() -> Data {
         encode(type: typeEndCall, body: Data())
+    }
+
+    /// Asks the agent for the phone's contacts, which it answers with one message for each number.
+    public static func listContacts() -> Data {
+        encode(type: typeListContacts, body: Data())
+    }
+
+    /// Asks the agent to call a number.
+    public static func dial(_ number: String) -> Data {
+        encode(type: typeDial, body: Data(number.utf8))
     }
 
     static func encode(type: UInt8, body: Data) -> Data {
@@ -90,6 +106,17 @@ public enum Wire {
                         let ringingNumber = String(decoding: body.dropFirst(), as: UTF8.self)
                         messages.append(.callState(callState, ringingNumber: ringingNumber))
                     }
+                case Wire.typeContact:
+                    // A label, the number's length, the number, then the name.
+                    if body.count >= 2, body.count >= 2 + Int(body[1]) {
+                        let numberEnd = 2 + Int(body[1])
+                        messages.append(.contact(Contact(
+                            name: String(decoding: body[numberEnd...], as: UTF8.self),
+                            number: String(decoding: body[2..<numberEnd], as: UTF8.self),
+                            label: Contact.Label(rawValue: body[0]) ?? .other)))
+                    }
+                case Wire.typeContactsEnd:
+                    messages.append(.contactsEnd)
                 default:
                     break
                 }
