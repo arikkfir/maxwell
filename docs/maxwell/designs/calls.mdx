@@ -308,7 +308,7 @@ sequenceDiagram
   M->>A: dial
 ```
 
-- **Reading**: `RecentCalls` runs Android's `content` command on the call log, as `Contacts` does on the contacts, and sends the newest 50 calls, newest first. A list that could not be read whole is not sent.
+- **Reading**: `RecentCalls` runs Android's `content` command on the call log, as `Contacts` does on the contacts, and sends the newest 50 calls, newest first. A row that cannot be read is left out, and a list whose query failed is not sent.
 - **Showing**: `CallHistoryWindow` names each number from the contacts, marks missed calls in red, and can show them alone. Call Back dials the row's number through the same confirmed path as the dial window. A caller who withheld the number cannot be called back.
 - **Staying current**: `maxwell` asks at each opening of the window, whenever it connects to the phone, and two seconds after every call ends, when the phone has written the call into its log.
 

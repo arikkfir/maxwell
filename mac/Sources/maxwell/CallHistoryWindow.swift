@@ -155,7 +155,7 @@ final class CallHistoryWindow: NSObject, NSTableViewDataSource, NSTableViewDeleg
     }
 
     private static func kindText(_ callRecord: CallRecord) -> String {
-        let minuteCount = (callRecord.durationSeconds + 59) / 60
+        let minuteCount = max(1, (callRecord.durationSeconds + 30) / 60)
         let duration = callRecord.durationSeconds > 0 ? ", \(minuteCount) min" : ""
         switch callRecord.kind {
         case .incoming: return "↙ Incoming\(duration)"

@@ -40,7 +40,8 @@ final class RecentCalls {
 
     /**
      * Writes the newest calls to the Mac, newest first, then the message that ends the list. One
-     * list at a time, and a list that could not be read whole is not sent at all, as with contacts.
+     * list at a time. A row that cannot be read is left out, and a list whose query failed is not
+     * sent at all, as with contacts.
      */
     static synchronized void send(DataOutputStream output) throws IOException {
         List<byte[]> callBodies = new ArrayList<>();
