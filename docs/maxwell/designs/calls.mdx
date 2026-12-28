@@ -110,7 +110,7 @@ sequenceDiagram
   participant O as Owner
   T->>A: call state ringing, number
   A->>M: call state: ringing, number
-  M->>O: menu bar "Ringing", notification with Answer and Decline
+  M->>O: menu bar "Ringing", banner with Answer and Decline
   O->>M: Answer
   M->>A: answer
   A->>T: acceptRingingCall
@@ -122,7 +122,7 @@ sequenceDiagram
 ```
 
 - **Call control on the Pixel**: the agent asks Android's telecom service, as the shell user, to answer and to end a call. Where telecom refuses, it presses a headset's call and end keys with `input keyevent`. It learns who calls from a phone state listener, which is the only source of the number.
-- **On the Mac**: `maxwell` becomes a menu bar item with no Dock icon. While the phone rings, a macOS notification shows the caller with Answer and Decline, and goes away when the ringing stops. Neither takes the keyboard, so a call never interrupts typing. With Maxwell's notification style set to Alerts, the notification stays with its buttons visible; as a banner it leaves after a few seconds and shows them on hover.
+- **On the Mac**: `maxwell` becomes a menu bar item with no Dock icon. While the phone rings, a banner at the top right of the screen shows the caller with a round green Answer and a round red Decline, and goes away when the ringing stops. Neither takes the keyboard, so a call never interrupts typing. Focus does not hold the banner back.
 - **Names**: the panel shows the number as the phone reports it. Contact names come with messages, which bring the contacts to the Mac.
 - **Emergency calls**: the agent asks telecom whether the active call is one and then leaves its audio on the phone. It also does when telecom will not say.
 - **Stale requests**: the agent answers only while the phone rings and ends only while it has a call, so a late or doubled click does nothing.
@@ -138,7 +138,7 @@ sequenceDiagram
 | Uncompressed PCM | Simple, and cheap on a home network | Opus, worth it only once Maxwell leaves the home network |
 | A command line tool first | Slice 1 needs no interface. The menu bar app arrives with answering in slice 2 | Building the app first |
 | Call control from the agent, through telecom | It needs nothing installed on the Pixel, and the shell user should hold the permissions, which the first incoming call confirms | A companion app with an `InCallService`, which gives richer call details but is an app to install, grant and keep alive. It stays the next step if telecom falls short |
-| A macOS notification for a ringing call | The owner asked for the standard banner, and accepts that Focus holds it back. It needs an app bundle, so `mac/build-app.sh` wraps `maxwell` as `Maxwell.app` with an ad hoc signature | A panel of our own, which a plain executable can show. It stays as the fallback where macOS gives Maxwell no notifications |
+| A banner of our own for a ringing call, drawn like the system's banner for an iPhone call | Both buttons are always visible and it stays up while the phone rings. The owner chose it after seeing both | A macOS notification, which folds two actions into an Options dropdown shown on hover, and needs an app bundle. Apple's own call banner is closed to other apps |
 | The agent is Java, with no build system | One small program compiled by `javac` and `d8`, as the spike was | Gradle and Kotlin, which arrive with the companion app if a slice needs one |
 
 ## Security and failure modes

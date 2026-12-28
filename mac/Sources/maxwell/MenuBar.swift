@@ -2,8 +2,9 @@ import AppKit
 import MaxwellWire
 
 /// MenuBar is what the owner sees of Maxwell: a menu bar item that says what the phone's calls
-/// are doing, and, where macOS gives Maxwell no notifications, a small panel in the screen's
-/// corner while the phone rings, with Answer and Decline. It never takes the keyboard, so a ringing call does not interrupt typing. main
+/// are doing, and a banner in the screen's corner while the phone rings, with Answer and
+/// Decline. The banner is Maxwell's own, because a macOS notification folds two actions into
+/// a dropdown. It never takes the keyboard, so a ringing call does not interrupt typing. main
 /// creates one and feeds it the agent's call states on the main thread.
 final class MenuBar: NSObject {
     private static let ringPanelCornerRadius: CGFloat = 18
@@ -18,8 +19,9 @@ final class MenuBar: NSObject {
     private let onEndCall: () -> Void
     private let onQuit: () -> Void
     private var ringPanel: NSPanel?
-    /// Whether a ringing call shows in the panel. main turns it off once notifications show it.
-    var showsRingPanel = true
+    // Set by a click and kept while the phone rings on, so that a later report of the same ringing
+    // call, such as the one that brings its number, does not offer the buttons again.
+    private var ringRequestSent = false
 
     init(onAnswer: @escaping () -> Void, onEndCall: @escaping () -> Void, onQuit: @escaping () -> Void) {
         self.onAnswer = onAnswer
@@ -52,11 +54,14 @@ final class MenuBar: NSObject {
             statusItem.button?.title = "☎︎ On a call"
             stateItem.title = "On a call"
         }
-        answerItem.isEnabled = callState == .ringing
-        endCallItem.isEnabled = callState != .idle
+        if callState != .ringing {
+            ringRequestSent = false
+        }
+        answerItem.isEnabled = callState == .ringing && !ringRequestSent
+        endCallItem.isEnabled = callState != .idle && !ringRequestSent
         endCallItem.title = callState == .ringing ? "Decline" : "Hang up"
         ringPanel?.close()
-        ringPanel = callState == .ringing && showsRingPanel ? makeRingPanel(caller: caller) : nil
+        ringPanel = callState == .ringing && !ringRequestSent ? makeRingPanel(caller: caller) : nil
         ringPanel?.orderFrontRegardless()
     }
 
@@ -149,8 +154,11 @@ final class MenuBar: NSObject {
         onEndCall()
     }
 
-    // One request for each call state: a second click would reach the phone as a second key press.
+    // One request for each ringing call: a second click would reach the phone as a second key press.
+    // Hanging up an active call stays available, since the agent ignores it once the call is gone.
     private func requestSent() {
+        guard answerItem.isEnabled else { return }
+        ringRequestSent = true
         answerItem.isEnabled = false
         endCallItem.isEnabled = false
         ringPanel?.close()

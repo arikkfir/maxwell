@@ -26,10 +26,8 @@ goes into the call.
 1. On the Pixel, turn on Developer options and USB debugging (or Wireless debugging, paired with
    the Mac), and check that `adb devices` lists it as `device`.
 2. Build the agent: `agent/build.sh` (needs a JDK and an Android SDK in `ANDROID_HOME`).
-3. Build the Mac app, `mac/build-app.sh`, and leave it running:
-   `mac/build/Maxwell.app/Contents/MacOS/maxwell --agent agent/build/maxwell-agent.jar`.
-   Allow its notifications when macOS asks, and set their style to Alerts in System Settings,
-   so that a ringing call stays on screen with its buttons.
+3. Run the Mac tool, which builds it first, and leave it running:
+   `swift run -c release --package-path mac maxwell --agent agent/build/maxwell-agent.jar`.
 4. Make a call on the Pixel, or answer one from the Mac. Stop `maxwell` from its menu, or with
    Control-C.
 

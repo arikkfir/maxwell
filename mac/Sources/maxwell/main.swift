@@ -186,22 +186,8 @@ private func run() throws {
         onAnswer: { queue.async { session.answer() } },
         onEndCall: { queue.async { session.endCall() } },
         onQuit: { queue.async { session.stop(exitCode: 0) } })
-    let ringNotifier = RingNotifier(
-        onAnswer: { queue.async { session.answer() } },
-        onDecline: { queue.async { session.endCall() } })
-    ringNotifier.start { authorized in
-        menuBar.showsRingPanel = !authorized
-    }
     session.onCallState = { callState, ringingNumber in
-        DispatchQueue.main.async {
-            menuBar.show(callState, ringingNumber: ringingNumber)
-            guard !menuBar.showsRingPanel else { return }
-            if callState == .ringing {
-                ringNotifier.showRinging(caller: ringingNumber.isEmpty ? "Unknown caller" : ringingNumber)
-            } else {
-                ringNotifier.clearRinging()
-            }
-        }
+        DispatchQueue.main.async { menuBar.show(callState, ringingNumber: ringingNumber) }
     }
     queue.async { session.start(queue: queue) }
     application.run()
