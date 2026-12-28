@@ -6,8 +6,8 @@ import MaxwellWire
 /// corner while the phone rings, with Answer and Decline. It never takes the keyboard, so a ringing call does not interrupt typing. main
 /// creates one and feeds it the agent's call states on the main thread.
 final class MenuBar: NSObject {
-    private static let ringPanelCornerRadius: CGFloat = 20
-    private static let ringPanelMinimumWidth: CGFloat = 300
+    private static let ringPanelCornerRadius: CGFloat = 18
+    private static let ringPanelMinimumWidth: CGFloat = 340
     private static let ringButtonDiameter: CGFloat = 34
 
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -73,15 +73,18 @@ final class MenuBar: NSObject {
         labels.orientation = .vertical
         labels.alignment = .leading
         labels.spacing = 2
+        // The labels take the spare width, which keeps the buttons at the right edge.
+        labels.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         let declineButton = makeRoundButton(symbolName: "phone.down.fill", color: .systemRed, label: "Decline", action: #selector(endCall))
         let answerButton = makeRoundButton(symbolName: "phone.fill", color: .systemGreen, label: "Answer", action: #selector(answer))
         let content = NSStackView(views: [labels, declineButton, answerButton])
         content.orientation = .horizontal
         content.alignment = .centerY
+        content.distribution = .fill
         content.spacing = 10
         content.setCustomSpacing(24, after: labels)
-        content.edgeInsets = NSEdgeInsets(top: 12, left: 16, bottom: 12, right: 14)
+        content.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 14)
         content.translatesAutoresizingMaskIntoConstraints = false
 
         let background = NSVisualEffectView()
