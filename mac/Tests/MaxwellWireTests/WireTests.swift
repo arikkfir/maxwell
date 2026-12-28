@@ -16,8 +16,8 @@ final class WireTests: XCTestCase {
     func testHelloAsTheAgentWritesIt() {
         // Wire.java's writeHello: type 1, length 5, version, then the sample rate as a big-endian int.
         var parser = Wire.Parser()
-        let messages = parser.append(Data([1, 0, 5, 9, 0x00, 0x00, 0x3e, 0x80]))
-        XCTAssertEqual(messages, [.hello(protocolVersion: 9, sampleRate: 16000)])
+        let messages = parser.append(Data([1, 0, 5, 10, 0x00, 0x00, 0x3e, 0x80]))
+        XCTAssertEqual(messages, [.hello(protocolVersion: 10, sampleRate: 16000)])
     }
 
     func testCallStateCarriesTheRingingNumber() {
@@ -87,6 +87,31 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(Wire.pressKey("#").map(Array.init), [20, 0, 1, 0x23])
         XCTAssertNil(Wire.pressKey("a"))
         XCTAssertNil(Wire.pressKey("١"))
+    }
+
+    func testCallRequestCarriesItsNumber() {
+        // Companion.java's REQUESTS are answer, decline, swap and merge, counted from 1.
+        XCTAssertEqual(Array(Wire.callRequest(.answer)), [22, 0, 1, 1])
+        XCTAssertEqual(Array(Wire.callRequest(.decline)), [22, 0, 1, 2])
+        XCTAssertEqual(Array(Wire.callRequest(.swap)), [22, 0, 1, 3])
+        XCTAssertEqual(Array(Wire.callRequest(.merge)), [22, 0, 1, 4])
+    }
+
+    func testCallsAsTheCompanionAppDescribesThem() {
+        var parser = Wire.Parser()
+        let text = Array("am:+15550100;h:5550101".utf8)
+        XCTAssertEqual(parser.append(Data([21, 0, UInt8(text.count)] + text)), [.calls([
+            PhoneCall(state: .active, isMergeable: true, number: "+15550100"),
+            PhoneCall(state: .held, number: "5550101"),
+        ])])
+        XCTAssertEqual(parser.append(Data([21, 0, 0])), [.calls([])])
+    }
+
+    func testCallsWithAConferenceAWithheldNumberAndAnEntryThatDoesNotRead() {
+        XCTAssertEqual(PhoneCall.calls(describedBy: "ac:;r:;x:1;d"), [
+            PhoneCall(state: .active, isConference: true),
+            PhoneCall(state: .ringing),
+        ])
     }
 
     func testMoveCallNamesThePlace() {

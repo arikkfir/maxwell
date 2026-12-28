@@ -120,6 +120,8 @@ One socket, the agent listening on a local abstract socket that adb forwards to 
 | `call record` | Agent to Mac | One byte for how the call went, as the phone's call log numbers it, eight bytes for when it started, in milliseconds, four for the seconds it lasted, then the number, empty when withheld. Slice 10 |
 | `call records end` | Agent to Mac | None. Ends the answer to `list calls`. Slice 10 |
 | `press key` | Mac to agent | One byte: the keypad key, as its character. Slice 7 |
+| `calls` | Agent to Mac | The phone's calls as the companion app describes them, in text: an entry for each call, `;` between them, each a state's letter (`r` rings, `a` active, `h` held, `d` dialling), `c` for a conference, `m` for a call that can take another into a conference, `:` and the number. Empty with no call. Sent on every change. Slice 12 |
+| `call request` | Mac to agent | One byte: 1 answers the call that rings and holds the active one, 2 declines the call that rings, 3 swaps the active call and the held one, 4 merges them. Slice 12 |
 
 ## Design of slice 2
 
@@ -340,12 +342,33 @@ flowchart TD
 
 ## Design of slice 12
 
-This slice has its first part only: where a second call shows.
+A second call that arrives during a call is answered, declined, swapped and merged from the Mac.
 
-- **The second call's banner** shows under the banner of the call in progress, which keeps its buttons. An open keypad closes to make room.
+```mermaid
+sequenceDiagram
+  participant M as maxwell (Mac)
+  participant A as Agent (Pixel)
+  participant C as Companion app (Pixel)
+  Note over A: the phone rings during a call
+  A->>C: broadcast: calls?
+  C-->>A: "r:+15550101;a:+15550100"
+  A->>M: calls
+  Note over M: second banner, with Decline and Hold and Answer
+  M->>A: call request: answer
+  A->>C: broadcast: calls, request answer
+  Note over C: answers the ringing call, telecom holds the other
+  A->>M: calls "a:+15550101;h:+15550100"
+  Note over M: banner of the held call, with Swap and Merge
+```
+
+- **The phone's calls**: the phone's call state is one word for all its calls, so it cannot tell two calls apart. The companion app's in-call service sees each call, and describes them in the answer to a broadcast. The agent passes that text to the Mac as it is.
+- **When the agent asks**: asking starts a process on the phone, so the agent asks on a thread of its own, never on the one that carries the audio, and only when the calls may have changed: for four seconds after the phone's call state changed or the Mac asked something of a call, every half second, and every two seconds for as long as the phone has more than one call.
+- **The second call's banner** shows under the banner of the call in progress, which keeps its buttons. An open keypad closes to make room. Its Decline declines the call that rings, and its Hold and Answer answers it, for which telecom holds the call in progress.
+- **The held call's banner** takes the same place once the second call is answered. Swap takes the held call off hold, for which telecom holds the other. Merge shows when the phone says the two can be joined, and joins them into a conference, which then shows as one call.
+- **The call's banner** names the call that is not held.
 - **No ring**: the Mac does not ring over a call, and does not ask the Pixel for silence, since the Pixel only beeps for a waiting call.
-- **No buttons yet**: with a call in progress, telecom's answer and end act on that call and not on the one that rings, so the second call's banner only says who calls, and its owner answers or declines on the Pixel.
-- **Still open**: answering, declining, swapping and merging from the Mac, which Android gives only to an in-call service. If the first call ends while the second still rings, the Mac keeps showing the first until the ring ends, since the phone reports one state for both.
+- **Without the companion app**: when the app does not answer, the Mac learns of no calls, and the second call's banner only says who calls, as before. Its owner answers or declines on the Pixel.
+- **Hang up** ends the call in progress, as with one call, and the phone then brings the held call back by itself.
 
 ## Decisions
 
@@ -419,5 +442,5 @@ On 2026-12-28, on a Pixel 11 Pro XL with Android 17 and a Mac with macOS 27.2.1,
 | Do `content query` and `placeCall` work for the shell user on the owner's Pixel? | The first run of slice 3 |
 | Does telecom let the shell user answer and end calls, and does the listener deliver the number? The key presses are the fallback. | The first run of slice 2 with an incoming call |
 | Does `CALL_REDIRECT` alone take the Pixel's microphone out of the call? The mute works from the shell user, so the two were never told apart. | A call with the mute left out |
-| How long is the delay through adb over Wi-Fi? The calls so far ran over USB, where nobody noticed a delay. | A call over wireless debugging. A socket of our own stays the fallback |
+| Does the network merge two calls into a conference, and does the call's audio stay on the Mac while calls are held and swapped? | A test with two real calls |
 | Can an app's call, such as WhatsApp's or Meet's, be carried? Today it rings and is answered at the Mac, and its audio stays on the phone. | [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836) |

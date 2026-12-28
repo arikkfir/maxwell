@@ -90,6 +90,8 @@ private final class Session {
     private var receivedCallRecords = [CallRecord]()
     /// Called on the session's queue each time the phone's call state changes.
     var onCallState: ((Wire.CallState, String) -> Void)?
+    /// Called on the session's queue with the phone's calls, each time one of them changes.
+    var onCalls: (([PhoneCall]) -> Void)?
     /// Called when the call's audio comes to the Mac, and when it leaves it.
     var onCallOnMac: ((Bool) -> Void)?
     /// Called on the session's queue with the phone's contacts, each time the agent has sent them all.
@@ -186,6 +188,8 @@ private final class Session {
             audioBridge?.play(frame)
         case .callState(let callState, let ringingNumber):
             onCallState?(callState, ringingNumber)
+        case .calls(let phoneCalls):
+            onCalls?(phoneCalls)
         case .contact(let contact):
             receivedContacts.append(contact)
         case .contactsEnd:
@@ -244,6 +248,11 @@ private final class Session {
         link?.sendPressKey(key)
     }
 
+    func requestOfCall(_ callRequest: Wire.CallRequest) {
+        log("Asked the phone to \(callRequest) a call.")
+        link?.sendCallRequest(callRequest)
+    }
+
     // The phone may be out of reach, so nothing is asked of it here: the next agent's start ends this one.
     private func lose(_ reason: String) {
         guard !closed else { return }
@@ -279,6 +288,7 @@ private final class Phone {
     // What kept the phone away, as last logged, so that a long wait logs each reason once.
     private var loggedWaitReason = ""
     var onCallState: ((Wire.CallState, String) -> Void)?
+    var onCalls: (([PhoneCall]) -> Void)?
     /// Called when the call's audio comes to the Mac, and when it leaves it.
     var onCallOnMac: ((Bool) -> Void)?
     var onContacts: (([Contact]) -> Void)?
@@ -317,6 +327,7 @@ private final class Phone {
             }
             let session = Session(adb: adb, agentProcess: agentProcess, forwardedPort: forwardedPort, token: token)
             session.onCallState = onCallState
+            session.onCalls = onCalls
             session.onCallOnMac = onCallOnMac
             session.onContacts = onContacts
             session.onCallRecords = onCallRecords
@@ -382,6 +393,10 @@ private final class Phone {
 
     func pressKey(_ key: Character) {
         session?.pressKey(key)
+    }
+
+    func requestOfCall(_ callRequest: Wire.CallRequest) {
+        session?.requestOfCall(callRequest)
     }
 
     func dial(_ number: String) {
@@ -458,6 +473,7 @@ private func run() throws {
         onSilenceRinger: { queue.async { phone.silenceRinger() } },
         onMicrophoneMuted: { microphoneMuted in queue.async { phone.setMicrophoneMuted(microphoneMuted) } },
         onKey: { key in queue.async { phone.pressKey(key) } },
+        onCallRequest: { callRequest in queue.async { phone.requestOfCall(callRequest) } },
         onOpenDialWindow: {
             // Asked again at each opening, so a contact added on the phone shows without a restart.
             queue.async { phone.requestContacts() }
@@ -487,6 +503,9 @@ private func run() throws {
             }
             callHistoryWindow.phoneHasCall = callState != .idle
         }
+    }
+    phone.onCalls = { phoneCalls in
+        DispatchQueue.main.async { menuBar.phoneCalls = phoneCalls }
     }
     onDialled = { number in menuBar.noteDialled(number) }
     phone.onCallOnMac = { callOnMac in

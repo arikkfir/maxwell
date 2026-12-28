@@ -83,6 +83,10 @@ final class AgentLink {
         }
     }
 
+    func sendCallRequest(_ callRequest: Wire.CallRequest) {
+        send(Wire.callRequest(callRequest))
+    }
+
     func sendAlive() {
         send(Wire.alive())
     }

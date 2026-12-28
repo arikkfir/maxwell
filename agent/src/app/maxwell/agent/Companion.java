@@ -12,6 +12,8 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Companion is the agent's side of the small app that Maxwell installs on the phone. Only an
@@ -26,6 +28,12 @@ final class Companion {
     private static final String EXTRA_KEY = "key";
     // What am prints when the app's receiver answered that it sent the key.
     private static final String RESULT_SENT_MARK = "result=1";
+    private static final String ACTION_CALLS = "app.maxwell.companion.CALLS";
+    private static final String EXTRA_REQUEST = "request";
+    // What am prints after the app's answer: the phone's calls, between quotes.
+    private static final Pattern RESULT_DATA = Pattern.compile("result=1, data=\"([^\"]*)\"");
+    /** What the Mac may ask of the phone's calls, in the order of the wire's request numbers, which start at 1. */
+    static final String[] REQUESTS = {"answer", "decline", "swap", "merge"};
     private static final String PATH_MARK = "package:";
     private static final String UID_MARK = "uid:";
     private static final int UID_UNKNOWN = -1;
@@ -80,6 +88,25 @@ final class Companion {
             }
         }
         return false;
+    }
+
+    /**
+     * Asks the app for the phone's calls, after it did what request names to one of them, or
+     * nothing for an empty request. The answer is the app's own text, which the Mac reads; it is
+     * empty when telecom did not bind the app's service, so that nothing answered.
+     */
+    static String calls(String request) throws IOException, InterruptedException {
+        List<String> command = new ArrayList<>(Arrays.asList("am", "broadcast", "-a", ACTION_CALLS, "-p", PACKAGE_NAME));
+        if (!request.isEmpty()) {
+            command.addAll(Arrays.asList("--es", EXTRA_REQUEST, request));
+        }
+        for (String line : run(command.toArray(new String[0]))) {
+            Matcher resultData = RESULT_DATA.matcher(line);
+            if (resultData.find()) {
+                return resultData.group(1);
+            }
+        }
+        return "";
     }
 
     private static void allow(String permissionName, String... command) throws InterruptedException {

@@ -9,6 +9,7 @@ import android.net.LocalServerSocket;
 import android.net.LocalSocket;
 import android.os.Build;
 import android.os.Process;
+import android.os.SystemClock;
 import android.telephony.TelephonyManager;
 
 import java.io.BufferedInputStream;
@@ -49,6 +50,12 @@ public final class Agent {
     private static final int DOWNLINK_SKIP_INTERVAL_FRAME_COUNT = 5;
     private static final int CALL_STATE_CHECK_FRAME_COUNT = 10;
     private static final int UNBRIDGED_CALL_LOG_POLL_COUNT = 8;
+    // After the phone's call state changed, or the Mac asked something of a call, the calls are
+    // asked for this often, for this long: a call takes a moment to change.
+    private static final int UNSETTLED_CALLS_QUERY_MILLIS = 500;
+    private static final int UNSETTLED_CALLS_MILLIS = 4000;
+    // Two calls can change without the phone's call state changing, so they are asked for this often.
+    private static final int SEVERAL_CALLS_QUERY_MILLIS = 2000;
 
     private final Context context;
     private final AudioManager audioManager;
@@ -59,8 +66,8 @@ public final class Agent {
     private int unbridgedCallPollCount;
     private final AtomicReference<CallAudio> activeCallAudio = new AtomicReference<>();
     private final byte[] token;
-    private final ExecutorService keyPresses = Executors.newSingleThreadExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "key presses");
+    private final ExecutorService companionRequests = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "companion requests");
         // Must not keep an agent alive that is ending.
         thread.setDaemon(true);
         return thread;
@@ -100,6 +107,8 @@ public final class Agent {
     // the agent gives a call back to the phone, which may leave the mode at normal, so this
     // outlives a connection and is forgotten only when the call ends.
     private boolean cellularCallSeen;
+    // Set when the Mac asked something of a call, so that the calls are soon asked for again.
+    private volatile boolean callRequested;
 
     private void run() throws IOException {
         // A killed agent must not leave the phone silent in the middle of a call.
@@ -141,6 +150,7 @@ public final class Agent {
         reader.start();
         Wire.writeHello(output, CallAudio.SAMPLE_RATE);
         new Thread(() -> sendAlive(output, reader), "alive").start();
+        new Thread(() -> reportCalls(output, reader), "calls").start();
         reportedCallState = -1;
         try {
             while (reader.isAlive()) {
@@ -195,7 +205,11 @@ public final class Agent {
                 } else if (message.type == Wire.TYPE_PRESS_KEY && message.body.length == 1) {
                     char key = (char) message.body[0];
                     // One thread for all keys: a key sounds for a moment, the voice must not wait for it, and keys keep their order.
-                    keyPresses.execute(() -> callControl.pressKeypadKey(key));
+                    companionRequests.execute(() -> callControl.pressKeypadKey(key));
+                } else if (message.type == Wire.TYPE_CALL_REQUEST && message.body.length == 1
+                        && message.body[0] >= 1 && message.body[0] <= Companion.REQUESTS.length) {
+                    String request = Companion.REQUESTS[message.body[0] - 1];
+                    companionRequests.execute(() -> requestOfCalls(request));
                 } else if (message.type == Wire.TYPE_LIST_CONTACTS) {
                     // On a thread of its own: reading them takes a moment, and an answer must not wait for it.
                     new Thread(() -> sendContacts(output), "contacts").start();
@@ -235,6 +249,69 @@ public final class Agent {
             Thread.currentThread().interrupt();
         } catch (IOException e) {
             log("Telling the Mac the agent is alive ended: " + describe(e));
+        }
+    }
+
+    private void requestOfCalls(String request) {
+        try {
+            Companion.calls(request);
+            log("Asked the companion app to " + request + " a call.");
+        } catch (IOException e) {
+            log("Could not reach the companion app (" + describe(e) + "): did not " + request + " a call.");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        callRequested = true;
+    }
+
+    // Tells the Mac which calls the phone has, each time they change, as the companion app
+    // describes them. Asking takes a new process, so it is done on this thread, never on the one
+    // that carries a call's audio, and only when the calls may have changed.
+    private void reportCalls(DataOutputStream output, Thread reader) {
+        String reportedCalls = "";
+        String calls = "";
+        int callState = -1;
+        long unsettledEndMillis = 0;
+        long queryDueMillis = 0;
+        try {
+            while (reader.isAlive()) {
+                long nowMillis = SystemClock.elapsedRealtime();
+                int newCallState = callControl.state();
+                if (newCallState != callState || callRequested) {
+                    callState = newCallState;
+                    callRequested = false;
+                    unsettledEndMillis = nowMillis + UNSETTLED_CALLS_MILLIS;
+                    queryDueMillis = nowMillis;
+                }
+                boolean unsettled = nowMillis < unsettledEndMillis;
+                if (callState == CallControl.STATE_IDLE) {
+                    calls = "";
+                } else if (nowMillis >= queryDueMillis && (unsettled || calls.contains(";"))) {
+                    calls = phoneCalls();
+                    queryDueMillis = nowMillis + (unsettled ? UNSETTLED_CALLS_QUERY_MILLIS : SEVERAL_CALLS_QUERY_MILLIS);
+                }
+                if (!calls.equals(reportedCalls)) {
+                    reportedCalls = calls;
+                    byte[] body = calls.getBytes(StandardCharsets.UTF_8);
+                    Wire.write(output, Wire.TYPE_CALLS, body, body.length);
+                }
+                Thread.sleep(IDLE_POLL_MILLIS);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (IOException e) {
+            log("Telling the Mac the phone's calls ended: " + describe(e));
+        }
+    }
+
+    // The phone's calls as the companion app describes them, or none when it cannot be asked: the
+    // Mac then shows a second call without its buttons.
+    private static String phoneCalls() throws InterruptedException {
+        try {
+            return Companion.calls("");
+        } catch (IOException e) {
+            log("Could not ask the companion app for the phone's calls: " + describe(e));
+            return "";
         }
     }
 

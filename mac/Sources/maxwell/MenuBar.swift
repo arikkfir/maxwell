@@ -20,6 +20,8 @@ final class MenuBar: NSObject {
     private let onEndCall: () -> Void
     private let onMoveCall: (Bool) -> Void
     private let onSilenceRinger: () -> Void
+    private let onCallRequest: (Wire.CallRequest) -> Void
+    private var heldCallPanel: NSPanel?
     private let ringSound = RingSound()
     // Whether this ringing call's place to ring was already decided, so that it is decided once.
     private var ringPlaceDecided = false
@@ -60,6 +62,16 @@ final class MenuBar: NSObject {
         }
     }
 
+    /// The phone's calls as its companion app describes them, which is what tells two calls
+    /// apart. Empty while the phone has no call, and when the app does not answer. Set on the main thread.
+    var phoneCalls = [PhoneCall]() {
+        didSet {
+            if phoneCalls != oldValue {
+                show(callState, ringingNumber: ringingNumber)
+            }
+        }
+    }
+
     /// The phone's contacts, which name who rings. Set on the main thread whenever the agent sends them.
     var contactBook = ContactBook() {
         didSet {
@@ -73,6 +85,7 @@ final class MenuBar: NSObject {
     init(onAnswer: @escaping () -> Void, onEndCall: @escaping () -> Void, onMoveCall: @escaping (Bool) -> Void,
          onSilenceRinger: @escaping () -> Void,
          onMicrophoneMuted: @escaping (Bool) -> Void, onKey: @escaping (Character) -> Void,
+         onCallRequest: @escaping (Wire.CallRequest) -> Void,
          onOpenDialWindow: @escaping () -> Void, onOpenCallHistory: @escaping () -> Void,
          onCallBack: @escaping (String) -> Void,
          onQuit: @escaping () -> Void) {
@@ -80,6 +93,7 @@ final class MenuBar: NSObject {
         self.onEndCall = onEndCall
         self.onMoveCall = onMoveCall
         self.onSilenceRinger = onSilenceRinger
+        self.onCallRequest = onCallRequest
         self.callBanner = CallBanner(onMicrophoneMuted: onMicrophoneMuted, onKey: onKey, onMoveCall: onMoveCall, onEndCall: onEndCall)
         self.onOpenDialWindow = onOpenDialWindow
         self.onOpenCallHistory = onOpenCallHistory
@@ -105,13 +119,17 @@ final class MenuBar: NSObject {
     func showPhone(connected: Bool) {
         phoneConnected = connected
         callOnMac = false
+        phoneCalls = []
         show(.idle, ringingNumber: "")
     }
 
     /// Shows the phone's call state, and who rings: the contact with that number, the number, or
     /// an unknown caller when it is empty. Call it on the main thread.
     func show(_ callState: Wire.CallState, ringingNumber: String) {
-        ringsDuringCall = callState == .ringing && (self.callState == .active || ringsDuringCall)
+        // The phone's calls say whether another call goes on beside the one that rings. Without
+        // them, a ring that follows a call in progress is taken for a second call.
+        ringsDuringCall = callState == .ringing
+            && (phoneCalls.isEmpty ? self.callState == .active || ringsDuringCall : phoneCalls.contains(where: { $0.state != .ringing }))
         self.callState = callState
         self.ringingNumber = ringingNumber
         missedCallWatch.note(callState, ringingNumber: ringingNumber, handledOnMac: ringRequestSent, at: Date())
@@ -180,9 +198,43 @@ final class MenuBar: NSObject {
                 callBanner.hide()
             }
         case .active:
-            let party = contactBook.name(forNumber: partyNumber) ?? partyNumber
+            // With two calls the banner is about the one that is not held.
+            let frontCall = phoneCalls.count > 1 ? phoneCalls.first(where: { $0.state == .active || $0.state == .dialling }) : nil
+            let frontNumber = phoneCalls.count > 1 ? frontCall?.number ?? "" : partyNumber
+            let party = frontCall?.isConference == true ? "Conference call" : contactBook.name(forNumber: frontNumber) ?? frontNumber
             callBanner.show(party: party.isEmpty ? "Call" : party, callOnMac: callOnMac)
         }
+        heldCallPanel?.close()
+        heldCallPanel = nil
+        // A banner under the call's banner shows after the keypad, so the keypad gives way only for a held call.
+        if callState == .active, phoneCalls.count > 1, let heldCall = phoneCalls.first(where: { $0.state == .held }),
+           let callBannerFrame = callBanner.makeRoomBelow() {
+            let heldCallPanel = makeHeldCallPanel(heldCall)
+            heldCallPanel.setFrameTopLeftPoint(NSPoint(x: callBannerFrame.maxX - heldCallPanel.frame.width, y: callBannerFrame.minY - 8))
+            heldCallPanel.orderFrontRegardless()
+            self.heldCallPanel = heldCallPanel
+        }
+    }
+
+    // The banner of a call on hold, under the banner of the call in progress, with what the phone can do with the two.
+    private func makeHeldCallPanel(_ heldCall: PhoneCall) -> NSPanel {
+        let party = heldCall.isConference ? "Conference call" : contactBook.name(forNumber: heldCall.number) ?? heldCall.number
+        var buttons = [Banner.makeRoundButton(symbolName: "arrow.up.arrow.down", color: .systemGray, label: "Swap Calls", target: self, action: #selector(swapCalls))]
+        if phoneCalls.contains(where: { $0.state == .active && $0.isMergeable }) {
+            buttons.append(Banner.makeRoundButton(symbolName: "arrow.triangle.merge", color: .systemGray, label: "Merge Calls", target: self, action: #selector(mergeCalls)))
+        }
+        return Banner.makePanel(content: Banner.makeContent(
+            titleLabel: NSTextField(labelWithString: party.isEmpty ? "Unknown caller" : party),
+            detailLabel: NSTextField(labelWithString: "On hold"),
+            buttons: buttons))
+    }
+
+    @objc private func swapCalls() {
+        onCallRequest(.swap)
+    }
+
+    @objc private func mergeCalls() {
+        onCallRequest(.merge)
     }
 
     /// Notes the number the Mac asked the phone to dial, which names the call that follows. Call it on the main thread.
@@ -230,14 +282,35 @@ final class MenuBar: NSObject {
     }
 
     private func makeRingPanel(caller: String) -> NSPanel {
-        let declineButton = Banner.makeRoundButton(symbolName: "phone.down.fill", color: .systemRed, label: "Decline", target: self, action: #selector(endCall))
-        let answerButton = Banner.makeRoundButton(symbolName: "phone.fill", color: .systemGreen, label: "Answer", target: self, action: #selector(answer))
         // With a call in progress the phone's answer and end act on that call, not on the one that
-        // rings, so the second call is only shown, and its owner answers or declines it on the Pixel.
+        // rings. The companion app acts on the one that rings; without its word of the phone's
+        // calls, the second call is only shown, and its owner answers or declines it on the Pixel.
+        let secondCallKnown = ringsDuringCall && phoneCalls.contains(where: { $0.state == .ringing })
+        let declineButton = Banner.makeRoundButton(symbolName: "phone.down.fill", color: .systemRed, label: "Decline", target: self,
+                                                   action: ringsDuringCall ? #selector(declineSecondCall) : #selector(endCall))
+        let answerButton = Banner.makeRoundButton(symbolName: "phone.fill", color: .systemGreen, label: ringsDuringCall ? "Hold and Answer" : "Answer", target: self,
+                                                  action: ringsDuringCall ? #selector(answerSecondCall) : #selector(answer))
+        let detail = !ringsDuringCall ? "Pixel" : secondCallKnown ? "Second call" : "Second call, answer on the Pixel"
         return Banner.makePanel(content: Banner.makeContent(
             titleLabel: NSTextField(labelWithString: caller),
-            detailLabel: NSTextField(labelWithString: ringsDuringCall ? "Second call, answer on the Pixel" : "Pixel"),
-            buttons: ringsDuringCall ? [] : [declineButton, answerButton]))
+            detailLabel: NSTextField(labelWithString: detail),
+            buttons: ringsDuringCall && !secondCallKnown ? [] : [declineButton, answerButton]))
+    }
+
+    @objc private func answerSecondCall() {
+        secondCallRequestSent(.answer)
+    }
+
+    @objc private func declineSecondCall() {
+        secondCallRequestSent(.decline)
+    }
+
+    // One request for each ringing call, as for a first call: its banner goes until the phone's state changes.
+    private func secondCallRequestSent(_ callRequest: Wire.CallRequest) {
+        ringRequestSent = true
+        ringPanel?.close()
+        ringPanel = nil
+        onCallRequest(callRequest)
     }
 
     @objc private func answer() {

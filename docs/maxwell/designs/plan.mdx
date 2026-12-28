@@ -14,11 +14,12 @@ Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feat
 | Calls: talk through the Mac | 🟢 Works on real calls, both directions |
 | Calls: answer, decline, hang up | 🟢 Works, from a banner and the menu bar |
 | Calls: dial from the Mac | 🟢 Works: contacts, a typed number, `tel:` links |
-| Calls: everyday use, no cable | 🟡 Built, works over Wi-Fi in a first test, [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
+| Calls: everyday use, no cable | 🟢 Works over Wi-Fi, [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
 | Calls: move, mute, call banner, ring on the Mac, pause media | 🟡 Built, worked in a first test, [KFIRS-838](https://cobranch.app/kfirs/issues/KFIRS-838), [KFIRS-839](https://cobranch.app/kfirs/issues/KFIRS-839), [KFIRS-841](https://cobranch.app/kfirs/issues/KFIRS-841), [KFIRS-842](https://cobranch.app/kfirs/issues/KFIRS-842) |
-| Calls: keypad | 🟡 Built, the first way failed in a real call, [KFIRS-840](https://cobranch.app/kfirs/issues/KFIRS-840) |
-| Calls: recent calls | 🟡 Built, awaits its test in real calls, [KFIRS-843](https://cobranch.app/kfirs/issues/KFIRS-843) |
-| Calls: missed call notice, second call | 🟡 In progress, [KFIRS-844](https://cobranch.app/kfirs/issues/KFIRS-844), [KFIRS-845](https://cobranch.app/kfirs/issues/KFIRS-845) |
+| Calls: keypad | 🟢 Works in a real call, through a companion app on the Pixel, [KFIRS-840](https://cobranch.app/kfirs/issues/KFIRS-840) |
+| Calls: recent calls | 🟢 Works, [KFIRS-843](https://cobranch.app/kfirs/issues/KFIRS-843) |
+| Calls: missed call notice | 🟢 Works, [KFIRS-844](https://cobranch.app/kfirs/issues/KFIRS-844) |
+| Calls: second call, with hold, swap and merge | 🟡 Built, awaits its test with two real calls, [KFIRS-845](https://cobranch.app/kfirs/issues/KFIRS-845) |
 | Copy and paste | ⚪ Not started |
 | Notifications | ⚪ Not started |
 | SMS and RCS | ⚪ Not started |
@@ -75,7 +76,7 @@ Also in place: `./install.sh` builds an app that opens at login and finds the Pi
 
 | Gap | State | Where |
 |-----|-------|-------|
-| A second call during a call can only be seen, not answered, held or merged | 🔴 | [KFIRS-845](https://cobranch.app/kfirs/issues/KFIRS-845) |
+| Answering, holding, swapping and merging a second call from the Mac is built, and awaits its test with two real calls | 🟡 | [KFIRS-845](https://cobranch.app/kfirs/issues/KFIRS-845) |
 | The far end arrives about half a second late, in both directions | 🔴 Accepted for now | [KFIRS-837](https://cobranch.app/kfirs/issues/KFIRS-837) |
 | WhatsApp and Meet calls ring at the Mac, and their audio stays on the Pixel | 🔴 | [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836) |
 | Wireless debugging turns off when the Pixel restarts, until one visit to the cable | 🟡 By design | [Calls on the Mac](./calls.mdx) |
@@ -124,6 +125,5 @@ None of this is built or tried on the owner's devices yet.
 
 ## Open questions
 
-- Can a second call be answered, held and merged without an app on the Pixel?
 - Can WhatsApp calls be carried the same way?
 - Do the remaining features need an installed app and a link of their own, or can adb carry them too?
