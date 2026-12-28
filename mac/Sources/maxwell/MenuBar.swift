@@ -43,8 +43,8 @@ final class MenuBar: NSObject {
     /// The phone's contacts, which name who rings. Set on the main thread whenever the agent sends them.
     var contactBook = ContactBook() {
         didSet {
-            // Contacts that arrive while the phone rings put the caller's name on the banner.
-            if callState == .ringing {
+            // Contacts that arrive while the phone rings or has a call put the other party's name on the banner.
+            if callState != .idle {
                 show(callState, ringingNumber: ringingNumber)
             }
         }
@@ -113,7 +113,8 @@ final class MenuBar: NSObject {
         ringPanel?.close()
         ringPanel = callState == .ringing && !ringRequestSent ? makeRingPanel(caller: caller) : nil
         ringPanel?.orderFrontRegardless()
-        if !ringingNumber.isEmpty {
+        if callState == .ringing {
+            // A caller who withholds the number must not inherit the number of an earlier dial that never connected.
             partyNumber = ringingNumber
         }
         switch callState {
