@@ -206,6 +206,11 @@ private final class Session {
         link?.sendMoveCall(toMac: toMac)
     }
 
+    func silenceRinger() {
+        log("The Mac rings with its owner at hand: asking the phone to ring in silence.")
+        link?.sendSilenceRinger()
+    }
+
     func setMicrophoneMuted(_ microphoneMuted: Bool) {
         log(microphoneMuted ? "The microphone is muted." : "The microphone is on again.")
         audioBridge?.setMicrophoneMuted(microphoneMuted)
@@ -339,6 +344,10 @@ private final class Phone {
         session?.moveCall(toMac: toMac)
     }
 
+    func silenceRinger() {
+        session?.silenceRinger()
+    }
+
     func setMicrophoneMuted(_ microphoneMuted: Bool) {
         session?.setMicrophoneMuted(microphoneMuted)
     }
@@ -411,6 +420,7 @@ private func run() throws {
         onAnswer: { queue.async { phone.answer() } },
         onEndCall: { queue.async { phone.endCall() } },
         onMoveCall: { toMac in queue.async { phone.moveCall(toMac: toMac) } },
+        onSilenceRinger: { queue.async { phone.silenceRinger() } },
         onMicrophoneMuted: { microphoneMuted in queue.async { phone.setMicrophoneMuted(microphoneMuted) } },
         onKey: { key in queue.async { phone.sendKeyTone(key) } },
         onOpenDialWindow: {

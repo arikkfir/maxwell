@@ -18,6 +18,12 @@ final class MenuBar: NSObject {
     private let onAnswer: () -> Void
     private let onEndCall: () -> Void
     private let onMoveCall: (Bool) -> Void
+    private let onSilenceRinger: () -> Void
+    private let ringSound = RingSound()
+    // Whether this ringing call's place to ring was already decided, so that it is decided once.
+    private var ringPlaceDecided = false
+    // An owner who touched the Mac within this time is at it, and hears its ring.
+    private static let ownerAtMacSeconds = 300.0
     private let onOpenDialWindow: () -> Void
     private let onQuit: () -> Void
     private var ringPanel: NSPanel?
@@ -52,12 +58,14 @@ final class MenuBar: NSObject {
     }
 
     init(onAnswer: @escaping () -> Void, onEndCall: @escaping () -> Void, onMoveCall: @escaping (Bool) -> Void,
+         onSilenceRinger: @escaping () -> Void,
          onMicrophoneMuted: @escaping (Bool) -> Void, onKey: @escaping (Character) -> Void,
          onOpenDialWindow: @escaping () -> Void,
          onQuit: @escaping () -> Void) {
         self.onAnswer = onAnswer
         self.onEndCall = onEndCall
         self.onMoveCall = onMoveCall
+        self.onSilenceRinger = onSilenceRinger
         self.callBanner = CallBanner(onMicrophoneMuted: onMicrophoneMuted, onKey: onKey, onMoveCall: onMoveCall, onEndCall: onEndCall)
         self.onOpenDialWindow = onOpenDialWindow
         self.onQuit = onQuit
@@ -116,6 +124,18 @@ final class MenuBar: NSObject {
         ringPanel?.close()
         ringPanel = callState == .ringing && !ringRequestSent && !ringsDuringCall ? makeRingPanel(caller: caller) : nil
         ringPanel?.orderFrontRegardless()
+        // A second call does not ring over the call in progress, and the Pixel only beeps for it.
+        ringSound.ringing = ringPanel != nil
+        if callState != .ringing {
+            ringPlaceDecided = false
+        } else if !ringPlaceDecided && !ringsDuringCall {
+            ringPlaceDecided = true
+            // Away from the Mac, the owner hears a call only from the phone, so it keeps its ring.
+            let anyInput = CGEventType(rawValue: ~0)!
+            if CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput) < Self.ownerAtMacSeconds {
+                onSilenceRinger()
+            }
+        }
         // A second call that rings during a call must not take the first call's party and time from its banner.
         if callState == .ringing && !ringsDuringCall {
             // A caller who withholds the number must not inherit the number of an earlier dial that never connected.
@@ -167,6 +187,7 @@ final class MenuBar: NSObject {
         endCallItem.isEnabled = false
         ringPanel?.close()
         ringPanel = nil
+        ringSound.ringing = false
     }
 
     @objc private func moveCall() {

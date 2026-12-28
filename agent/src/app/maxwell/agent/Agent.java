@@ -180,6 +180,8 @@ public final class Agent {
                     callOnPhone = message.body[0] == Wire.CALL_PLACE_PHONE;
                     macAskedForCall = !callOnPhone;
                     log(callOnPhone ? "Asked to move the call to the phone." : "Asked to move the call to the Mac.");
+                } else if (message.type == Wire.TYPE_SILENCE_RINGER) {
+                    callControl.silenceRinger();
                 } else if (message.type == Wire.TYPE_LIST_CONTACTS) {
                     // On a thread of its own: reading them takes a moment, and an answer must not wait for it.
                     new Thread(() -> sendContacts(output), "contacts").start();
