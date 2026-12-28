@@ -124,10 +124,11 @@ final class MenuBar: NSObject {
         ringPanel?.close()
         ringPanel = callState == .ringing && !ringRequestSent && !ringsDuringCall ? makeRingPanel(caller: caller) : nil
         ringPanel?.orderFrontRegardless()
+        // A second call does not ring over the call in progress, and the Pixel only beeps for it.
         ringSound.ringing = ringPanel != nil
         if callState != .ringing {
             ringPlaceDecided = false
-        } else if !ringPlaceDecided {
+        } else if !ringPlaceDecided && !ringsDuringCall {
             ringPlaceDecided = true
             // Away from the Mac, the owner hears a call only from the phone, so it keeps its ring.
             let anyInput = CGEventType(rawValue: ~0)!
