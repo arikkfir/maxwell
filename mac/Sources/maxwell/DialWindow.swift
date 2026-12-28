@@ -87,6 +87,8 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         content.translatesAutoresizingMaskIntoConstraints = false
         searchField.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -24).isActive = true
         scrollView.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -24).isActive = true
+        // The list has no height of its own, so it is told never to shrink below a few rows.
+        scrollView.heightAnchor.constraint(greaterThanOrEqualToConstant: 160).isActive = true
         window.contentView = content
         reloadRows()
     }
