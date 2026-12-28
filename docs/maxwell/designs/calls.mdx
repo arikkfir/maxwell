@@ -47,6 +47,7 @@ Two spikes settled the route. Their tools and results are in `spikes/`.
 | 4. Everyday reliability | Maxwell starts at login, runs over Wi-Fi and reconnects by itself. `tel:` links open in it. | [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
 | 5. Move a call | A call in progress moves between the Mac and the Pixel from the menu. | [KFIRS-838](https://cobranch.app/kfirs/issues/KFIRS-838) |
 | 6. See the call | A banner shows who the call is with and how long, with mute, move and hang up. | [KFIRS-839](https://cobranch.app/kfirs/issues/KFIRS-839) |
+| 7. Keypad tones | The banner's keypad sends a key's tone into the call, for automated lines. | [KFIRS-840](https://cobranch.app/kfirs/issues/KFIRS-840) |
 
 ## Design of slice 1
 
@@ -221,8 +222,29 @@ flowchart LR
 
 - **Who**: the number that rang, or the number the Mac dialled, shown as its contact's name when it has one. A call dialled on the Pixel itself shows "Call", since the agent learns a number only while the phone rings.
 - **How long**: counted on the Mac from the moment the call became active there, so a call that was already running when Maxwell connected starts at zero.
-- **Mute** is the Mac's own: `AudioBridge` stops sending the microphone, and the agent plays silence into the call for the frames that do not come. The Pixel's mute is untouched. Each time the call's audio comes to the Mac it starts unmuted, and on the Pixel the button is off, since the phone's own microphone carries the call.
+- **Mute** is the Mac's own: `AudioBridge` sends silence in place of the microphone. The Pixel's mute is untouched. Each time the call's audio comes to the Mac it starts unmuted, and on the Pixel the button is off, since the phone's own microphone carries the call.
 - `Banner` makes the panel and the round buttons for both banners.
+
+## Design of slice 7
+
+An automated line says "press 1", and the owner presses 1 on the banner's keypad.
+
+```mermaid
+sequenceDiagram
+  participant O as Owner
+  participant M as maxwell (Mac)
+  participant A as Agent (Pixel)
+  participant L as Automated line
+  O->>M: key 1 on the banner's keypad
+  M->>A: uplink frames with the tone of 1 (697 Hz and 1209 Hz), then a gap
+  A->>L: plays them into the call, as it plays the voice
+  L->>O: acts on 1
+```
+
+- **In the audio**: `KeyTone` makes each key's standard pair of tones, 160 ms long with an 80 ms gap, and `AudioBridge` sends them in place of the microphone's frames, at the microphone's pace. The agent does not know a key from a voice.
+- **Muted or not**: a muted microphone still paces the frames, which carry silence, so keys work while muted.
+- **Only on the Mac**: with the call on the Pixel the keypad button is off, and the phone's own keypad serves.
+- Which key was pressed is never logged, since keys spell PINs and account numbers.
 
 ## Decisions
 
@@ -230,6 +252,7 @@ flowchart LR
 | --- | --- | --- |
 | Audio leaves through the Pixel, over the network | It works on this phone, and nothing touches the Mac's Bluetooth | Apple's hands-free API, which refuses the voice link. A USB Bluetooth adapter with BTstack: macOS may switch its Bluetooth to a plugged-in controller, and libusb access has panicked the kernel on macOS 26 and 27. BTstack on the built-in radio, which disconnects the keyboard and mouse |
 | The agent runs as the shell user under `app_process`, started over adb | The shell user holds `CALL_AUDIO_INTERCEPTION`. The Mac already needs adb for the clipboard, so nothing else is installed on the Pixel | Shizuku, a second app to install and to start by hand after each restart. Root |
+| Key tones travel in the call's audio | The agent already plays the Mac's audio into the call, so it needs nothing new on the Pixel. Whether every network and line hears a tone through the voice codec is an open question | Telecom's own key tones, which only the phone's in-call app may send. Pressing the keys of the Pixel's call screen with `input`, which needs that screen in front with its keypad open |
 | Audio travels inside adb | adb's wireless debugging is paired, authenticated and encrypted, and the Pixel opens no port of its own | A socket of our own on the network, which needs its own pairing and encryption |
 | Our own audio builders, with a context attributed to `com.android.shell` | AudioManager's helpers refuse a caller whose package is not the shell's | The helpers alone |
 | Uncompressed PCM | Simple, and cheap on a home network | Opus, worth it only once Maxwell leaves the home network |

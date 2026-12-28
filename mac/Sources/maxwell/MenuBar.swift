@@ -52,12 +52,13 @@ final class MenuBar: NSObject {
     }
 
     init(onAnswer: @escaping () -> Void, onEndCall: @escaping () -> Void, onMoveCall: @escaping (Bool) -> Void,
-         onMicrophoneMuted: @escaping (Bool) -> Void, onOpenDialWindow: @escaping () -> Void,
+         onMicrophoneMuted: @escaping (Bool) -> Void, onKey: @escaping (Character) -> Void,
+         onOpenDialWindow: @escaping () -> Void,
          onQuit: @escaping () -> Void) {
         self.onAnswer = onAnswer
         self.onEndCall = onEndCall
         self.onMoveCall = onMoveCall
-        self.callBanner = CallBanner(onMicrophoneMuted: onMicrophoneMuted, onMoveCall: onMoveCall, onEndCall: onEndCall)
+        self.callBanner = CallBanner(onMicrophoneMuted: onMicrophoneMuted, onKey: onKey, onMoveCall: onMoveCall, onEndCall: onEndCall)
         self.onOpenDialWindow = onOpenDialWindow
         self.onQuit = onQuit
         super.init()
