@@ -167,7 +167,11 @@ final class MenuBar: NSObject {
         ringSound.ringing = ringPanel != nil && !ringsDuringCall
         if callState != .ringing {
             ringPlaceDecided = false
-        } else if !ringPlaceDecided && !ringsDuringCall {
+        } else if !ringPlaceDecided && ringsDuringCall {
+            ringPlaceDecided = true
+            // The Pixel's tone for a waiting call turns the call in progress down for as long as it sounds.
+            onSilenceRinger()
+        } else if !ringPlaceDecided {
             ringPlaceDecided = true
             // Away from the Mac, the owner hears a call only from the phone, so it keeps its ring.
             let anyInput = CGEventType(rawValue: ~0)!

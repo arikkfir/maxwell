@@ -366,7 +366,7 @@ sequenceDiagram
 - **The second call's banner** shows under the banner of the call in progress, which keeps its buttons. An open keypad closes to make room. Its Decline declines the call that rings, and its Hold and Answer answers it, for which telecom holds the call in progress.
 - **The held call's banner** takes the same place once the second call is answered. Swap takes the held call off hold, for which telecom holds the other. Merge shows when the phone says the two can be joined, and joins them into a conference, which then shows as one call.
 - **The call's banner** names the call that is not held.
-- **No ring**: the Mac does not ring over a call, and does not ask the Pixel for silence, since the Pixel only beeps for a waiting call.
+- **No ring**: the Mac does not ring over a call. It asks the Pixel for silence, because the Pixel's tone for a waiting call turned the call in progress down in a real call.
 - **Without the companion app**: when the app does not answer, the Mac learns of no calls, and the second call's banner only says who calls, as before. Its owner answers or declines on the Pixel.
 - **Hang up** ends the call in progress, as with one call, and the phone then brings the held call back by itself.
 
