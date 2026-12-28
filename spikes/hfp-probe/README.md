@@ -14,8 +14,6 @@ USB Bluetooth adapter.
 - It never switches Bluetooth off and never takes over the radio. A Bluetooth keyboard and
   mouse stay connected.
 - It installs nothing. It writes one file, `~/hfp-probe.log`.
-- It has not been compiled or run yet. It was written without access to a Mac, so the first
-  build may need a small fix.
 
 ## Run it
 
@@ -52,3 +50,16 @@ USB Bluetooth adapter.
 
 Commands: `sco`, `nosco`, `tocomputer`, `tophone`, `answer`, `hangup`, `dial <number>`, `status`,
 `audio`, `at <command>`, `quit`.
+
+## Result
+
+Run on 2026-12-28: MacBook Pro 16" M3 Pro, macOS 27.2.1, against a Pixel 11 Pro XL on Android 17.
+
+| Part | Outcome |
+| --- | --- |
+| Control link | Works. The Mac sees the ring and the caller's number, answers the call, and reads call state, signal and battery. |
+| Voice link asked by the Mac (`sco`) | Refused at once with `0xe00002c7` (`kIOReturnUnsupported`). No audio device appears. |
+| Voice link offered by the phone (picking the MacBook on the Pixel's call screen) | No effect. The voice link stays closed. |
+
+macOS does not carry call audio for a third-party hands-free unit through the public API. Call
+control through it works.
