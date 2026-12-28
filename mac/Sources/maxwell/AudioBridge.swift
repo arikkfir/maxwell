@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreAudio
 
 struct AudioBridgeError: Error, CustomStringConvertible {
     let description: String
@@ -43,6 +44,12 @@ final class AudioBridge {
     }
 
     func start() throws {
+        // Echo cancelling may be what delays the far end's voice; this runs a call without it, to compare.
+        if ProcessInfo.processInfo.environment["MAXWELL_ECHO_CANCELLING"] == "off" {
+            log("Echo cancellation is off, as MAXWELL_ECHO_CANCELLING asks.")
+            try startEngine(voiceProcessing: false)
+            return
+        }
         do {
             try startEngine(voiceProcessing: true)
         } catch {
@@ -94,6 +101,32 @@ final class AudioBridge {
         log("Audio running: microphone \(Int(microphoneFormat.sampleRate)) Hz, \(microphoneFormat.channelCount) channel(s).")
         // Delay that macOS and the audio devices add by themselves, which no queue of Maxwell's can shorten.
         log("The Mac's own delay: \(Int(engine.outputNode.presentationLatency * 1000)) ms to the speakers, \(Int(engine.inputNode.presentationLatency * 1000)) ms from the microphone.")
+        logOutputDevice()
+    }
+
+    // What the output device says of itself: a wireless or slow device delays the far end's voice by more than Maxwell does.
+    private func logOutputDevice() {
+        let deviceID = engine.outputNode.auAudioUnit.deviceID
+        func number(_ selector: AudioObjectPropertySelector) -> UInt32 {
+            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+            var value: UInt32 = 0
+            var byteCount = UInt32(MemoryLayout<UInt32>.size)
+            // A device that does not answer a property counts as 0: the line is a diagnosis, not a decision.
+            _ = AudioObjectGetPropertyData(deviceID, &address, 0, nil, &byteCount, &value)
+            return value
+        }
+        var rateAddress = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyNominalSampleRate, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var sampleRate: Float64 = 0
+        var rateByteCount = UInt32(MemoryLayout<Float64>.size)
+        _ = AudioObjectGetPropertyData(deviceID, &rateAddress, 0, nil, &rateByteCount, &sampleRate)
+        let transportType = number(kAudioDevicePropertyTransportType)
+        let transport = transportType == kAudioDeviceTransportTypeBluetooth || transportType == kAudioDeviceTransportTypeBluetoothLE
+            ? "Bluetooth" : transportType == kAudioDeviceTransportTypeUSB ? "USB"
+            : transportType == kAudioDeviceTransportTypeBuiltIn ? "built in"
+            : transportType == kAudioDeviceTransportTypeAggregate ? "aggregate" : "other (\(transportType))"
+        let sampleCount = number(kAudioDevicePropertyLatency) + number(kAudioDevicePropertySafetyOffset) + number(kAudioDevicePropertyBufferFrameSize)
+        let millis = sampleRate > 0 ? Int(Double(sampleCount) * 1000 / sampleRate) : -1
+        log("Output device: \(transport), \(Int(sampleRate)) Hz, \(millis) ms of its own delay (latency \(number(kAudioDevicePropertyLatency)), safety offset \(number(kAudioDevicePropertySafetyOffset)), buffer \(number(kAudioDevicePropertyBufferFrameSize)) samples).")
     }
 
     func stop() {
