@@ -136,11 +136,21 @@ Developer options and wireless debugging stay on, on the Pixel. Anyone holding t
 
 Nothing is delivered by Cobranch: both programs run on the owner's devices.
 
+## What a real call showed
+
+On 2026-12-28, on a Pixel 11 Pro XL with Android 17 and a Mac with macOS 27.2.1, over USB:
+
+| Check | Result |
+| --- | --- |
+| The far end's voice on the Mac | Heard only on the Mac's speakers, a USB pair at 48 kHz |
+| The Pixel during the call | Silent: audio mode `CALL_REDIRECT`, microphone muted |
+| The Mac's microphone in the call | A person on the far end heard the owner well, through a USB webcam at 16 kHz, in a three-minute call |
+| The end of the call | The agent saw it within a second and handed the audio back |
+
 ## Open questions
 
 | Question | How it gets answered |
 | --- | --- |
-| Does the far end hear the uplink? The spike played into the call's device, but nobody listened. | The first run of slice 1 with a person on the far end |
-| Does `CALL_REDIRECT` alone take the Pixel's microphone out of the call, and does muting from the shell user work without call control? | Measured in slice 1 on the Pixel |
-| How long is the delay through adb over Wi-Fi? | Measured in slice 1. A socket of our own stays the fallback |
+| Does `CALL_REDIRECT` alone take the Pixel's microphone out of the call? The mute works from the shell user, so the two were never told apart. | A call with the mute left out |
+| How long is the delay through adb over Wi-Fi? The calls so far ran over USB, where nobody noticed a delay. | A call over wireless debugging. A socket of our own stays the fallback |
 | Do WhatsApp and other app calls work? Android has a separate redirection for them. | A spike after slice 1 |
