@@ -1,0 +1,169 @@
+import AppKit
+import MaxwellWire
+
+/// DialWindow is where the owner starts a call at the Mac: a field that searches the phone's
+/// contacts by name or number and takes a number typed or tapped on the dialpad, and the list
+/// of what it matches, one row for each number of a contact. Nothing is dialled until the
+/// owner picks a row, with Return, a double click or the Call button. MenuBar opens it.
+final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+    private static let dialpadKeys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"]
+    private static let rowColumnIdentifier = NSUserInterfaceItemIdentifier("row")
+
+    /// One thing the owner can call: a contact's number, or the number typed into the field.
+    private struct Row {
+        let title: String
+        let detail: String
+        let number: String
+    }
+
+    private let window: NSPanel
+    private let searchField = NSSearchField()
+    private let tableView = NSTableView()
+    private let callButton = NSButton(title: "Call", target: nil, action: nil)
+    private let onDial: (String) -> Void
+    private var rows = [Row]()
+
+    /// The phone's contacts. Set on the main thread whenever the agent sends them.
+    var contactBook = ContactBook() {
+        didSet { reloadRows() }
+    }
+
+    init(onDial: @escaping (String) -> Void) {
+        self.onDial = onDial
+        window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 520),
+                         styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: false)
+        super.init()
+        window.title = "Call from the Pixel"
+        window.isReleasedWhenClosed = false
+        window.hidesOnDeactivate = false
+
+        searchField.placeholderString = "Name or number"
+        searchField.delegate = self
+        searchField.target = self
+        searchField.action = #selector(dialSelectedRow)
+
+        let column = NSTableColumn(identifier: Self.rowColumnIdentifier)
+        tableView.addTableColumn(column)
+        tableView.headerView = nil
+        tableView.rowHeight = 40
+        tableView.dataSource = self
+        tableView.delegate = self
+        tableView.target = self
+        tableView.doubleAction = #selector(dialSelectedRow)
+        let scrollView = NSScrollView()
+        scrollView.documentView = tableView
+        scrollView.hasVerticalScroller = true
+
+        let dialpadRows = stride(from: 0, to: Self.dialpadKeys.count, by: 3).map { firstKeyIndex in
+            Self.dialpadKeys[firstKeyIndex..<firstKeyIndex + 3].map { key -> NSView in
+                let button = NSButton(title: key, target: self, action: #selector(typeDialpadKey(_:)))
+                button.bezelStyle = .rounded
+                return button
+            }
+        }
+        let dialpad = NSGridView(views: dialpadRows)
+        dialpad.rowSpacing = 4
+        dialpad.columnSpacing = 4
+
+        callButton.target = self
+        callButton.action = #selector(dialSelectedRow)
+        callButton.keyEquivalent = "\r"
+
+        let content = NSStackView(views: [searchField, scrollView, dialpad, callButton])
+        content.orientation = .vertical
+        content.alignment = .centerX
+        content.spacing = 10
+        content.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+        content.translatesAutoresizingMaskIntoConstraints = false
+        searchField.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -24).isActive = true
+        scrollView.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -24).isActive = true
+        window.contentView = content
+        reloadRows()
+    }
+
+    /// Opens the window in front, ready for typing. Maxwell has no Dock icon, so it activates itself.
+    func show() {
+        searchField.stringValue = ""
+        reloadRows()
+        window.center()
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(searchField)
+    }
+
+    private func reloadRows() {
+        let query = searchField.stringValue
+        var matchedRows = contactBook.search(query).map { contact in
+            Row(title: contact.name.isEmpty ? contact.number : contact.name,
+                detail: "\(Self.labelText(contact.label))  \(contact.number)", number: contact.number)
+        }
+        if let typedNumber = ContactBook.dialableNumber(query) {
+            matchedRows.insert(Row(title: "Call \(typedNumber)", detail: "The number you typed", number: typedNumber), at: 0)
+        }
+        rows = matchedRows
+        tableView.reloadData()
+        if !rows.isEmpty {
+            tableView.selectRowIndexes([0], byExtendingSelection: false)
+        }
+        callButton.isEnabled = !rows.isEmpty
+    }
+
+    private static func labelText(_ label: Contact.Label) -> String {
+        switch label {
+        case .home: return "Home"
+        case .mobile: return "Mobile"
+        case .work: return "Work"
+        case .other: return "Other"
+        }
+    }
+
+    @objc private func typeDialpadKey(_ sender: NSButton) {
+        searchField.stringValue += sender.title
+        reloadRows()
+    }
+
+    @objc private func dialSelectedRow() {
+        guard rows.indices.contains(tableView.selectedRow) else { return }
+        onDial(rows[tableView.selectedRow].number)
+        window.close()
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        reloadRows()
+    }
+
+    // The arrow keys move the list's selection while the field keeps the keyboard.
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        let step: Int
+        switch commandSelector {
+        case #selector(NSResponder.moveDown(_:)): step = 1
+        case #selector(NSResponder.moveUp(_:)): step = -1
+        default: return false
+        }
+        let selectedRow = min(max(tableView.selectedRow + step, 0), rows.count - 1)
+        if selectedRow >= 0 {
+            tableView.selectRowIndexes([selectedRow], byExtendingSelection: false)
+            tableView.scrollRowToVisible(selectedRow)
+        }
+        return true
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int {
+        rows.count
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let titleLabel = NSTextField(labelWithString: rows[row].title)
+        titleLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        titleLabel.lineBreakMode = .byTruncatingTail
+        let detailLabel = NSTextField(labelWithString: rows[row].detail)
+        detailLabel.font = .systemFont(ofSize: 11)
+        detailLabel.textColor = .secondaryLabelColor
+        let cell = NSStackView(views: [titleLabel, detailLabel])
+        cell.orientation = .vertical
+        cell.alignment = .leading
+        cell.spacing = 1
+        cell.edgeInsets = NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 4)
+        return cell
+    }
+}

@@ -36,6 +36,7 @@ public final class Agent {
     // The Mac's frames wait here for the downlink's clock; more than this is delay, so older ones go.
     private static final int UPLINK_QUEUED_FRAME_COUNT = 5;
     private static final int CALL_STATE_CHECK_FRAME_COUNT = 10;
+    private static final int UNBRIDGED_CALL_LOG_POLL_COUNT = 8;
 
     private final Context context;
     private final AudioManager audioManager;
@@ -43,6 +44,7 @@ public final class Agent {
     private final CallControl callControl;
     private int reportedCallState;
     private String reportedRingingNumber;
+    private int unbridgedCallPollCount;
     private final AtomicReference<CallAudio> activeCallAudio = new AtomicReference<>();
     private final byte[] token;
 
@@ -103,17 +105,19 @@ public final class Agent {
         }
         socket.setSoTimeout(0);
         ArrayBlockingQueue<byte[]> uplinkFrames = new ArrayBlockingQueue<>(UPLINK_QUEUED_FRAME_COUNT);
-        Thread reader = new Thread(() -> readUplink(input, uplinkFrames), "uplink-reader");
+        Thread reader = new Thread(() -> readUplink(input, output, uplinkFrames), "uplink-reader");
         reader.start();
         Wire.writeHello(output, CallAudio.SAMPLE_RATE);
         reportedCallState = -1;
         try {
             while (reader.isAlive()) {
                 reportCallState(output);
-                if (audioManager.getMode() == AudioManager.MODE_IN_CALL && !callControl.inEmergencyCall()) {
+                int audioMode = audioManager.getMode();
+                if (audioMode == AudioManager.MODE_IN_CALL && !callControl.inEmergencyCall()) {
                     bridgeCall(output, uplinkFrames, reader);
                     waitForCallEnd(output, reader);
                 }
+                logUnbridgedCall(audioMode);
                 Thread.sleep(IDLE_POLL_MILLIS);
             }
         } catch (InterruptedException e) {
@@ -121,7 +125,7 @@ public final class Agent {
         }
     }
 
-    private void readUplink(DataInputStream input, ArrayBlockingQueue<byte[]> uplinkFrames) {
+    private void readUplink(DataInputStream input, DataOutputStream output, ArrayBlockingQueue<byte[]> uplinkFrames) {
         Wire.Message message = new Wire.Message();
         try {
             while (Wire.read(input, message)) {
@@ -129,6 +133,11 @@ public final class Agent {
                     callControl.answer();
                 } else if (message.type == Wire.TYPE_END_CALL) {
                     callControl.end();
+                } else if (message.type == Wire.TYPE_DIAL) {
+                    callControl.dial(new String(message.body, StandardCharsets.UTF_8));
+                } else if (message.type == Wire.TYPE_LIST_CONTACTS) {
+                    // On a thread of its own: reading them takes a moment, and an answer must not wait for it.
+                    new Thread(() -> sendContacts(output), "contacts").start();
                 }
                 if (message.type != Wire.TYPE_UPLINK_FRAME || message.body.length != CallAudio.FRAME_BYTES) {
                     continue;
@@ -139,6 +148,24 @@ public final class Agent {
             }
         } catch (IOException e) {
             log("Reading from the Mac ended: " + describe(e));
+        }
+    }
+
+    // An app's internet call is active to telecom, but only a cellular call's audio can be taken over.
+    // Said once for each such call, and only once it has lasted: a cellular call's audio mode lags its start.
+    private void logUnbridgedCall(int audioMode) {
+        boolean unbridgedCall = callControl.state() == CallControl.STATE_ACTIVE && audioMode != AudioManager.MODE_IN_CALL;
+        unbridgedCallPollCount = unbridgedCall ? unbridgedCallPollCount + 1 : 0;
+        if (unbridgedCallPollCount == UNBRIDGED_CALL_LOG_POLL_COUNT) {
+            log("A call is active that is not a cellular call (audio mode " + audioMode + "): its audio stays on the phone.");
+        }
+    }
+
+    private void sendContacts(DataOutputStream output) {
+        try {
+            Contacts.send(output);
+        } catch (IOException e) {
+            log("Sending the contacts to the Mac ended: " + describe(e));
         }
     }
 

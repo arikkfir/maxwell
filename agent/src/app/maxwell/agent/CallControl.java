@@ -5,15 +5,18 @@ import static app.maxwell.agent.ShellEnvironment.invoke;
 import static app.maxwell.agent.ShellEnvironment.log;
 
 import android.content.Context;
+import android.net.Uri;
+import android.os.Bundle;
 import android.telecom.TelecomManager;
 import android.telephony.PhoneStateListener;
 import android.telephony.TelephonyManager;
 
 import java.io.IOException;
+import java.util.regex.Pattern;
 
 /**
  * CallControl is what the Mac may do to a call besides carrying its audio: learn that the
- * phone rings and who calls, answer, and end the call. It asks Android's telecom service as
+ * phone rings and who calls, answer, end the call, and dial a number. It asks Android's telecom service as
  * the shell user, which holds the permissions an app would have to be granted, and falls back
  * to the keys of a headset where telecom refuses. The agent owns one for its whole run.
  */
@@ -24,6 +27,8 @@ final class CallControl {
 
     private static final String KEYCODE_CALL = "5";
     private static final String KEYCODE_ENDCALL = "6";
+    // What a dialler accepts: digits, the keypad's symbols, and the pause and wait marks.
+    private static final Pattern DIALABLE_NUMBER = Pattern.compile("\\+?[0-9*#,;]{1,40}");
 
     private final TelephonyManager telephonyManager;
     private final TelecomManager telecomManager;
@@ -119,6 +124,25 @@ final class CallControl {
             log("Telecom refused to end the call (" + describe(e) + "), pressing the end key.");
         }
         pressKey(KEYCODE_ENDCALL);
+    }
+
+    /** Calls a number the owner confirmed on the Mac. Does nothing during a call, or for text that is no number. */
+    void dial(String number) {
+        String dialableNumber = number.replaceAll("[\\s().-]", "");
+        if (!DIALABLE_NUMBER.matcher(dialableNumber).matches()) {
+            log("Asked to dial something that is not a phone number.");
+            return;
+        }
+        if (state() != STATE_IDLE) {
+            log("Asked to dial, but the phone already has a call.");
+            return;
+        }
+        try {
+            telecomManager.placeCall(Uri.fromParts("tel", dialableNumber, null), new Bundle());
+            log("Asked telecom to place a call.");
+        } catch (RuntimeException e) {
+            log("Telecom refused to place the call: " + describe(e));
+        }
     }
 
     private static void pressKey(String keyCode) {

@@ -15,34 +15,39 @@ final class MenuBar: NSObject {
     private let stateItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let answerItem = NSMenuItem(title: "Answer", action: #selector(answer), keyEquivalent: "")
     private let endCallItem = NSMenuItem(title: "Hang up", action: #selector(endCall), keyEquivalent: "")
+    private let dialItem = NSMenuItem(title: "Call…", action: #selector(openDialWindow), keyEquivalent: "")
     private let onAnswer: () -> Void
     private let onEndCall: () -> Void
+    private let onOpenDialWindow: () -> Void
     private let onQuit: () -> Void
     private var ringPanel: NSPanel?
     // Set by a click and kept while the phone rings on, so that a later report of the same ringing
     // call, such as the one that brings its number, does not offer the buttons again.
     private var ringRequestSent = false
 
-    init(onAnswer: @escaping () -> Void, onEndCall: @escaping () -> Void, onQuit: @escaping () -> Void) {
+    init(onAnswer: @escaping () -> Void, onEndCall: @escaping () -> Void, onOpenDialWindow: @escaping () -> Void,
+         onQuit: @escaping () -> Void) {
         self.onAnswer = onAnswer
         self.onEndCall = onEndCall
+        self.onOpenDialWindow = onOpenDialWindow
         self.onQuit = onQuit
         super.init()
         let menu = NSMenu()
         menu.autoenablesItems = false
         let quitItem = NSMenuItem(title: "Quit Maxwell", action: #selector(quit), keyEquivalent: "q")
-        for item in [stateItem, .separator(), answerItem, endCallItem, .separator(), quitItem] {
+        for item in [stateItem, .separator(), answerItem, endCallItem, dialItem, .separator(), quitItem] {
             item.target = self
             menu.addItem(item)
         }
         stateItem.isEnabled = false
         statusItem.menu = menu
-        show(.idle, ringingNumber: "")
+        show(.idle, caller: "")
     }
 
-    /// Shows the phone's call state. Call it on the main thread.
-    func show(_ callState: Wire.CallState, ringingNumber: String) {
-        let caller = ringingNumber.isEmpty ? "Unknown caller" : ringingNumber
+    /// Shows the phone's call state, and who rings: a contact's name, a number, or empty when unknown.
+    /// Call it on the main thread.
+    func show(_ callState: Wire.CallState, caller knownCaller: String) {
+        let caller = knownCaller.isEmpty ? "Unknown caller" : knownCaller
         switch callState {
         case .idle:
             statusItem.button?.title = "☎︎"
@@ -60,6 +65,7 @@ final class MenuBar: NSObject {
         answerItem.isEnabled = callState == .ringing && !ringRequestSent
         endCallItem.isEnabled = callState != .idle && !ringRequestSent
         endCallItem.title = callState == .ringing ? "Decline" : "Hang up"
+        dialItem.isEnabled = callState == .idle
         ringPanel?.close()
         ringPanel = callState == .ringing && !ringRequestSent ? makeRingPanel(caller: caller) : nil
         ringPanel?.orderFrontRegardless()
@@ -163,6 +169,10 @@ final class MenuBar: NSObject {
         endCallItem.isEnabled = false
         ringPanel?.close()
         ringPanel = nil
+    }
+
+    @objc private func openDialWindow() {
+        onOpenDialWindow()
     }
 
     @objc private func quit() {
