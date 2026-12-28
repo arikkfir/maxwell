@@ -73,6 +73,15 @@ public struct ContactBook {
         return number
     }
 
+    /// The number of a phone number link (tel:), or nil when the link is of another kind or holds
+    /// no number to dial. A link's parameters, after its first semicolon, are left out.
+    public static func number(fromPhoneLink link: String) -> String? {
+        let scheme = "tel:"
+        guard link.lowercased().hasPrefix(scheme) else { return nil }
+        let subscriber = link.dropFirst(scheme.count).drop(while: { $0 == "/" }).prefix(while: { $0 != ";" })
+        return dialableNumber(subscriber.removingPercentEncoding ?? String(subscriber))
+    }
+
     private static func digits(of text: String) -> String {
         text.filter { $0.isASCII && $0.isNumber }
     }

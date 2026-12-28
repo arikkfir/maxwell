@@ -15,8 +15,12 @@ private let agentStartTimeout: TimeInterval = 15
 // this very command; pkill exits 1 when no agent runs, which is the usual case.
 private let stopAgentCommand = "pkill -f '[a]pp.maxwell.agent.Agent' || true"
 
+private let reconnectDelaySeconds = 5.0
+private let helloTimeoutSeconds = 5.0
+private let opensAtLoginOfferedKey = "opensAtLoginOffered"
+
 private struct Options {
-    var agentJarPath = "maxwell-agent.jar"
+    var agentJarPath: String?
     var serial: String?
 }
 
@@ -57,10 +61,8 @@ private func startAgent(adb: Adb, agentJarPath: String, token: String) throws ->
     return agentProcess
 }
 
-/// Session is one run of maxwell against the phone: the agent's process, its forwarded port and
-/// the current call's audio. Every way out goes through stop, so the phone and adb are left clean.
-private let helloTimeoutSeconds = 5.0
-
+/// Session is one connection of maxwell to the agent: the agent's process, its forwarded port and
+/// the current call's audio. Every way out goes through close, so the phone and adb are left clean.
 private final class Session {
     private let adb: Adb
     private let agentProcess: Process
@@ -70,11 +72,15 @@ private final class Session {
     private var audioBridge: AudioBridge?
     private var sampleRate = 16000.0
     private var greeted = false
+    private var closed = false
+    private var receivedContacts = [Contact]()
     /// Called on the session's queue each time the phone's call state changes.
     var onCallState: ((Wire.CallState, String) -> Void)?
     /// Called on the session's queue with the phone's contacts, each time the agent has sent them all.
     var onContacts: (([Contact]) -> Void)?
-    private var receivedContacts = [Contact]()
+    /// Called on the session's queue once the agent has greeted, and once when the session is lost.
+    var onGreeted: (() -> Void)?
+    var onLost: ((String) -> Void)?
 
     init(adb: Adb, agentProcess: Process, forwardedPort: UInt16, token: String) {
         self.adb = adb
@@ -84,33 +90,35 @@ private final class Session {
     }
 
     func start(queue: DispatchQueue) {
-        let link = AgentLink(port: forwardedPort, queue: queue, onMessage: { [unowned self] message in
-            self.handle(message)
-        }, onClose: { [unowned self] reason in
-            log("Lost the agent: \(reason).")
-            self.stop(exitCode: 1)
+        let link = AgentLink(port: forwardedPort, queue: queue, onMessage: { [weak self] message in
+            self?.handle(message)
+        }, onClose: { [weak self] reason in
+            self?.lose("lost the agent, \(reason)")
         })
         self.link = link
         link.start()
         link.sendToken(token)
-        queue.asyncAfter(deadline: .now() + helloTimeoutSeconds) { [unowned self] in
-            if !self.greeted {
-                log("The agent did not answer within \(Int(helloTimeoutSeconds)) seconds.")
-                self.stop(exitCode: 1)
+        queue.asyncAfter(deadline: .now() + helloTimeoutSeconds) { [weak self] in
+            if let self, !self.greeted {
+                self.lose("the agent did not answer within \(Int(helloTimeoutSeconds)) seconds")
             }
         }
     }
 
     private func handle(_ message: Wire.Message) {
+        guard !closed else { return }
         switch message {
         case .hello(let protocolVersion, let agentSampleRate):
             guard protocolVersion == Wire.protocolVersion else {
+                // Trying again cannot help: the agent and this maxwell are of different builds.
                 log("The agent speaks protocol \(protocolVersion), this maxwell speaks \(Wire.protocolVersion).")
-                stop(exitCode: 1)
+                close()
+                exit(1)
             }
             sampleRate = Double(agentSampleRate)
             greeted = true
             log("Connected to the agent. Waiting for a call on the phone.")
+            onGreeted?()
             requestContacts()
         case .callStarted:
             log("Call started: the Mac is now its speaker and microphone.")
@@ -121,9 +129,8 @@ private final class Session {
                 try bridge.start()
                 audioBridge = bridge
             } catch {
-                // Without the Mac's audio the call would be silent both ways: give it back to the phone.
-                log("Could not start the Mac's audio (\(error)). Handing the call back to the phone.")
-                stop(exitCode: 1)
+                // Without the Mac's audio the call would be silent both ways: ending the agent gives it back to the phone.
+                lose("could not start the Mac's audio (\(error)), so the call goes back to the phone")
             }
         case .callEnded:
             log("Call ended.")
@@ -160,70 +167,205 @@ private final class Session {
         link?.sendDial(number)
     }
 
+    private func lose(_ reason: String) {
+        guard !closed else { return }
+        close()
+        onLost?(reason)
+    }
+
     /// Stops the Mac's audio, ends the agent, which hands a call's audio back to the phone, and removes the forward.
-    func stop(exitCode: Int32) -> Never {
+    func close() {
+        guard !closed else { return }
+        closed = true
         audioBridge?.stop()
+        audioBridge = nil
         link?.close()
         agentProcess.terminate()
-        // Tidying up on the way out: a failure here changes nothing the owner can act on.
+        // Tidying up on the way out: a failure here, such as a phone that is gone, changes nothing the owner can act on.
         _ = try? adb.run(["forward", "--remove", "tcp:\(forwardedPort)"])
         _ = try? adb.run(["shell", stopAgentCommand])
-        exit(exitCode)
+    }
+}
+
+/// Phone keeps maxwell connected to the Pixel for as long as it runs: it looks for the phone,
+/// starts the agent on it, and after the connection is lost, to sleep, a restart or a change of
+/// network, it looks again. main creates one, and every call to it runs on its queue.
+private final class Phone {
+    private let adbExecutableURL: URL
+    private let agentJarPath: String
+    private let requestedSerial: String?
+    private let queue: DispatchQueue
+    private var session: Session?
+    // What kept the phone away, as last logged, so that a long wait logs each reason once.
+    private var loggedWaitReason = ""
+    var onCallState: ((Wire.CallState, String) -> Void)?
+    var onContacts: (([Contact]) -> Void)?
+    /// Called on the queue with true once the agent has greeted, and with false when it is lost.
+    var onConnected: ((Bool) -> Void)?
+
+    init(adbExecutableURL: URL, agentJarPath: String, requestedSerial: String?, queue: DispatchQueue) {
+        self.adbExecutableURL = adbExecutableURL
+        self.agentJarPath = agentJarPath
+        self.requestedSerial = requestedSerial
+        self.queue = queue
+    }
+
+    func connect() {
+        do {
+            let serial = try requestedSerial ?? Adb.preferredSerial(executableURL: adbExecutableURL)
+            let adb = Adb(executableURL: adbExecutableURL, serial: serial)
+            let model = try adb.run(["shell", "getprop", "ro.product.model"])
+            log("Phone: \(model) (\(serial))")
+            if !Adb.isWirelessSerial(serial) {
+                keepWirelessDebuggingOn(adb: adb)
+            }
+            let token = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+            let agentProcess = try startAgent(adb: adb, agentJarPath: agentJarPath, token: token)
+            let forwardedPortText = try adb.run(["forward", "tcp:0", "localabstract:\(agentSocketName)"])
+            guard let forwardedPort = UInt16(forwardedPortText) else {
+                agentProcess.terminate()
+                throw AdbError(description: "adb forward answered '\(forwardedPortText)', not a port")
+            }
+            let session = Session(adb: adb, agentProcess: agentProcess, forwardedPort: forwardedPort, token: token)
+            session.onCallState = onCallState
+            session.onContacts = onContacts
+            session.onGreeted = { [unowned self] in self.onConnected?(true) }
+            session.onLost = { [unowned self] reason in
+                self.session = nil
+                self.onConnected?(false)
+                self.waitToConnect(reason: reason)
+            }
+            self.session = session
+            loggedWaitReason = ""
+            session.start(queue: queue)
+        } catch {
+            waitToConnect(reason: "\(error)")
+        }
+    }
+
+    private func waitToConnect(reason: String) {
+        if reason != loggedWaitReason {
+            loggedWaitReason = reason
+            log("Not connected to the phone: \(reason). Trying again every \(Int(reconnectDelaySeconds)) seconds.")
+        }
+        queue.asyncAfter(deadline: .now() + reconnectDelaySeconds) { [unowned self] in self.connect() }
+    }
+
+    // A restart of the phone turns wireless debugging off. While the cable is in, adb can turn it
+    // back on, so that the phone is reachable once the cable is out again.
+    private func keepWirelessDebuggingOn(adb: Adb) {
+        do {
+            try adb.run(["shell", "settings", "put", "global", "adb_wifi_enabled", "1"])
+        } catch {
+            log("Could not turn wireless debugging on over the cable: \(error)")
+        }
+    }
+
+    func answer() {
+        session?.answer()
+    }
+
+    func endCall() {
+        session?.endCall()
+    }
+
+    func requestContacts() {
+        session?.requestContacts()
+    }
+
+    func dial(_ number: String) {
+        session?.dial(number)
+    }
+
+    /// Leaves the phone and adb clean and ends maxwell.
+    func quit() -> Never {
+        session?.close()
+        exit(0)
     }
 }
 
 private func run() throws {
     let options = parseOptions()
-    guard FileManager.default.fileExists(atPath: options.agentJarPath) else {
-        throw AdbError(description: "no agent at \(options.agentJarPath). Pass its path with --agent.")
+    // An installed Maxwell.app carries the agent; from a terminal, run.sh names the one it built.
+    let bundledAgentPath = Bundle.main.path(forResource: "maxwell-agent", ofType: "jar")
+    let agentJarPath = options.agentJarPath ?? bundledAgentPath ?? "maxwell-agent.jar"
+    guard FileManager.default.fileExists(atPath: agentJarPath) else {
+        throw AdbError(description: "no agent at \(agentJarPath). Pass its path with --agent.")
     }
-    let adb = Adb(executableURL: try Adb.locate(), serial: options.serial)
-    log("Phone: \(try adb.run(["shell", "getprop", "ro.product.model"])) (\(try adb.run(["get-state"])))")
 
-    let token = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
-    let agentProcess = try startAgent(adb: adb, agentJarPath: options.agentJarPath, token: token)
-    let forwardedPortText = try adb.run(["forward", "tcp:0", "localabstract:\(agentSocketName)"])
-    guard let forwardedPort = UInt16(forwardedPortText) else {
-        agentProcess.terminate()
-        throw AdbError(description: "adb forward answered '\(forwardedPortText)', not a port")
+    try refuseSecondMaxwell()
+    if InstalledApp.isRunning {
+        // Nobody reads the output of an app that macOS started, so it goes to a file Console can show.
+        freopen(NSHomeDirectory() + "/Library/Logs/Maxwell.log", "a", stdout)
     }
 
     let queue = DispatchQueue(label: "maxwell.session")
-    let session = Session(adb: adb, agentProcess: agentProcess, forwardedPort: forwardedPort, token: token)
+    let phone = Phone(adbExecutableURL: try Adb.locate(), agentJarPath: agentJarPath, requestedSerial: options.serial,
+                      queue: queue)
 
     signal(SIGINT, SIG_IGN)
     let interruptSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: queue)
     interruptSource.setEventHandler {
         log("Stopping.")
-        session.stop(exitCode: 0)
+        phone.quit()
     }
     interruptSource.resume()
 
     let application = NSApplication.shared
     // A menu bar item only: no Dock icon, and it never takes the keyboard from the app in front.
     application.setActivationPolicy(.accessory)
-    let dialWindow = DialWindow(onDial: { number in queue.async { session.dial(number) } })
+    let dialWindow = DialWindow(onDial: { number in queue.async { phone.dial(number) } })
     let menuBar = MenuBar(
-        onAnswer: { queue.async { session.answer() } },
-        onEndCall: { queue.async { session.endCall() } },
+        onAnswer: { queue.async { phone.answer() } },
+        onEndCall: { queue.async { phone.endCall() } },
         onOpenDialWindow: {
             // Asked again at each opening, so a contact added on the phone shows without a restart.
-            queue.async { session.requestContacts() }
-            dialWindow.show()
+            queue.async { phone.requestContacts() }
+            dialWindow.show(number: "")
         },
-        onQuit: { queue.async { session.stop(exitCode: 0) } })
-    session.onCallState = { callState, ringingNumber in
+        onQuit: { queue.async { phone.quit() } })
+    phone.onCallState = { callState, ringingNumber in
         DispatchQueue.main.async { menuBar.show(callState, ringingNumber: ringingNumber) }
     }
-    session.onContacts = { contacts in
+    phone.onContacts = { contacts in
         DispatchQueue.main.async {
             let contactBook = ContactBook(contacts: contacts)
             dialWindow.contactBook = contactBook
             menuBar.contactBook = contactBook
         }
     }
-    queue.async { session.start(queue: queue) }
-    application.run()
+    phone.onConnected = { connected in
+        DispatchQueue.main.async { menuBar.showPhone(connected: connected) }
+    }
+    let phoneLinks = PhoneLinks(onNumber: { number in
+        queue.async { phone.requestContacts() }
+        dialWindow.show(number: number)
+    })
+    phoneLinks.register()
+    offerOpensAtLoginOnce()
+    queue.async { phone.connect() }
+    // Held to the end of the run: the Apple event manager does not retain its handler.
+    withExtendedLifetime(phoneLinks) {
+        application.run()
+    }
+}
+
+// The first run of the installed app adds it to Login Items. Later runs leave the owner's choice,
+// made in Maxwell's menu or in System Settings, alone.
+private func offerOpensAtLoginOnce() {
+    guard InstalledApp.isRunning, !UserDefaults.standard.bool(forKey: opensAtLoginOfferedKey) else { return }
+    UserDefaults.standard.set(true, forKey: opensAtLoginOfferedKey)
+    InstalledApp.setOpensAtLogin(true)
+}
+
+// Two Maxwells would each stop the other's agent to start their own, forever. The lock is held
+// until this one exits, which is why its descriptor is never closed.
+private func refuseSecondMaxwell() throws {
+    let lockPath = NSTemporaryDirectory() + "maxwell.lock"
+    let lockDescriptor = open(lockPath, O_CREAT | O_RDWR, 0o600)
+    guard lockDescriptor >= 0, flock(lockDescriptor, LOCK_EX | LOCK_NB) == 0 else {
+        throw AdbError(description: "another Maxwell already runs on this Mac. Quit it from its menu first.")
+    }
 }
 
 do {

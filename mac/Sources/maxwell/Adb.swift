@@ -21,6 +21,25 @@ struct Adb {
         throw AdbError(description: "adb is missing. Install it with: brew install android-platform-tools")
     }
 
+    /// The serial of the phone to use among those adb is connected to: the one on a cable when
+    /// there is one, since a phone on a cable and on Wi-Fi is listed twice. Throws when there is none.
+    static func preferredSerial(executableURL: URL) throws -> String {
+        let listing = try Adb(executableURL: executableURL, serial: nil).run(["devices"])
+        let serials = listing.split(separator: "\n").compactMap { line -> String? in
+            let fields = line.split(whereSeparator: { $0 == "\t" || $0 == " " })
+            return fields.count == 2 && fields[1] == "device" ? String(fields[0]) : nil
+        }
+        guard let serial = serials.first(where: { !isWirelessSerial($0) }) ?? serials.first else {
+            throw AdbError(description: "adb sees no phone, on a cable or over wireless debugging")
+        }
+        return serial
+    }
+
+    /// Whether a serial names a phone reached over wireless debugging: an address with a port, or an mDNS name.
+    static func isWirelessSerial(_ serial: String) -> Bool {
+        serial.contains(":") || serial.contains("._adb-tls-connect")
+    }
+
     private func makeProcess(_ arguments: [String]) -> Process {
         let process = Process()
         process.executableURL = executableURL
