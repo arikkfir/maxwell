@@ -24,6 +24,18 @@ final class MenuBar: NSObject {
     // Set by a click and kept while the phone rings on, so that a later report of the same ringing
     // call, such as the one that brings its number, does not offer the buttons again.
     private var ringRequestSent = false
+    private var callState = Wire.CallState.idle
+    private var ringingNumber = ""
+
+    /// The phone's contacts, which name who rings. Set on the main thread whenever the agent sends them.
+    var contactBook = ContactBook() {
+        didSet {
+            // Contacts that arrive while the phone rings put the caller's name on the banner.
+            if callState == .ringing {
+                show(callState, ringingNumber: ringingNumber)
+            }
+        }
+    }
 
     init(onAnswer: @escaping () -> Void, onEndCall: @escaping () -> Void, onOpenDialWindow: @escaping () -> Void,
          onQuit: @escaping () -> Void) {
@@ -41,12 +53,15 @@ final class MenuBar: NSObject {
         }
         stateItem.isEnabled = false
         statusItem.menu = menu
-        show(.idle, caller: "")
+        show(.idle, ringingNumber: "")
     }
 
-    /// Shows the phone's call state, and who rings: a contact's name, a number, or empty when unknown.
-    /// Call it on the main thread.
-    func show(_ callState: Wire.CallState, caller knownCaller: String) {
+    /// Shows the phone's call state, and who rings: the contact with that number, the number, or
+    /// an unknown caller when it is empty. Call it on the main thread.
+    func show(_ callState: Wire.CallState, ringingNumber: String) {
+        self.callState = callState
+        self.ringingNumber = ringingNumber
+        let knownCaller = contactBook.name(forNumber: ringingNumber) ?? ringingNumber
         let caller = knownCaller.isEmpty ? "Unknown caller" : knownCaller
         switch callState {
         case .idle:

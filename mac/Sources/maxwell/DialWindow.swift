@@ -105,10 +105,15 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         }
         rows = matchedRows
         tableView.reloadData()
-        if !rows.isEmpty {
+        // Nothing is selected before the owner has typed, so Return in a window just opened dials nobody.
+        if !rows.isEmpty && !query.isEmpty {
             tableView.selectRowIndexes([0], byExtendingSelection: false)
         }
-        callButton.isEnabled = !rows.isEmpty
+        callButton.isEnabled = tableView.selectedRow >= 0
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        callButton.isEnabled = tableView.selectedRow >= 0
     }
 
     private static func labelText(_ label: Contact.Label) -> String {

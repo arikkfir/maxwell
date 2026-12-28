@@ -9,6 +9,8 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -37,40 +39,49 @@ final class Contacts {
 
     /**
      * Writes every contact's numbers to the Mac, then the message that ends the list. One list at a
-     * time: a second request waits, so the Mac never receives two lists mixed.
+     * time: a second request waits, so the Mac never receives two lists mixed. A list that could
+     * not be read whole is not sent at all, so the Mac keeps the one it has.
      */
     static synchronized void send(DataOutputStream output) throws IOException {
-        int sentCount = 0;
+        List<byte[]> contactBodies = new ArrayList<>();
         try {
             Process query = new ProcessBuilder(QUERY).redirectErrorStream(true).start();
             try (BufferedReader rows = new BufferedReader(
                     new InputStreamReader(query.getInputStream(), StandardCharsets.UTF_8))) {
                 for (String row = rows.readLine(); row != null; row = rows.readLine()) {
                     Matcher fields = ROW.matcher(row);
-                    if (fields.matches() && sendOne(output, fields.group(1), fields.group(2), fields.group(3))) {
-                        sentCount++;
+                    byte[] contactBody = fields.matches()
+                            ? contactBody(fields.group(1), fields.group(2), fields.group(3)) : null;
+                    if (contactBody != null) {
+                        contactBodies.add(contactBody);
                     }
                 }
             }
             int exitCode = query.waitFor();
             if (exitCode != 0) {
-                log("Reading the contacts ended with exit code " + exitCode + ".");
+                log("Reading the contacts ended with exit code " + exitCode + ": none sent.");
+                return;
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            return;
         } catch (IOException | RuntimeException e) {
-            log("Could not read the contacts: " + describe(e));
+            log("Could not read the contacts, so none sent: " + describe(e));
+            return;
+        }
+        for (byte[] contactBody : contactBodies) {
+            Wire.write(output, Wire.TYPE_CONTACT, contactBody, contactBody.length);
         }
         Wire.write(output, Wire.TYPE_CONTACTS_END, new byte[0], 0);
-        log("Sent " + sentCount + " contact numbers to the Mac.");
+        log("Sent " + contactBodies.size() + " contact numbers to the Mac.");
     }
 
-    private static boolean sendOne(DataOutputStream output, String labelText, String numberText, String nameText)
-            throws IOException {
+    // The body of one contact message, or null for a row that does not fit one.
+    private static byte[] contactBody(String labelText, String numberText, String nameText) {
         byte[] number = numberText.getBytes(StandardCharsets.UTF_8);
         byte[] name = nameText.getBytes(StandardCharsets.UTF_8);
         if (number.length == 0 || number.length > NUMBER_MAX_BYTES || name.length > NAME_MAX_BYTES) {
-            return false;
+            return null;
         }
         int label = "NULL".equals(labelText) ? LABEL_OTHER : Integer.parseInt(labelText);
         ByteArrayOutputStream body = new ByteArrayOutputStream();
@@ -78,7 +89,6 @@ final class Contacts {
         body.write(number.length);
         body.write(number, 0, number.length);
         body.write(name, 0, name.length);
-        Wire.write(output, Wire.TYPE_CONTACT, body.toByteArray(), body.size());
-        return true;
+        return body.toByteArray();
     }
 }

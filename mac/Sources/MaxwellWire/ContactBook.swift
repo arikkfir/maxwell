@@ -49,14 +49,14 @@ public struct ContactBook {
         }
     }
 
-    /// The name of the contact a number belongs to, or nil when no contact has it.
+    /// The name of the contact a number belongs to, or nil when no contact with a name has it.
     public func name(forNumber number: String) -> String? {
         let digits = Self.digits(of: number)
         guard digits.count >= Self.matchedMinimumDigitCount else { return nil }
         let trailingDigits = digits.suffix(Self.matchedTrailingDigitCount)
         return contacts.first { contact in
             let contactDigits = Self.digits(of: contact.number)
-            return contactDigits.count >= Self.matchedMinimumDigitCount
+            return !contact.name.isEmpty && contactDigits.count >= Self.matchedMinimumDigitCount
                 && contactDigits.suffix(Self.matchedTrailingDigitCount) == trailingDigits
         }?.name
     }

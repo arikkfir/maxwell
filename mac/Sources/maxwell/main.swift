@@ -213,13 +213,14 @@ private func run() throws {
         },
         onQuit: { queue.async { session.stop(exitCode: 0) } })
     session.onCallState = { callState, ringingNumber in
-        DispatchQueue.main.async {
-            let caller = dialWindow.contactBook.name(forNumber: ringingNumber) ?? ringingNumber
-            menuBar.show(callState, caller: caller)
-        }
+        DispatchQueue.main.async { menuBar.show(callState, ringingNumber: ringingNumber) }
     }
     session.onContacts = { contacts in
-        DispatchQueue.main.async { dialWindow.contactBook = ContactBook(contacts: contacts) }
+        DispatchQueue.main.async {
+            let contactBook = ContactBook(contacts: contacts)
+            dialWindow.contactBook = contactBook
+            menuBar.contactBook = contactBook
+        }
     }
     queue.async { session.start(queue: queue) }
     application.run()

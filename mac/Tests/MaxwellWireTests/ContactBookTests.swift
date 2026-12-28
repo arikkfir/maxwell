@@ -31,6 +31,11 @@ final class ContactBookTests: XCTestCase {
         XCTAssertNil(book.name(forNumber: ""))
     }
 
+    func testNameForNumberSkipsAContactWithoutAName() {
+        let unnamedBook = ContactBook(contacts: [Contact(name: "", number: "054-123-4567", label: .mobile)])
+        XCTAssertNil(unnamedBook.name(forNumber: "0541234567"))
+    }
+
     func testDialableNumber() {
         XCTAssertEqual(ContactBook.dialableNumber("+972 (54) 123-4567"), "+972541234567")
         XCTAssertEqual(ContactBook.dialableNumber("*100#"), "*100#")
