@@ -38,6 +38,9 @@ public final class Agent {
     // The Mac's frames arrive evenly, so what waits here is only delay: the oldest goes when a fourth arrives.
     private static final int UPLINK_QUEUED_FRAME_COUNT = 3;
     private static final int AUDIO_REPORT_FRAME_COUNT = 250;
+    // More of the far end's voice than this, waiting in the recorder, is delay worth a skipped frame.
+    private static final int DOWNLINK_BACKLOG_LIMIT_MILLIS = 60;
+    private static final int DOWNLINK_SKIP_INTERVAL_FRAME_COUNT = 5;
     private static final int CALL_STATE_CHECK_FRAME_COUNT = 10;
     private static final int UNBRIDGED_CALL_LOG_POLL_COUNT = 8;
 
@@ -203,6 +206,8 @@ public final class Agent {
             int silentFrameCount = 0;
             int refusedFrameCount = 0;
             int queuedFrameCountSum = 0;
+            int skippedFrameCount = 0;
+            long backlogMillisSum = 0;
             for (long frameCount = 0; reader.isAlive(); frameCount++) {
                 if (frameCount % CALL_STATE_CHECK_FRAME_COUNT == 0) {
                     reportCallState(output);
@@ -215,6 +220,14 @@ public final class Agent {
                 if (readByteCount < 0) {
                     log("Reading the call's audio failed with code " + readByteCount + ".");
                     break;
+                }
+                int backlogMillis = callAudio.downlinkBacklogMillis();
+                backlogMillisSum += Math.max(backlogMillis, 0);
+                // Reading keeps pace with the modem and never catches up by itself, so a frame is
+                // skipped now and then for as long as the recorder is behind.
+                if (backlogMillis > DOWNLINK_BACKLOG_LIMIT_MILLIS && frameCount % DOWNLINK_SKIP_INTERVAL_FRAME_COUNT == 0
+                        && callAudio.readWaitingDownlink(downlinkFrame)) {
+                    skippedFrameCount++;
                 }
                 Wire.write(output, Wire.TYPE_DOWNLINK_FRAME, downlinkFrame, readByteCount);
                 queuedFrameCountSum += uplinkFrames.size();
@@ -229,6 +242,11 @@ public final class Agent {
                             + (queuedFrameCountSum * CallAudio.FRAME_MILLIS / AUDIO_REPORT_FRAME_COUNT)
                             + " ms waited at the agent on average, " + callAudio.uplinkUnderrunCount()
                             + " underruns so far.");
+                    log("Downlink, last " + AUDIO_REPORT_FRAME_COUNT + " frames: "
+                            + (backlogMillisSum / AUDIO_REPORT_FRAME_COUNT) + " ms waited in the phone's recorder on average, "
+                            + skippedFrameCount + " skipped to catch up.");
+                    skippedFrameCount = 0;
+                    backlogMillisSum = 0;
                     silentFrameCount = 0;
                     refusedFrameCount = 0;
                     queuedFrameCountSum = 0;

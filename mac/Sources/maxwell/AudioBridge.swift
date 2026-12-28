@@ -92,6 +92,8 @@ final class AudioBridge {
         try engine.start()
         player.play()
         log("Audio running: microphone \(Int(microphoneFormat.sampleRate)) Hz, \(microphoneFormat.channelCount) channel(s).")
+        // Delay that macOS and the audio devices add by themselves, which no queue of Maxwell's can shorten.
+        log("The Mac's own delay: \(Int(engine.outputNode.presentationLatency * 1000)) ms to the speakers, \(Int(engine.inputNode.presentationLatency * 1000)) ms from the microphone.")
     }
 
     func stop() {

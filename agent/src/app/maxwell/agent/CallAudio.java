@@ -9,6 +9,7 @@ import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
+import android.media.AudioTimestamp;
 import android.media.AudioTrack;
 
 /**
@@ -31,10 +32,13 @@ final class CallAudio implements AutoCloseable {
     // What waits in the uplink's buffer is delay on the owner's voice, and a buffer that filled once stays full.
     private static final int UPLINK_BUFFERED_FRAME_COUNT = 4;
     private static final int DISCARDED_FRAME_LIMIT = 100;
+    private static final long NANOS_PER_SECOND = 1_000_000_000L;
 
     private final AudioManager audioManager;
     private final AudioRecord downlink;
     private final AudioTrack uplink;
+    private final AudioTimestamp downlinkTimestamp = new AudioTimestamp();
+    private long readDownlinkSampleCount;
     private boolean redirected;
     private boolean closed;
 
@@ -112,7 +116,41 @@ final class CallAudio implements AutoCloseable {
 
     /** Reads one frame of the far end's voice, blocking until the modem delivers it. */
     int readDownlink(byte[] frame) {
-        return downlink.read(frame, 0, frame.length, AudioRecord.READ_BLOCKING);
+        return countRead(downlink.read(frame, 0, frame.length, AudioRecord.READ_BLOCKING));
+    }
+
+    /**
+     * Reads the next frame of the far end's voice only if all of it already waits, and says
+     * whether it did. The agent uses it to skip a frame when the recorder has fallen behind.
+     */
+    boolean readWaitingDownlink(byte[] frame) {
+        int readByteCount = countRead(downlink.read(frame, 0, frame.length, AudioRecord.READ_NON_BLOCKING));
+        if (readByteCount > 0 && readByteCount < frame.length) {
+            // Part of a frame was waiting and is now taken: the rest completes it, so no sample is lost.
+            countRead(downlink.read(frame, readByteCount, frame.length - readByteCount, AudioRecord.READ_BLOCKING));
+            return true;
+        }
+        return readByteCount == frame.length;
+    }
+
+    private int countRead(int readByteCount) {
+        if (readByteCount > 0) {
+            readDownlinkSampleCount += readByteCount / 2;
+        }
+        return readByteCount;
+    }
+
+    /**
+     * The milliseconds of the far end's voice that the recorder has captured and nobody has read
+     * yet, which is delay the Mac hears. -1 when the recorder cannot say.
+     */
+    int downlinkBacklogMillis() {
+        if (downlink.getTimestamp(downlinkTimestamp, AudioTimestamp.TIMEBASE_MONOTONIC) != AudioRecord.SUCCESS) {
+            return -1;
+        }
+        long capturedSampleCount = downlinkTimestamp.framePosition
+                + (System.nanoTime() - downlinkTimestamp.nanoTime) * SAMPLE_RATE / NANOS_PER_SECOND;
+        return (int) ((capturedSampleCount - readDownlinkSampleCount) * 1000 / SAMPLE_RATE);
     }
 
     /**
@@ -122,7 +160,7 @@ final class CallAudio implements AutoCloseable {
     void discardQueuedDownlink() {
         byte[] frame = new byte[FRAME_BYTES];
         for (int frameCount = 0; frameCount < DISCARDED_FRAME_LIMIT; frameCount++) {
-            if (downlink.read(frame, 0, frame.length, AudioRecord.READ_NON_BLOCKING) < frame.length) {
+            if (countRead(downlink.read(frame, 0, frame.length, AudioRecord.READ_NON_BLOCKING)) < frame.length) {
                 return;
             }
         }
