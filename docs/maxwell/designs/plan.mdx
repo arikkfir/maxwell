@@ -1,0 +1,132 @@
+---
+title: Maxwell plan
+description: What Maxwell does today, what is still missing in calls, and which features come next, in order.
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge text="As of 28 Dec 2026" variant="note" /> · calls: [KFIRS-816](https://cobranch.app/kfirs/issues/KFIRS-816)
+
+Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feature the first plan rated hardest, work: a call on the Pixel is answered at the Mac and held through its speakers and microphone. Messages, notifications and the clipboard are not started.
+
+| Feature                          | State                                                               |
+|----------------------------------|---------------------------------------------------------------------|
+| Calls: talk through the Mac      | 🟢 Works on real calls, both directions                             |
+| Calls: answer, decline, hang up  | 🟢 Works, from a banner and the menu bar                            |
+| Calls: dial from the Mac         | ⚪ Next, [KFIRS-818](https://cobranch.app/kfirs/issues/KFIRS-818)   |
+| Calls: everyday use, no cable    | ⚪ After it, [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
+| Copy and paste                   | ⚪ Not started                                                      |
+| Notifications                    | ⚪ Not started                                                      |
+| SMS and RCS                      | ⚪ Not started                                                      |
+
+## How it works today
+
+Nothing is installed on the Pixel. The Mac starts a small agent on it over adb, with the shell user's privileges, and that one connection carries the call's audio and its controls. The Mac's Bluetooth is never involved, so its keyboard and mouse are never disturbed. Details are in [Calls on the Mac](./calls.mdx).
+
+```mermaid
+flowchart LR
+  far["Far end"] <-->|cellular| pixel
+  subgraph pixel["Pixel 11 Pro XL"]
+    agent["Maxwell agent<br/>shell user, started over adb"]
+  end
+  subgraph mac["MacBook Pro"]
+    app["Maxwell<br/>menu bar, ringing banner"]
+    audio["Whatever speaker and<br/>microphone are selected"]
+  end
+  agent <-->|"adb: call audio, call state,<br/>answer, decline, hang up"| app
+  app <--> audio
+```
+
+## What was accomplished
+
+```mermaid
+timeline
+  title 28 December 2026
+  Spike 1 : Bluetooth hands-free through macOS : control works, audio refused
+  Spike 2 : Call audio as the shell user : works on the Pixel
+  Slice 1 : Talk through the Mac : merged
+  Slice 2 : Answer, decline and hang up from the Mac : merged
+```
+
+| Step | What it showed | Result |
+|------|----------------|--------|
+| Bluetooth hands-free probe, [KFIRS-812](https://cobranch.app/kfirs/issues/KFIRS-812) | macOS gives another app the call's controls, and refuses it the voice link | ❌ Route ruled out |
+| Call audio probe, [KFIRS-813](https://cobranch.app/kfirs/issues/KFIRS-813) | The shell user may read and feed a cellular call's audio on Android 17 | ✅ Route chosen |
+| Slice 1, [KFIRS-815](https://cobranch.app/kfirs/issues/KFIRS-815) | A three-minute call with a person, heard and spoken only at the Mac, the Pixel silent | 🟢 Merged |
+| Slice 2, [KFIRS-817](https://cobranch.app/kfirs/issues/KFIRS-817) | An incoming call declined, and another answered, from the banner; the caller's number shown | 🟢 Merged |
+
+Also in place: one command, `./run.sh`, rebuilds both halves and starts Maxwell; the audio follows whichever speaker and microphone macOS has selected.
+
+## What changed from the first plan
+
+| First plan, 27 December | Now | Why |
+|-------------------------|-----|-----|
+| The Mac poses as a Bluetooth hands-free kit | Call audio travels over adb, from an agent on the Pixel | macOS refuses the voice link, and a Bluetooth stack of our own risks the keyboard and mouse |
+| A USB Bluetooth adapter as the fallback | Not needed | The adb route works |
+| A Kotlin companion app on the Pixel | No app yet: an agent the Mac starts | The shell user has the privileges calls need, and an installed app does not |
+| A link of our own, paired by QR code | adb is the link, so far | It was enough for calls. The other features decide whether a second link is needed |
+| Calls last | Calls first | The biggest unknown was settled before anything was built on it |
+
+## Remaining gaps in calls
+
+| Gap | State | Where |
+|-----|-------|-------|
+| Only tried over the USB cable, never over Wi-Fi | ❓ | [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
+| Started by hand in a terminal, and exits when it loses the phone | 🔴 | [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
+| Wireless debugging turns off when the Pixel restarts | 🔴 | [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
+| The audio's delay was never measured | ❓ | [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
+| A call can't be started from the Mac | 🔴 | [KFIRS-818](https://cobranch.app/kfirs/issues/KFIRS-818) |
+| The banner shows a number, not the contact's name | 🔴 | [KFIRS-818](https://cobranch.app/kfirs/issues/KFIRS-818), which brings the contacts |
+| A late or repeated click can press a call key after the call is gone | ⚠️ Never seen | [KFIRS-834](https://cobranch.app/kfirs/issues/KFIRS-834) |
+| WhatsApp and other app calls | ❓ Unproven, cellular calls only | No issue yet |
+| An emergency call stays on the phone by design | ❓ Not tested, and not safely testable | [Calls on the Mac](./calls.mdx) |
+
+## What comes next
+
+```mermaid
+flowchart LR
+  dial["1 · Dial from the Mac<br/>contacts, dialpad, tel: links"] --> daily["2 · Everyday use<br/>Wi-Fi, Login Items, reconnect"]
+  daily --> clip["3 · Copy and paste"]
+  clip --> notif["4 · Notifications"]
+  notif --> msg["5 · SMS and RCS"]
+  msg --> finish["6 · Finishing touches<br/>installer, About page"]
+```
+
+| # | Feature | Done when | Issue |
+|---|---------|-----------|-------|
+| 1 | Dial from the Mac | A contact picked, a number typed or a `tel:` link clicked is dialled by the Pixel and held through the Mac | [KFIRS-818](https://cobranch.app/kfirs/issues/KFIRS-818) |
+| 2 | Everyday use | Maxwell starts at login, finds the Pixel over Wi-Fi, and recovers from sleep and restarts by itself | [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
+| 3 | Copy and paste | Copy on one, paste on the other, text and images, both ways | To be filed |
+| 4 | Notifications | The Pixel's notifications show as macOS banners with their buttons, filtered by rules | To be filed |
+| 5 | SMS and RCS | Conversations are read and answered in a native window, without the Google Messages website | To be filed |
+| 6 | Finishing touches | An installer, [KFIRS-824](https://cobranch.app/kfirs/issues/KFIRS-824), and an About page, [KFIRS-825](https://cobranch.app/kfirs/issues/KFIRS-825) | Filed |
+
+The agent that calls use already runs with the privileges the clipboard needs, which is why copy and paste comes first of the three.
+
+## How the remaining features are expected to work
+
+None of this is built or tried on the owner's devices yet.
+
+| Feature | Approach | Main risk | Way around it |
+|---------|----------|-----------|---------------|
+| Copy and paste | The agent reads and sets the Pixel's clipboard as the shell user, the way scrcpy does | Android tightens shell access | A "Copy to Mac" share target, which needs an installed app |
+| Notifications | A notification listener on the Pixel, and a rule engine on the Mac that decides what shows | A listener needs an installed app, the first thing that does | Installed over adb, which Google's developer verification exempts |
+| SMS and RCS | libgm, the open-source library that speaks the Google Messages protocol, behind a native window | The protocol is unofficial and Google may change it | The helper updates by itself; SMS falls back to Android's own APIs |
+
+## Decisions that stand
+
+| Decision | What it sets |
+|----------|--------------|
+| The Mac's keyboard and mouse never disconnect, at any stage | Nothing takes over the Mac's Bluetooth radio, tests included |
+| Personal use only | Licences such as libgm's AGPL are no obstacle |
+| Developer options and wireless debugging are fine | The agent may run as the shell user |
+| The same Wi-Fi network is enough | No tunnel, no server |
+| A free Apple account | Maxwell is built and signed locally |
+| Maxwell follows the selected speaker and microphone | The audio engine never pins a device |
+
+## Open questions
+
+- Does a call's audio hold up over Wi-Fi, and how late does it arrive?
+- Can wireless debugging be turned back on after the Pixel restarts without the cable?
+- Can WhatsApp calls be carried the same way?
+- Do the remaining features need an installed app and a link of their own, or can adb carry them too?
