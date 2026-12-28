@@ -160,9 +160,9 @@ public final class Agent {
         } catch (IOException e) {
             log("Reading from the Mac ended: " + describe(e));
         }
-        // A connection over Wi-Fi can die without closing. The call goes back to the phone at once,
-        // and shutting the socket frees a thread that waits to write to a Mac that is gone.
-        closeActiveCallAudio();
+        // A connection over Wi-Fi can die without closing. Shutting the socket frees a thread that
+        // waits to write to a Mac that is gone. That thread alone closes the call's audio, within a
+        // frame of this one ending, because closing it from here could cut into its read or write.
         try {
             socket.shutdownInput();
             socket.shutdownOutput();

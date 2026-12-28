@@ -36,6 +36,7 @@ final class CallAudio implements AutoCloseable {
 
     private final AudioManager audioManager;
     private final AudioRecord downlink;
+    private final byte[] waitingFrame = new byte[FRAME_BYTES];
     private final AudioTrack uplink;
     private final AudioTimestamp downlinkTimestamp = new AudioTimestamp();
     private long readDownlinkSampleCount;
@@ -124,13 +125,21 @@ final class CallAudio implements AutoCloseable {
      * whether it did. The agent uses it to skip a frame when the recorder has fallen behind.
      */
     boolean readWaitingDownlink(byte[] frame) {
-        int readByteCount = countRead(downlink.read(frame, 0, frame.length, AudioRecord.READ_NON_BLOCKING));
+        // Read aside first: a read that fails midway must leave the caller's frame whole.
+        int readByteCount = countRead(downlink.read(waitingFrame, 0, frame.length, AudioRecord.READ_NON_BLOCKING));
         if (readByteCount > 0 && readByteCount < frame.length) {
             // Part of a frame was waiting and is now taken: the rest completes it, so no sample is lost.
-            return countRead(downlink.read(frame, readByteCount, frame.length - readByteCount, AudioRecord.READ_BLOCKING))
-                    == frame.length - readByteCount;
+            int restByteCount = countRead(downlink.read(waitingFrame, readByteCount, frame.length - readByteCount, AudioRecord.READ_BLOCKING));
+            readByteCount = restByteCount < 0 ? restByteCount : readByteCount + restByteCount;
         }
-        return readByteCount == frame.length;
+        if (readByteCount < 0) {
+            log("Reading ahead in the call's audio failed with code " + readByteCount + ".");
+        }
+        if (readByteCount != frame.length) {
+            return false;
+        }
+        System.arraycopy(waitingFrame, 0, frame, 0, frame.length);
+        return true;
     }
 
     private int countRead(int readByteCount) {
