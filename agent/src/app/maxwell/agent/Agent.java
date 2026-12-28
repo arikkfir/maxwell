@@ -119,6 +119,12 @@ public final class Agent {
             return;
         }
         socket.setSoTimeout(SILENCE_TIMEOUT_MILLIS);
+        // A place asked for over an earlier connection must not keep this one's call off the Mac.
+        callOnPhone = false;
+        macAskedForCall = false;
+        // Whether the call in progress was seen as a cellular call. The audio mode says so only until
+        // the agent gives a call back to the phone, which may leave the mode at normal.
+        boolean cellularCallSeen = false;
         ArrayBlockingQueue<byte[]> uplinkFrames = new ArrayBlockingQueue<>(UPLINK_QUEUED_FRAME_COUNT);
         Thread reader = new Thread(() -> readUplink(socket, input, output, uplinkFrames), "uplink-reader");
         reader.start();
@@ -132,15 +138,19 @@ public final class Agent {
                     // A place asked for while no cellular call runs must not keep the next call off the Mac.
                     callOnPhone = false;
                     macAskedForCall = false;
+                    cellularCallSeen = false;
                 }
                 int audioMode = audioManager.getMode();
-                if (audioMode == AudioManager.MODE_IN_CALL && !callControl.inEmergencyCall()) {
+                cellularCallSeen = cellularCallSeen || (audioMode == AudioManager.MODE_IN_CALL && callActive());
+                if (cellularCallSeen && !callControl.inEmergencyCall()) {
                     if (!callOnPhone) {
                         bridgeCall(output, uplinkFrames, reader);
                     }
                     waitForCallEnd(output, reader);
                 }
-                logUnbridgedCall(audioMode);
+                if (!cellularCallSeen) {
+                    logUnbridgedCall(audioMode);
+                }
                 Thread.sleep(IDLE_POLL_MILLIS);
             }
         } catch (InterruptedException e) {
