@@ -45,8 +45,8 @@ final class CallBanner: NSObject {
             RunLoop.main.add(durationTimer, forMode: .common)
             self.durationTimer = durationTimer
         }
-        if callOnMac && !self.callOnMac {
-            // The Mac's audio starts unmuted each time the call comes to it.
+        if callOnMac != self.callOnMac {
+            // The Mac's audio starts unmuted each time the call comes to it, and Maxwell never mutes the Pixel's microphone.
             microphoneMuted = false
         }
         self.callOnMac = callOnMac
