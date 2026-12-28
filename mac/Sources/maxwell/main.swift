@@ -1,4 +1,5 @@
 import Foundation
+import MaxwellWire
 
 // maxwell: the Mac's side of Maxwell. For now it does one thing: while a cellular call is
 // active on the Pixel, it plays the call on the Mac's speakers and sends the Mac's microphone
@@ -94,11 +95,11 @@ private final class Session {
         }
     }
 
-    private func handle(_ message: AgentLink.Message) {
+    private func handle(_ message: Wire.Message) {
         switch message {
         case .hello(let protocolVersion, let agentSampleRate):
-            guard protocolVersion == AgentLink.protocolVersion else {
-                log("The agent speaks protocol \(protocolVersion), this maxwell speaks \(AgentLink.protocolVersion).")
+            guard protocolVersion == Wire.protocolVersion else {
+                log("The agent speaks protocol \(protocolVersion), this maxwell speaks \(Wire.protocolVersion).")
                 stop(exitCode: 1)
             }
             sampleRate = Double(agentSampleRate)

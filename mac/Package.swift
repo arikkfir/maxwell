@@ -5,6 +5,8 @@ let package = Package(
     name: "maxwell",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "maxwell", path: "Sources/maxwell")
+        .target(name: "MaxwellWire", path: "Sources/MaxwellWire"),
+        .executableTarget(name: "maxwell", dependencies: ["MaxwellWire"], path: "Sources/maxwell"),
+        .testTarget(name: "MaxwellWireTests", dependencies: ["MaxwellWire"], path: "Tests/MaxwellWireTests"),
     ]
 )
