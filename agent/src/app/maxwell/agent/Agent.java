@@ -476,12 +476,7 @@ public final class Agent {
 
     // The audio mode can't tell: while the agent holds CALL_REDIRECT, it stays there after the call.
     private boolean callActive() {
-        try {
-            return telephonyManager.getCallState() != TelephonyManager.CALL_STATE_IDLE;
-        } catch (RuntimeException e) {
-            log("Could not read the call state (" + describe(e) + "), treating the call as ended.");
-            return false;
-        }
+        return callControl.state() != CallControl.STATE_IDLE;
     }
 
     // The mute outlives a killed agent, and nothing else would clear it.

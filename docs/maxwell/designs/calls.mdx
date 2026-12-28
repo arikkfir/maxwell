@@ -444,4 +444,4 @@ On 2026-12-28, on a Pixel 11 Pro XL with Android 17 and a Mac with macOS 27.2.1,
 | Does telecom let the shell user answer and end calls, and does the listener deliver the number? The key presses are the fallback. | The first run of slice 2 with an incoming call |
 | Does `CALL_REDIRECT` alone take the Pixel's microphone out of the call? The mute works from the shell user, so the two were never told apart. | A call with the mute left out |
 | Does the network merge two calls into a conference, and does the call's audio stay on the Mac while calls are held and swapped? | A test with two real calls |
-| Can an app's call, such as WhatsApp's or Meet's, be carried? Today it rings and is answered at the Mac, and its audio stays on the phone. | [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836) |
+| Can an app's call, such as WhatsApp's or Meet's, be carried? Today Maxwell leaves it alone: the agent asks each SIM for its call state, which an app's call does not change, because the phone's overall call state counts such calls too. | [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836) |
