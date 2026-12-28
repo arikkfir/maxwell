@@ -359,6 +359,7 @@ public final class Agent {
             int queuedFrameCountSum = 0;
             int skippedFrameCount = 0;
             long backlogMillisSum = 0;
+            int peakDownlinkLevel = 0;
             for (long frameCount = 0; reader.isAlive(); frameCount++) {
                 if (frameCount % CALL_STATE_CHECK_FRAME_COUNT == 0) {
                     reportCallState(output);
@@ -366,6 +367,7 @@ public final class Agent {
                         log("The call ended.");
                         break;
                     }
+                    callAudio.keepRedirected();
                 }
                 if (callOnPhone) {
                     log("The call moves to the phone.");
@@ -384,6 +386,10 @@ public final class Agent {
                         && callAudio.readWaitingDownlink(downlinkFrame)) {
                     skippedFrameCount++;
                 }
+                for (int byteIndex = 0; byteIndex + 1 < readByteCount; byteIndex += 2) {
+                    peakDownlinkLevel = Math.max(peakDownlinkLevel,
+                            Math.abs((downlinkFrame[byteIndex + 1] << 8) | (downlinkFrame[byteIndex] & 0xff)));
+                }
                 Wire.write(output, Wire.TYPE_DOWNLINK_FRAME, downlinkFrame, readByteCount);
                 queuedFrameCountSum += uplinkFrames.size();
                 uplinkRefilling = uplinkFrames.isEmpty() || (uplinkRefilling && uplinkFrames.size() < UPLINK_REFILL_FRAME_COUNT);
@@ -400,7 +406,9 @@ public final class Agent {
                             + " underruns so far.");
                     log("Downlink, last " + AUDIO_REPORT_FRAME_COUNT + " frames: "
                             + (backlogMillisSum / AUDIO_REPORT_FRAME_COUNT) + " ms waited in the phone's recorder on average, "
-                            + skippedFrameCount + " skipped to catch up.");
+                            + skippedFrameCount + " skipped to catch up, loudest sample " + peakDownlinkLevel
+                            + " of 32768, audio mode " + audioManager.getMode() + ".");
+                    peakDownlinkLevel = 0;
                     skippedFrameCount = 0;
                     backlogMillisSum = 0;
                     silentFrameCount = 0;

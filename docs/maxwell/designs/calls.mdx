@@ -94,7 +94,7 @@ sequenceDiagram
 - **Delay**: every queue on the way is short, because a queue that fills once stays full for the rest of the call: at most 160 ms waiting to play on the Mac, 80 ms in the Pixel's uplink buffer, 120 ms of the Mac's frames at the agent. The two outer ones were 80 and 60 ms until calls ran over Wi-Fi, which delivers frames in bursts: up to a seventh of them were dropped or missing, and the voice broke up. The agent also lets its queue fill to two frames after it ran dry, as the cushion for the next gap. The first calls ran with 200 ms queues and had a delay of about half a second.
 - **The Mac's microphone** is read through a sink node, which gets each few milliseconds as the hardware delivers them. A tap on the input handed it over 100 ms at a time, as measured in a call, and the far end heard that as delay and gaps.
 - **Echo**: the Mac plays the far end on its speakers next to its microphone. `maxwell` runs its audio through Apple's voice processing, which cancels that echo.
-- **Quiet phone**: the `CALL_REDIRECT` audio mode takes the earpiece and the microphone out of the call. The agent also mutes the microphone, as a second guard.
+- **Quiet phone**: the `CALL_REDIRECT` audio mode takes the earpiece and the microphone out of the call. The agent also mutes the microphone, as a second guard. The phone sets its own audio mode again whenever its calls change, as when a second one rings, which turns the far end down at the Mac, so the agent looks at the mode five times a second and takes it back.
 
 ### The wire
 

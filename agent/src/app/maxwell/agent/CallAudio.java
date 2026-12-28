@@ -115,6 +115,27 @@ final class CallAudio implements AutoCloseable {
                 + audioManager.isMicrophoneMute() + ".");
     }
 
+    /**
+     * Takes the call's audio again when the phone took it back, and says whether it had to. The
+     * phone sets its own audio mode whenever its calls change, as when a second one rings, which
+     * puts its earpiece and microphone back into the call and turns the far end down.
+     */
+    synchronized boolean keepRedirected() {
+        if (closed || !redirected || audioManager.getMode() == AudioManager.MODE_CALL_REDIRECT) {
+            return false;
+        }
+        int foundAudioMode = audioManager.getMode();
+        audioManager.setMode(AudioManager.MODE_CALL_REDIRECT);
+        try {
+            audioManager.setMicrophoneMute(true);
+        } catch (RuntimeException e) {
+            log("Could not mute the phone's microphone, relying on the audio mode: " + describe(e));
+        }
+        log("The phone took the call's audio back (audio mode " + foundAudioMode + "): taken over again, audio mode "
+                + audioManager.getMode() + ", microphone muted " + audioManager.isMicrophoneMute() + ".");
+        return true;
+    }
+
     /** Reads one frame of the far end's voice, blocking until the modem delivers it. */
     int readDownlink(byte[] frame) {
         return countRead(downlink.read(frame, 0, frame.length, AudioRecord.READ_BLOCKING));
