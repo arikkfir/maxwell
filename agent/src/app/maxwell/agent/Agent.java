@@ -227,7 +227,8 @@ public final class Agent {
                     log("Uplink, last " + AUDIO_REPORT_FRAME_COUNT + " frames: " + silentFrameCount
                             + " had nothing from the Mac, the phone's buffer refused " + refusedFrameCount + ", "
                             + (queuedFrameCountSum * CallAudio.FRAME_MILLIS / AUDIO_REPORT_FRAME_COUNT)
-                            + " ms waited at the agent on average.");
+                            + " ms waited at the agent on average, " + callAudio.uplinkUnderrunCount()
+                            + " underruns so far.");
                     silentFrameCount = 0;
                     refusedFrameCount = 0;
                     queuedFrameCountSum = 0;

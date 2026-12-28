@@ -128,6 +128,11 @@ final class CallAudio implements AutoCloseable {
         }
     }
 
+    /** How many times, since the call's audio was taken over, the uplink ran out of audio to play. */
+    int uplinkUnderrunCount() {
+        return uplink.getUnderrunCount();
+    }
+
     /** Plays one frame into the call, without waiting: the downlink is the only clock. */
     int writeUplink(byte[] frame) {
         return uplink.write(frame, 0, frame.length, AudioTrack.WRITE_NON_BLOCKING);
