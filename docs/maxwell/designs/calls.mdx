@@ -308,7 +308,7 @@ sequenceDiagram
   participant M as maxwell
   participant A as Agent
   participant L as Pixel's call log
-  O->>M: Recent Calls…
+  O->>M: Recent Calls, More…
   M->>A: list calls
   A->>L: content query, the newest 50
   A->>M: call record, once for each call, then call records end
@@ -319,6 +319,7 @@ sequenceDiagram
 
 - **Reading**: `RecentCalls` runs Android's `content` command on the call log, as `Contacts` does on the contacts, and sends the newest 50 calls, newest first. A row that cannot be read is left out, and a list whose query failed is not sent.
 - **Showing**: `CallHistoryWindow` names each number from the contacts, marks missed calls in red, and can show them alone. Call Back dials the row's number through the same confirmed path as the dial window. A caller who withheld the number cannot be called back.
+- **In the menu**: "Recent Calls" in Maxwell's menu is a submenu of the last ten calls, each with who, how it went and when. Choosing one calls its number back, and "More…" opens the window.
 - **Staying current**: `maxwell` asks at each opening of the window, whenever it connects to the phone, and two seconds after every call ends, when the phone has written the call into its log.
 
 ## Design of slice 11

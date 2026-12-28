@@ -13,7 +13,10 @@ final class MenuBar: NSObject {
     private let endCallItem = NSMenuItem(title: "Hang up", action: #selector(endCall), keyEquivalent: "")
     private let moveCallItem = NSMenuItem(title: "Move to Pixel", action: #selector(moveCall), keyEquivalent: "")
     private let dialItem = NSMenuItem(title: "Call…", action: #selector(openDialWindow), keyEquivalent: "")
-    private let callHistoryItem = NSMenuItem(title: "Recent Calls…", action: #selector(openCallHistory), keyEquivalent: "")
+    private let callHistoryItem = NSMenuItem(title: "Recent Calls", action: nil, keyEquivalent: "")
+    // The menu shows this many of the phone's recent calls, and the window shows them all.
+    private static let menuCallRecordCount = 10
+    private var callRecords = [CallRecord]()
     private let opensAtLoginItem = NSMenuItem(title: "Open at Login", action: #selector(toggleOpensAtLogin), keyEquivalent: "")
     private let phoneLinksItem = NSMenuItem(title: "Open Phone Number Links with Maxwell", action: #selector(becomePhoneLinkApp), keyEquivalent: "")
     private let onAnswer: () -> Void
@@ -109,6 +112,8 @@ final class MenuBar: NSObject {
             menu.addItem(item)
         }
         stateItem.isEnabled = false
+        callHistoryItem.submenu = NSMenu()
+        callHistoryItem.submenu?.autoenablesItems = false
         menu.delegate = self
         statusItem.menu = menu
         show(.idle, ringingNumber: "")
@@ -255,6 +260,7 @@ final class MenuBar: NSObject {
     /// Takes the phone's recent calls, newest first, and puts up a notice when the call that just
     /// rang unanswered is among them as missed. Call it on the main thread.
     func noteCallRecords(_ callRecords: [CallRecord]) {
+        self.callRecords = callRecords
         guard callState == .idle, let newMissedCall = missedCallWatch.missedCall(in: callRecords, at: Date()) else { return }
         missedCall = newMissedCall
         show(callState, ringingNumber: ringingNumber)
@@ -351,6 +357,37 @@ final class MenuBar: NSObject {
         onOpenCallHistory()
     }
 
+    // The phone's last calls, newest first, each of which calls its number back, and the window of them all.
+    private func showRecentCalls() {
+        guard let recentCallsMenu = callHistoryItem.submenu else { return }
+        recentCallsMenu.removeAllItems()
+        for callRecord in callRecords.prefix(Self.menuCallRecordCount) {
+            let party = contactBook.name(forNumber: callRecord.number) ?? callRecord.number
+            let item = NSMenuItem(title: party.isEmpty ? "Unknown caller" : party, action: #selector(callBackRecentCall(_:)), keyEquivalent: "")
+            item.subtitle = CallHistoryWindow.detailText(callRecord)
+            item.target = self
+            // A caller who withheld the number cannot be called back, and the phone dials only when it is idle.
+            let dialableNumber = ContactBook.dialableNumber(callRecord.number)
+            item.representedObject = dialableNumber
+            item.isEnabled = dialableNumber != nil && phoneConnected && callState == .idle
+            recentCallsMenu.addItem(item)
+        }
+        if callRecords.isEmpty {
+            let emptyItem = NSMenuItem(title: phoneConnected ? "No recent calls" : "Looking for the Pixel…", action: nil, keyEquivalent: "")
+            emptyItem.isEnabled = false
+            recentCallsMenu.addItem(emptyItem)
+        }
+        recentCallsMenu.addItem(.separator())
+        let moreItem = NSMenuItem(title: "More…", action: #selector(openCallHistory), keyEquivalent: "")
+        moreItem.target = self
+        recentCallsMenu.addItem(moreItem)
+    }
+
+    @objc private func callBackRecentCall(_ item: NSMenuItem) {
+        guard let number = item.representedObject as? String, phoneConnected, callState == .idle else { return }
+        onCallBack(number)
+    }
+
     @objc private func toggleOpensAtLogin() {
         InstalledApp.setOpensAtLogin(!InstalledApp.opensAtLogin)
         showInstalledAppState()
@@ -377,5 +414,6 @@ extension MenuBar: NSMenuDelegate {
     // Both ticks can change outside Maxwell, in System Settings or by another app, so each opening reads them again.
     func menuNeedsUpdate(_ menu: NSMenu) {
         showInstalledAppState()
+        showRecentCalls()
     }
 }
