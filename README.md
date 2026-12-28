@@ -25,9 +25,9 @@ goes into the call.
 
 1. On the Pixel, turn on Developer options and USB debugging (or Wireless debugging, paired with
    the Mac), and check that `adb devices` lists it as `device`.
-2. Build the agent: `agent/build.sh` (needs a JDK and an Android SDK in `ANDROID_HOME`).
-3. Run the Mac tool, which builds it first, and leave it running:
-   `swift run -c release --package-path mac maxwell --agent agent/build/maxwell-agent.jar`.
+2. Once, install a JDK and an Android SDK with `platforms;android-36` and `build-tools;36.0.0`,
+   and set `ANDROID_HOME` to the SDK.
+3. Run `./run.sh`, which rebuilds the agent and the Mac tool and starts Maxwell. Leave it running.
 4. Make a call on the Pixel, or answer one from the Mac. Stop `maxwell` from its menu, or with
    Control-C.
 
