@@ -251,8 +251,8 @@ sequenceDiagram
   L->>O: acts on 1
 ```
 
-- **On the Pixel's call screen**: a line on today's networks takes a key as a signal from the phone, not as a sound, and Android lets only the phone's call screen send one. So the agent asks telecom to show that screen with its keypad open, wakes the display and types the key with `input`, one key at a time on a thread of its own, so the voice does not wait.
-- **No call, no key**: the agent types only while a call is active and telecom showed the call screen, so a key never lands in another app.
+- **On the Pixel's call screen**: a line on today's networks takes a key as a signal from the phone, not as a sound, and Android lets only the phone's call screen send one. So the agent wakes the display, asks telecom to show that screen with its keypad open, waits until a window of the phone app has the focus, and types the key with `input`. Keys go one at a time on a thread of their own, so the voice does not wait.
+- **No call, no key**: the agent types only while a call is active and the phone app is in front within a second and a half, so a key never lands in another app. What was in front instead goes to the log.
 - **The first try sent tones**: `maxwell` played each key's pair of tones into the call's audio. In Boss's test a call center's menu ignored all five presses: the voice codec smears a tone.
 - **Only on the Mac**: with the call on the Pixel the keypad button is off, and the phone's own keypad serves.
 - Which key was pressed is never logged, since keys spell PINs and account numbers.

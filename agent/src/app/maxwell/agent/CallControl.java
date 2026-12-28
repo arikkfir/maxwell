@@ -11,7 +11,10 @@ import android.telecom.TelecomManager;
 import android.telephony.PhoneStateListener;
 import android.telephony.TelephonyManager;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -33,6 +36,9 @@ final class CallControl {
     // In the order of Android's key codes, which count on from that of 0.
     private static final String KEYPAD_KEYS = "0123456789*#";
     private static final int KEYCODE_0 = 7;
+    private static final String FOCUS_MARK = "mCurrentFocus=";
+    private static final int CALL_SCREEN_TRY_COUNT = 15;
+    private static final int CALL_SCREEN_POLL_MILLIS = 100;
     // What a dialler accepts: digits, the keypad's symbols, and the pause and wait marks.
     private static final Pattern DIALABLE_NUMBER = Pattern.compile("\\+?[0-9*#,;]{1,40}");
 
@@ -125,15 +131,49 @@ final class CallControl {
             log("Asked to press a keypad key, but it is no such key or no call is active.");
             return;
         }
+        // A sleeping display shows the call screen only once it is awake.
+        pressKey("the wake key", KEYCODE_WAKEUP);
+        String windowInFront;
         try {
             telecomManager.showInCallScreen(true);
-        } catch (RuntimeException e) {
-            // Typed anyway, the key would land in whatever app is in front.
-            log("Telecom refused to show the call screen (" + describe(e) + "): pressed no key.");
+            windowInFront = waitForCallScreenInFront(telecomManager.getDefaultDialerPackage());
+        } catch (RuntimeException | IOException e) {
+            log("Could not show the call screen (" + describe(e) + "): pressed no key.");
+            return;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             return;
         }
-        pressKey("a keypad key", KEYCODE_WAKEUP, String.valueOf(KEYCODE_0 + keyIndex));
+        if (windowInFront != null) {
+            // Typed anyway, the key would land in that window.
+            log("The call screen did not come to the front, " + windowInFront + " is there: pressed no key.");
+            return;
+        }
+        pressKey("a keypad key", String.valueOf(KEYCODE_0 + keyIndex));
         log("Pressed a keypad key on the call screen.");
+    }
+
+    // Telecom only starts the call screen, so the key waits until a window of the phone app has the
+    // focus. Answers null once it has, or what has the focus instead when the wait ran out.
+    private static String waitForCallScreenInFront(String phoneAppPackage) throws IOException, InterruptedException {
+        String windowInFront = "no window";
+        for (int tryCount = 0; tryCount < CALL_SCREEN_TRY_COUNT; tryCount++) {
+            Process dump = new ProcessBuilder("dumpsys", "window", "displays").redirectErrorStream(true).start();
+            try (BufferedReader lines = new BufferedReader(new InputStreamReader(dump.getInputStream(), StandardCharsets.UTF_8))) {
+                for (String line = lines.readLine(); line != null; line = lines.readLine()) {
+                    int focusIndex = line.indexOf(FOCUS_MARK);
+                    if (focusIndex >= 0) {
+                        windowInFront = line.substring(focusIndex + FOCUS_MARK.length());
+                    }
+                }
+            }
+            dump.waitFor();
+            if (phoneAppPackage != null && windowInFront.contains(" " + phoneAppPackage + "/")) {
+                return null;
+            }
+            Thread.sleep(CALL_SCREEN_POLL_MILLIS);
+        }
+        return windowInFront;
     }
 
     /**
