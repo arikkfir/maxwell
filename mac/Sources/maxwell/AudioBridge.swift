@@ -126,9 +126,9 @@ final class AudioBridge {
             ? "Bluetooth" : transportType == kAudioDeviceTransportTypeUSB ? "USB"
             : transportType == kAudioDeviceTransportTypeBuiltIn ? "built in"
             : transportType == kAudioDeviceTransportTypeAggregate ? "aggregate" : "other (\(transportType))"
-        let sampleCount = number(kAudioDevicePropertyLatency) + number(kAudioDevicePropertySafetyOffset) + number(kAudioDevicePropertyBufferFrameSize)
+        let sampleCount = number(kAudioDevicePropertyLatency) + number(kAudioDevicePropertySafetyOffset) + number(kAudioDevicePropertyBufferFrameSize, scope: kAudioObjectPropertyScopeGlobal)
         let millis = sampleRate > 0 ? Int(Double(sampleCount) * 1000 / sampleRate) : -1
-        log("Output device: \(transport), \(Int(sampleRate)) Hz, \(millis) ms of its own delay (latency \(number(kAudioDevicePropertyLatency)), safety offset \(number(kAudioDevicePropertySafetyOffset)), buffer \(number(kAudioDevicePropertyBufferFrameSize)) samples).")
+        log("Output device: \(transport), \(Int(sampleRate)) Hz, \(millis) ms of its own delay (latency \(number(kAudioDevicePropertyLatency)), safety offset \(number(kAudioDevicePropertySafetyOffset)), buffer \(number(kAudioDevicePropertyBufferFrameSize, scope: kAudioObjectPropertyScopeGlobal)) samples).")
     }
 
     func stop() {
