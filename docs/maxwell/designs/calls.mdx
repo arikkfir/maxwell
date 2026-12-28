@@ -5,7 +5,7 @@ description: Maxwell carries a phone call's audio between the Pixel and the Mac 
 
 import { Badge } from '@astrojs/starlight/components';
 
-<Badge text="Slices 1 and 2 work, slices 3 and 4 in progress" variant="caution" /> · [KFIRS-816](https://cobranch.app/kfirs/issues/KFIRS-816)
+<Badge text="Slices 1 and 2 work, slices 3 to 7 await their test in real calls" variant="caution" /> · [KFIRS-816](https://cobranch.app/kfirs/issues/KFIRS-816)
 
 A call's audio leaves the Pixel through Android's call audio interception, travels to the Mac inside an adb connection over Wi-Fi, and plays on the Mac's speakers. The Mac's microphone travels back the same way. The Mac's Bluetooth is never involved.
 
@@ -163,7 +163,7 @@ sequenceDiagram
 - **Confirmed numbers only**: nothing is dialled until the owner picks a row. The agent dials only text that is a phone number, and only while the phone has no call.
 - **The ringing banner** shows a contact's name when the ringing number's last nine digits match one of its numbers.
 - **`tel:` links** need Maxwell to be an app that macOS can name for them, which slice 4 makes it.
-- **Tones during a call**, for a menu that asks to press 1, are not sent from the Mac yet.
+- **Tones during a call**, for a menu that asks to press 1, came later, in slice 7.
 
 ## Design of slice 4
 
