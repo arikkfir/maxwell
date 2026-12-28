@@ -119,7 +119,7 @@ final class CallBanner: NSObject {
             return
         }
         guard let panel else { return }
-        let keyButtons = KeyTone.keys.map { key -> NSButton in
+        let keyButtons = Wire.keypadKeys.map { key -> NSButton in
             let button = NSButton(title: String(key), target: self, action: #selector(pressKey(_:)))
             button.bezelStyle = .rounded
             button.font = .systemFont(ofSize: 16, weight: .medium)

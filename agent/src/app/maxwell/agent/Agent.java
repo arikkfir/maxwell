@@ -19,6 +19,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -57,6 +59,12 @@ public final class Agent {
     private int unbridgedCallPollCount;
     private final AtomicReference<CallAudio> activeCallAudio = new AtomicReference<>();
     private final byte[] token;
+    private final ExecutorService keyPresses = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "key presses");
+        // Must not keep an agent alive that is ending.
+        thread.setDaemon(true);
+        return thread;
+    });
 
     private Agent(Context context, String token) {
         this.context = context;
@@ -182,6 +190,10 @@ public final class Agent {
                     log(callOnPhone ? "Asked to move the call to the phone." : "Asked to move the call to the Mac.");
                 } else if (message.type == Wire.TYPE_SILENCE_RINGER) {
                     callControl.silenceRinger();
+                } else if (message.type == Wire.TYPE_PRESS_KEY && message.body.length == 1) {
+                    char key = (char) message.body[0];
+                    // One thread for all keys: a press takes a moment, the voice must not wait for it, and keys keep their order.
+                    keyPresses.execute(() -> callControl.pressKeypadKey(key));
                 } else if (message.type == Wire.TYPE_LIST_CONTACTS) {
                     // On a thread of its own: reading them takes a moment, and an answer must not wait for it.
                     new Thread(() -> sendContacts(output), "contacts").start();

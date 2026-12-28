@@ -77,6 +77,12 @@ final class AgentLink {
         send(Wire.silenceRinger())
     }
 
+    func sendPressKey(_ key: Character) {
+        if let message = Wire.pressKey(key) {
+            send(message)
+        }
+    }
+
     func sendAlive() {
         send(Wire.alive())
     }

@@ -47,7 +47,7 @@ Two spikes settled the route. Their tools and results are in `spikes/`.
 | 4. Everyday reliability | Maxwell starts at login, runs over Wi-Fi and reconnects by itself. `tel:` links open in it. | [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
 | 5. Move a call | A call in progress moves between the Mac and the Pixel from the menu. | [KFIRS-838](https://cobranch.app/kfirs/issues/KFIRS-838) |
 | 6. See the call | A banner shows who the call is with and how long, with mute, move and hang up. | [KFIRS-839](https://cobranch.app/kfirs/issues/KFIRS-839) |
-| 7. Keypad tones | The banner's keypad sends a key's tone into the call, for automated lines. | [KFIRS-840](https://cobranch.app/kfirs/issues/KFIRS-840) |
+| 7. Keypad | The banner's keypad presses a key of the call, for automated lines. | [KFIRS-840](https://cobranch.app/kfirs/issues/KFIRS-840) |
 | 8. Ring on the Mac | A call rings on the Mac, and the Pixel stays quiet while its owner is at the Mac. | [KFIRS-841](https://cobranch.app/kfirs/issues/KFIRS-841) |
 | 9. Pause for a call | Music or a video on the Mac pauses for a call and resumes after it. | [KFIRS-842](https://cobranch.app/kfirs/issues/KFIRS-842) |
 | 10. Recent calls | A window lists the Pixel's recent calls and calls one back. | [KFIRS-843](https://cobranch.app/kfirs/issues/KFIRS-843) |
@@ -245,13 +245,15 @@ sequenceDiagram
   participant A as Agent (Pixel)
   participant L as Automated line
   O->>M: key 1 on the banner's keypad
-  M->>A: uplink frames with the tone of 1 (697 Hz and 1209 Hz), then a gap
-  A->>L: plays them into the call, as it plays the voice
+  M->>A: press key 1
+  A->>A: opens the call screen's keypad and types 1 there
+  A->>L: the Pixel sends the key, as when its owner taps it
   L->>O: acts on 1
 ```
 
-- **In the audio**: `KeyTone` makes each key's standard pair of tones, 160 ms long with an 80 ms gap, and `AudioBridge` sends them in place of the microphone's frames, at the microphone's pace. The agent does not know a key from a voice.
-- **Muted or not**: a muted microphone still paces the frames, which carry silence, so keys work while muted.
+- **On the Pixel's call screen**: a line on today's networks takes a key as a signal from the phone, not as a sound, and Android lets only the phone's call screen send one. So the agent asks telecom to show that screen with its keypad open, wakes the display and types the key with `input`, one key at a time on a thread of its own, so the voice does not wait.
+- **No call, no key**: the agent types only while a call is active and telecom showed the call screen, so a key never lands in another app.
+- **The first try sent tones**: `maxwell` played each key's pair of tones into the call's audio. In Boss's test a call center's menu ignored all five presses: the voice codec smears a tone.
 - **Only on the Mac**: with the call on the Pixel the keypad button is off, and the phone's own keypad serves.
 - Which key was pressed is never logged, since keys spell PINs and account numbers.
 
@@ -351,7 +353,7 @@ This slice has its first part only: where a second call shows.
 | The Pixel is silenced for one call at a time, and only with the owner at the Mac | A call must never be missed because the Mac was on. Telecom's own silencing leaves every setting as it was | Lowering the ring volume or turning Do Not Disturb on while Maxwell is connected, which silences the phone for an owner who walked away and stays wrong after a crash |
 | The Mac keeps no call history of its own | The phone's log is complete, also for calls the Mac never saw, and there is one list to trust | A history file on the Mac, which misses every call from while it slept and would disagree with the phone |
 | Playback is paused with the play/pause key | It reaches any player, in a browser too, and needs one permission | The system's now-playing service, which macOS 15.4 closed to apps without Apple's entitlement, and scripting each player, which asks permission for each one and leaves browsers out |
-| Key tones travel in the call's audio | The agent already plays the Mac's audio into the call, so it needs nothing new on the Pixel. Whether every network and line hears a tone through the voice codec is an open question | Telecom's own key tones, which only the phone's in-call app may send. Pressing the keys of the Pixel's call screen with `input`, which needs that screen in front with its keypad open |
+| Keys are typed on the Pixel's call screen | It needs nothing installed on the Pixel, and the Pixel sends the key as it does for its owner's tap. It lights the Pixel's display, and is unproven with the display off against the ear sensor | Tones in the call's audio, which a call center's menu ignored in a real call. A small app on the Pixel that telecom treats as a call companion, which could send keys with nothing on screen: it is the next step if typing fails, and would also serve a second call's hold and merge |
 | Audio travels inside adb | adb's wireless debugging is paired, authenticated and encrypted, and the Pixel opens no port of its own | A socket of our own on the network, which needs its own pairing and encryption |
 | Our own audio builders, with a context attributed to `com.android.shell` | AudioManager's helpers refuse a caller whose package is not the shell's | The helpers alone |
 | Uncompressed PCM | Simple, and cheap on a home network | Opus, worth it only once Maxwell leaves the home network |
