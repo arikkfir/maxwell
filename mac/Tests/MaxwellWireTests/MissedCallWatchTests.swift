@@ -134,4 +134,49 @@ final class MissedCallWatchTests: XCTestCase {
         XCTAssertNil(watch.missedCall(in: [firstMissedCall], at: ringStartDate.addingTimeInterval(57)))
         XCTAssertTrue(watch.awaitsCallLog(at: ringStartDate.addingTimeInterval(57)))
     }
+
+    func testAnAnsweredCallJustBeforeTheRingDoesNotSettleIt() {
+        var watch = MissedCallWatch()
+        let answeredCall = record(.incoming, secondsAfterRingStart: -30)
+        // The list that follows the answered call, before the same caller rings again.
+        XCTAssertNil(watch.missedCall(in: [answeredCall], at: ringStartDate.addingTimeInterval(-5)))
+        watch.note(.ringing, handledOnMac: false, at: ringStartDate)
+        watch.note(.idle, handledOnMac: false, at: ringStartDate.addingTimeInterval(20))
+        XCTAssertNil(watch.missedCall(in: [answeredCall], at: ringStartDate.addingTimeInterval(22)))
+        XCTAssertTrue(watch.awaitsCallLog(at: ringStartDate.addingTimeInterval(22)))
+        let missedCall = record(.missed, secondsAfterRingStart: 0)
+        XCTAssertEqual(watch.missedCall(in: [missedCall, answeredCall], at: ringStartDate.addingTimeInterval(27)), missedCall)
+    }
+
+    func testACallDeclinedFromTheMacJustBeforeTheRingDoesNotSettleIt() {
+        var watch = MissedCallWatch()
+        watch.note(.ringing, handledOnMac: false, at: ringStartDate.addingTimeInterval(-30))
+        watch.note(.idle, handledOnMac: true, at: ringStartDate.addingTimeInterval(-25))
+        let declinedCall = record(.rejected, secondsAfterRingStart: -30)
+        XCTAssertNil(watch.missedCall(in: [declinedCall], at: ringStartDate.addingTimeInterval(-23)))
+        watch.note(.ringing, handledOnMac: false, at: ringStartDate)
+        watch.note(.idle, handledOnMac: false, at: ringStartDate.addingTimeInterval(20))
+        XCTAssertNil(watch.missedCall(in: [declinedCall], at: ringStartDate.addingTimeInterval(22)))
+        let missedCall = record(.missed, secondsAfterRingStart: 0)
+        XCTAssertEqual(watch.missedCall(in: [missedCall, declinedCall], at: ringStartDate.addingTimeInterval(27)), missedCall)
+    }
+
+    func testARingStillOpenKeepsItsNoticeWhenAnotherRingEnds() {
+        var watch = watchAfterUnansweredRing()
+        // The log is late with the first ring, and a second call rings and is declined on the phone.
+        watch.note(.ringing, handledOnMac: false, at: ringStartDate.addingTimeInterval(40))
+        watch.note(.idle, handledOnMac: false, at: ringStartDate.addingTimeInterval(55))
+        let missedCall = record(.missed, secondsAfterRingStart: 0)
+        let declinedCall = record(.rejected, secondsAfterRingStart: 40)
+        XCTAssertEqual(watch.missedCall(in: [declinedCall, missedCall], at: ringStartDate.addingTimeInterval(57)), missedCall)
+        XCTAssertFalse(watch.awaitsCallLog(at: ringStartDate.addingTimeInterval(57)))
+    }
+
+    func testAnOutgoingCallAfterTheRingKeepsItsNotice() {
+        var watch = watchAfterUnansweredRing()
+        watch.note(.active, handledOnMac: false, at: ringStartDate.addingTimeInterval(25))
+        watch.note(.idle, handledOnMac: false, at: ringStartDate.addingTimeInterval(50))
+        let missedCall = record(.missed, secondsAfterRingStart: 0)
+        XCTAssertEqual(watch.missedCall(in: [record(.outgoing, secondsAfterRingStart: 25), missedCall], at: ringStartDate.addingTimeInterval(52)), missedCall)
+    }
 }

@@ -15,16 +15,20 @@ public struct MissedCallWatch {
     private struct Ring {
         var interval: DateInterval
         var number: String
+        // The log's time of the newest call known when the ring began: the ring's own record is newer.
+        var knownRecordDate: Date
+        // When the phone went idle after the ring. The log is asked only from then on.
+        var idleDate: Date?
     }
 
     private var previousCallState = Wire.CallState.idle
     private var ringStartDate: Date?
     private var ringNumber = ""
+    private var ringKnownRecordDate = Date.distantPast
     private var ringsDuringCall = false
-    // The ring that ended unanswered and still waits for the call log's word.
-    private var unansweredRing: Ring?
-    // When the phone went idle with that ring unsettled. The log is asked only from then on.
-    private var idleDate: Date?
+    // The rings that ended unanswered and still wait for the call log's word, oldest first.
+    private var unansweredRings: [Ring] = []
+    private var newestRecordDate = Date.distantPast
     // The log's time of the newest call that settled a ring, which settles no later ring.
     private var settledRecordDate = Date.distantPast
 
@@ -33,11 +37,10 @@ public struct MissedCallWatch {
     /// Whether a ring ended unanswered and the call log has not shown it yet, so that asking the
     /// phone again is worth it. A ring that the log never shows is given up here.
     public mutating func awaitsCallLog(at date: Date) -> Bool {
-        guard let unansweredRing else { return false }
-        if date.timeIntervalSince(idleDate ?? unansweredRing.interval.end) >= Self.ringMaxAgeSeconds {
-            self.unansweredRing = nil
+        unansweredRings.removeAll { unansweredRing in
+            unansweredRing.idleDate.map { date.timeIntervalSince($0) >= Self.ringMaxAgeSeconds } ?? false
         }
-        return self.unansweredRing != nil
+        return !unansweredRings.isEmpty
     }
 
     /// Follows the phone's call state and the number that rings, empty when unknown. handledOnMac
@@ -45,61 +48,66 @@ public struct MissedCallWatch {
     /// however it ends.
     public mutating func note(_ callState: Wire.CallState, ringingNumber: String = "", handledOnMac: Bool, at date: Date) {
         defer { previousCallState = callState }
-        if handledOnMac {
-            ringStartDate = nil
-            unansweredRing = nil
-            return
-        }
-        switch callState {
-        case .ringing:
+        if callState == .ringing && !handledOnMac {
             if ringStartDate == nil {
                 ringStartDate = date
                 ringNumber = ""
+                ringKnownRecordDate = newestRecordDate
                 ringsDuringCall = previousCallState == .active
             }
             if !ringingNumber.isEmpty {
                 ringNumber = ringingNumber
             }
-        case .active:
-            if let ringStartDate {
-                // A ring during a call ends in the same state whether it was answered or gave up: the log tells.
-                unansweredRing = ringsDuringCall ? ring(from: ringStartDate, to: date) : nil
-                self.ringStartDate = nil
-            } else if previousCallState == .idle {
-                unansweredRing = nil
+            return
+        }
+        if let ringStartDate {
+            // A ring during a call ends in the same state whether it was answered or gave up: the log tells.
+            if !handledOnMac && (callState == .idle || ringsDuringCall) {
+                unansweredRings.append(Ring(
+                    interval: DateInterval(start: ringStartDate, end: max(ringStartDate, date)),
+                    number: ringNumber, knownRecordDate: ringKnownRecordDate))
             }
-        case .idle:
-            if let ringStartDate {
-                unansweredRing = ring(from: ringStartDate, to: date)
-                self.ringStartDate = nil
-            }
-            if previousCallState != .idle {
-                idleDate = unansweredRing == nil ? nil : date
+            self.ringStartDate = nil
+        }
+        if callState == .idle {
+            for index in unansweredRings.indices where unansweredRings[index].idleDate == nil {
+                unansweredRings[index].idleDate = date
             }
         }
     }
 
-    /// The call to give notice of, from the phone's recent calls, newest first: the newest call
-    /// that can be the ring that just ended, when the log calls it missed. A log that does not
-    /// show that ring yet leaves the question open for the next list.
+    /// The call to give notice of, from the phone's recent calls, newest first: the record of a
+    /// ring that ended unanswered, when the log calls it missed, and the newest such when there
+    /// are several. A log that does not show a ring yet leaves it open for the next list.
     public mutating func missedCall(in callRecords: [CallRecord], at date: Date) -> CallRecord? {
-        guard awaitsCallLog(at: date), let unansweredRing else { return nil }
-        let ringWindow = DateInterval(
-            start: unansweredRing.interval.start.addingTimeInterval(-Self.clockSlackSeconds),
-            end: unansweredRing.interval.end.addingTimeInterval(Self.clockSlackSeconds))
-        let ringRecord = callRecords.first { callRecord in
-            ringWindow.contains(callRecord.date) && callRecord.date > settledRecordDate
-                && callRecord.kind != .outgoing && callRecord.kind != .other
-                && Self.sameNumber(callRecord.number, unansweredRing.number)
+        _ = awaitsCallLog(at: date)
+        var missedCall: CallRecord?
+        var openRings: [Ring] = []
+        for unansweredRing in unansweredRings {
+            let ringWindow = DateInterval(
+                start: unansweredRing.interval.start.addingTimeInterval(-Self.clockSlackSeconds),
+                end: unansweredRing.interval.end.addingTimeInterval(Self.clockSlackSeconds))
+            // The oldest record that fits: a later ring's record may fit this ring's window too.
+            let ringRecord = callRecords.last { callRecord in
+                ringWindow.contains(callRecord.date)
+                    && callRecord.date > max(unansweredRing.knownRecordDate, settledRecordDate)
+                    && callRecord.kind != .outgoing && callRecord.kind != .other
+                    && Self.sameNumber(callRecord.number, unansweredRing.number)
+            }
+            guard let ringRecord else {
+                openRings.append(unansweredRing)
+                continue
+            }
+            settledRecordDate = ringRecord.date
+            if ringRecord.kind == .missed {
+                missedCall = ringRecord
+            }
         }
-        guard let ringRecord else { return nil }
-        self.unansweredRing = nil
-        settledRecordDate = ringRecord.date
-        return ringRecord.kind == .missed ? ringRecord : nil
-    }
-
-    private func ring(from startDate: Date, to endDate: Date) -> Ring {
-        Ring(interval: DateInterval(start: startDate, end: max(startDate, endDate)), number: ringNumber)
+        unansweredRings = openRings
+        if let newestRecord = callRecords.first {
+            newestRecordDate = max(newestRecordDate, newestRecord.date)
+        }
+        return missedCall
     }
 
     // An unknown number on either side matches: the phone may withhold the ring's number from the agent.

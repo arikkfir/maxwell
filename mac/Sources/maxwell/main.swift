@@ -501,7 +501,7 @@ private func run() throws {
     // The watch gives up after three minutes.
     let callLogRetryTimer = Timer(timeInterval: callLogRetrySeconds, repeats: true) { _ in
         if menuBar.awaitsMissedCallRecord {
-            phone.requestCallRecords()
+            queue.async { phone.requestCallRecords() }
         }
     }
     RunLoop.main.add(callLogRetryTimer, forMode: .common)
