@@ -19,6 +19,7 @@ private let reconnectDelaySeconds = 5.0
 private let helloTimeoutSeconds = 5.0
 private let silenceCheckIntervalSeconds = 5.0
 private let silenceTimeoutSeconds = 10.0
+private let aliveIntervalSeconds = 2.0
 private let quitTimeoutSeconds = 3.0
 private let opensAtLoginOfferedKey = "opensAtLoginOffered"
 
@@ -107,6 +108,16 @@ private final class Session {
             }
         }
         checkForSilence(queue: queue)
+        sendAlive(queue: queue)
+    }
+
+    // The agent hands a call back to the phone when the Mac says nothing for ten seconds.
+    private func sendAlive(queue: DispatchQueue) {
+        queue.asyncAfter(deadline: .now() + aliveIntervalSeconds) { [weak self] in
+            guard let self, !self.closed, let link = self.link else { return }
+            link.sendAlive()
+            self.sendAlive(queue: queue)
+        }
     }
 
     // A connection over Wi-Fi can die without closing, after sleep or a change of network. The agent

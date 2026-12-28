@@ -105,7 +105,7 @@ One socket, the agent listening on a local abstract socket that adb forwards to 
 | `contact` | Agent to Mac | One number of one contact: its label, the number's length, the number, the name. Slice 3 |
 | `contacts end` | Agent to Mac | None. Ends the answer to `list contacts`. Slice 3 |
 | `dial` | Mac to agent | The number to call. Slice 3 |
-| `alive` | Agent to Mac | None. Sent every two seconds, so the Mac can tell a dead connection from a quiet one. Slice 4 |
+| `alive` | Both ways | None. Each side sends it every two seconds, so the other can tell a dead connection from a quiet one. Slice 4 |
 
 ## Design of slice 2
 
@@ -212,7 +212,7 @@ stateDiagram-v2
 | The agent dies during a call | Android withdraws a dead process's audio mode by itself, so the earpiece comes back. `maxwell` starts a new agent within seconds, which bridges the call again | The agent unmutes the microphone in a shutdown hook |
 | The agent is killed outright (`SIGKILL`) during a call | No hook runs, so the Pixel's microphone stays muted | The call screen's mute button clears it. The next agent unmutes when its call ends, or at its start when no call is active |
 | The Mac's audio cannot start (no microphone permission, no input device) | The call would be silent both ways | `maxwell` closes its connection, and the agent hands the call back to the Pixel. It then connects again, so a cause that stays repeats this at each call |
-| Wi-Fi drops during a call | The Mac goes silent | The agent ends redirection when the socket closes, so the call carries on at the Pixel |
+| Wi-Fi drops during a call | The Mac goes silent | The agent ends redirection when the socket closes, or after ten seconds without a word from the Mac, so the call carries on at the Pixel |
 | The Pixel restarts | Android turns wireless debugging off, so Maxwell cannot reach it over Wi-Fi | `maxwell` turns it back on at the next connection over the cable, and keeps looking until then |
 | A web page or a mail holds a phone number link | A click could start a call | The link only fills the dial window. The owner confirms the call |
 | A rebuilt app has a new ad hoc signature | macOS may ask again for the microphone | Allow it once more. A stable signature comes with [KFIRS-824](https://cobranch.app/kfirs/issues/KFIRS-824) |

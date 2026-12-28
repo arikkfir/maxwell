@@ -107,8 +107,8 @@ final class AudioBridge {
     // What the output device says of itself: a wireless or slow device delays the far end's voice by more than Maxwell does.
     private func logOutputDevice() {
         let deviceID = engine.outputNode.auAudioUnit.deviceID
-        func number(_ selector: AudioObjectPropertySelector) -> UInt32 {
-            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+        func number(_ selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeOutput) -> UInt32 {
+            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
             var value: UInt32 = 0
             var byteCount = UInt32(MemoryLayout<UInt32>.size)
             // A device that does not answer a property counts as 0: the line is a diagnosis, not a decision.
@@ -119,7 +119,7 @@ final class AudioBridge {
         var sampleRate: Float64 = 0
         var rateByteCount = UInt32(MemoryLayout<Float64>.size)
         _ = AudioObjectGetPropertyData(deviceID, &rateAddress, 0, nil, &rateByteCount, &sampleRate)
-        let transportType = number(kAudioDevicePropertyTransportType)
+        let transportType = number(kAudioDevicePropertyTransportType, scope: kAudioObjectPropertyScopeGlobal)
         let transport = transportType == kAudioDeviceTransportTypeBluetooth || transportType == kAudioDeviceTransportTypeBluetoothLE
             ? "Bluetooth" : transportType == kAudioDeviceTransportTypeUSB ? "USB"
             : transportType == kAudioDeviceTransportTypeBuiltIn ? "built in"

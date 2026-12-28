@@ -32,6 +32,8 @@ public final class Agent {
     private static final int IDLE_POLL_MILLIS = 250;
     private static final int ALIVE_INTERVAL_MILLIS = 2000;
     private static final int TOKEN_TIMEOUT_MILLIS = 5000;
+    // The Mac sends something every two seconds; a longer silence than this means it is gone.
+    private static final int SILENCE_TIMEOUT_MILLIS = 10000;
     private static final int OPEN_ATTEMPT_COUNT = 8;
     private static final int OPEN_RETRY_MILLIS = 300;
     // The Mac's frames wait here for the downlink's clock; more than this is delay, so older ones go.
@@ -109,9 +111,9 @@ public final class Agent {
             log("Refused a connection that did not present this run's token.");
             return;
         }
-        socket.setSoTimeout(0);
+        socket.setSoTimeout(SILENCE_TIMEOUT_MILLIS);
         ArrayBlockingQueue<byte[]> uplinkFrames = new ArrayBlockingQueue<>(UPLINK_QUEUED_FRAME_COUNT);
-        Thread reader = new Thread(() -> readUplink(input, output, uplinkFrames), "uplink-reader");
+        Thread reader = new Thread(() -> readUplink(socket, input, output, uplinkFrames), "uplink-reader");
         reader.start();
         Wire.writeHello(output, CallAudio.SAMPLE_RATE);
         new Thread(() -> sendAlive(output, reader), "alive").start();
@@ -132,7 +134,7 @@ public final class Agent {
         }
     }
 
-    private void readUplink(DataInputStream input, DataOutputStream output, ArrayBlockingQueue<byte[]> uplinkFrames) {
+    private void readUplink(LocalSocket socket, DataInputStream input, DataOutputStream output, ArrayBlockingQueue<byte[]> uplinkFrames) {
         Wire.Message message = new Wire.Message();
         try {
             while (Wire.read(input, message)) {
@@ -155,6 +157,15 @@ public final class Agent {
             }
         } catch (IOException e) {
             log("Reading from the Mac ended: " + describe(e));
+        }
+        // A connection over Wi-Fi can die without closing. The call goes back to the phone at once,
+        // and shutting the socket frees a thread that waits to write to a Mac that is gone.
+        closeActiveCallAudio();
+        try {
+            socket.shutdownInput();
+            socket.shutdownOutput();
+        } catch (IOException e) {
+            log("Shutting the Mac's connection: " + describe(e));
         }
     }
 

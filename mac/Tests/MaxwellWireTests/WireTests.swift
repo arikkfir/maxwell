@@ -58,6 +58,10 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(Array(Wire.endCall()), [9, 0, 0])
     }
 
+    func testAliveHasNoBody() {
+        XCTAssertEqual(Array(Wire.alive()), [14, 0, 0])
+    }
+
     func testHelloShorterThanItsFieldsIsSkipped() {
         var parser = Wire.Parser()
         XCTAssertEqual(parser.append(Data([1, 0, 2, 1, 0, 2, 0, 0])), [.callStarted])

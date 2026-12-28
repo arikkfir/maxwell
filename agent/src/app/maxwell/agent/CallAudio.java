@@ -127,8 +127,8 @@ final class CallAudio implements AutoCloseable {
         int readByteCount = countRead(downlink.read(frame, 0, frame.length, AudioRecord.READ_NON_BLOCKING));
         if (readByteCount > 0 && readByteCount < frame.length) {
             // Part of a frame was waiting and is now taken: the rest completes it, so no sample is lost.
-            countRead(downlink.read(frame, readByteCount, frame.length - readByteCount, AudioRecord.READ_BLOCKING));
-            return true;
+            return countRead(downlink.read(frame, readByteCount, frame.length - readByteCount, AudioRecord.READ_BLOCKING))
+                    == frame.length - readByteCount;
         }
         return readByteCount == frame.length;
     }
