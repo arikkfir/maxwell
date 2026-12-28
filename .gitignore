@@ -4,3 +4,4 @@ spikes/call-audio-probe/build/
 agent/build/
 mac/.build/
 hack/
+mac/build/

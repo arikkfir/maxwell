@@ -2,8 +2,8 @@ import AppKit
 import MaxwellWire
 
 /// MenuBar is what the owner sees of Maxwell: a menu bar item that says what the phone's calls
-/// are doing, and a small panel in the screen's corner while the phone rings, with Answer and
-/// Decline. It never takes the keyboard, so a ringing call does not interrupt typing. main
+/// are doing, and, where macOS gives Maxwell no notifications, a small panel in the screen's
+/// corner while the phone rings, with Answer and Decline. It never takes the keyboard, so a ringing call does not interrupt typing. main
 /// creates one and feeds it the agent's call states on the main thread.
 final class MenuBar: NSObject {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -14,6 +14,8 @@ final class MenuBar: NSObject {
     private let onEndCall: () -> Void
     private let onQuit: () -> Void
     private var ringPanel: NSPanel?
+    /// Whether a ringing call shows in the panel. main turns it off once notifications show it.
+    var showsRingPanel = true
 
     init(onAnswer: @escaping () -> Void, onEndCall: @escaping () -> Void, onQuit: @escaping () -> Void) {
         self.onAnswer = onAnswer
@@ -50,7 +52,7 @@ final class MenuBar: NSObject {
         endCallItem.isEnabled = callState != .idle
         endCallItem.title = callState == .ringing ? "Decline" : "Hang up"
         ringPanel?.close()
-        ringPanel = callState == .ringing ? makeRingPanel(caller: caller) : nil
+        ringPanel = callState == .ringing && showsRingPanel ? makeRingPanel(caller: caller) : nil
         ringPanel?.orderFrontRegardless()
     }
 
