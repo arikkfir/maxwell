@@ -78,12 +78,15 @@ private final class Session {
     private var greeted = false
     private var closed = false
     private var receivedContacts = [Contact]()
+    private var receivedCallRecords = [CallRecord]()
     /// Called on the session's queue each time the phone's call state changes.
     var onCallState: ((Wire.CallState, String) -> Void)?
     /// Called when the call's audio comes to the Mac, and when it leaves it.
     var onCallOnMac: ((Bool) -> Void)?
     /// Called on the session's queue with the phone's contacts, each time the agent has sent them all.
     var onContacts: (([Contact]) -> Void)?
+    /// Called on the session's queue with the phone's recent calls, newest first, each time the agent has sent them all.
+    var onCallRecords: (([CallRecord]) -> Void)?
     /// Called on the session's queue once the agent has greeted, and once when the session is lost.
     var onGreeted: (() -> Void)?
     var onLost: ((String) -> Void)?
@@ -180,6 +183,11 @@ private final class Session {
             // The agent sends whole lists one after another, so what arrived since the last end is one list.
             onContacts?(receivedContacts)
             receivedContacts = []
+        case .callRecord(let callRecord):
+            receivedCallRecords.append(callRecord)
+        case .callRecordsEnd:
+            onCallRecords?(receivedCallRecords)
+            receivedCallRecords = []
         }
     }
 
@@ -194,6 +202,11 @@ private final class Session {
     /// Asks the agent for the phone's contacts, which arrive through onContacts.
     func requestContacts() {
         link?.sendListContacts()
+    }
+
+    /// Asks the agent for the phone's recent calls, which arrive through onCallRecords.
+    func requestCallRecords() {
+        link?.sendListCalls()
     }
 
     func dial(_ number: String) {
@@ -260,6 +273,7 @@ private final class Phone {
     /// Called when the call's audio comes to the Mac, and when it leaves it.
     var onCallOnMac: ((Bool) -> Void)?
     var onContacts: (([Contact]) -> Void)?
+    var onCallRecords: (([CallRecord]) -> Void)?
     /// Called on the queue with true once the agent has greeted, and with false when it is lost.
     var onConnected: ((Bool) -> Void)?
 
@@ -296,6 +310,7 @@ private final class Phone {
             session.onCallState = onCallState
             session.onCallOnMac = onCallOnMac
             session.onContacts = onContacts
+            session.onCallRecords = onCallRecords
             session.onGreeted = { [unowned self] in self.onConnected?(true) }
             session.onLost = { [unowned self] reason in
                 self.session = nil
@@ -338,6 +353,10 @@ private final class Phone {
 
     func requestContacts() {
         session?.requestContacts()
+    }
+
+    func requestCallRecords() {
+        session?.requestCallRecords()
     }
 
     func moveCall(toMac: Bool) {
@@ -416,6 +435,12 @@ private func run() throws {
         onDialled(number)
         queue.async { phone.dial(number) }
     })
+    let callHistoryWindow = CallHistoryWindow(onDial: { number in
+        onDialled(number)
+        queue.async { phone.dial(number) }
+    })
+    // The phone writes a call into its log a moment after the call ends.
+    let callLogDelaySeconds = 2.0
     let menuBar = MenuBar(
         onAnswer: { queue.async { phone.answer() } },
         onEndCall: { queue.async { phone.endCall() } },
@@ -428,6 +453,13 @@ private func run() throws {
             queue.async { phone.requestContacts() }
             dialWindow.show(number: "")
         },
+        onOpenCallHistory: {
+            queue.async {
+                phone.requestContacts()
+                phone.requestCallRecords()
+            }
+            callHistoryWindow.show(missedCallsOnly: false)
+        },
         onQuit: quit)
     let mediaPause = MediaPause()
     phone.onCallState = { callState, ringingNumber in
@@ -436,6 +468,10 @@ private func run() throws {
             menuBar.show(callState, ringingNumber: ringingNumber)
             mediaPause.callInProgress = callState != .idle
             dialWindow.phoneHasCall = callState != .idle
+            if callHistoryWindow.phoneHasCall && callState == .idle {
+                queue.asyncAfter(deadline: .now() + callLogDelaySeconds) { phone.requestCallRecords() }
+            }
+            callHistoryWindow.phoneHasCall = callState != .idle
         }
     }
     onDialled = { number in menuBar.noteDialled(number) }
@@ -447,15 +483,24 @@ private func run() throws {
             let contactBook = ContactBook(contacts: contacts)
             dialWindow.contactBook = contactBook
             menuBar.contactBook = contactBook
+            callHistoryWindow.contactBook = contactBook
         }
     }
+    phone.onCallRecords = { callRecords in
+        DispatchQueue.main.async { callHistoryWindow.callRecords = callRecords }
+    }
     phone.onConnected = { connected in
+        if connected {
+            // So that a Recent Calls window, open or opened while the phone was away, is never left stale.
+            phone.requestCallRecords()
+        }
         DispatchQueue.main.async {
             if !connected {
                 mediaPause.callInProgress = false
             }
             menuBar.showPhone(connected: connected)
             dialWindow.phoneConnected = connected
+            callHistoryWindow.phoneConnected = connected
         }
     }
     let phoneLinks = PhoneLinks(onNumber: { number in

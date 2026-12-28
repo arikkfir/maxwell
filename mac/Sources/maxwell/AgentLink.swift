@@ -69,6 +69,10 @@ final class AgentLink {
         send(Wire.moveCall(toMac: toMac))
     }
 
+    func sendListCalls() {
+        send(Wire.listCalls())
+    }
+
     func sendSilenceRinger() {
         send(Wire.silenceRinger())
     }

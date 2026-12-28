@@ -13,6 +13,7 @@ final class MenuBar: NSObject {
     private let endCallItem = NSMenuItem(title: "Hang up", action: #selector(endCall), keyEquivalent: "")
     private let moveCallItem = NSMenuItem(title: "Move to Pixel", action: #selector(moveCall), keyEquivalent: "")
     private let dialItem = NSMenuItem(title: "Call…", action: #selector(openDialWindow), keyEquivalent: "")
+    private let callHistoryItem = NSMenuItem(title: "Recent Calls…", action: #selector(openCallHistory), keyEquivalent: "")
     private let opensAtLoginItem = NSMenuItem(title: "Open at Login", action: #selector(toggleOpensAtLogin), keyEquivalent: "")
     private let phoneLinksItem = NSMenuItem(title: "Open Phone Number Links with Maxwell", action: #selector(becomePhoneLinkApp), keyEquivalent: "")
     private let onAnswer: () -> Void
@@ -25,6 +26,7 @@ final class MenuBar: NSObject {
     // An owner who touched the Mac within this time is at it, and hears its ring.
     private static let ownerAtMacSeconds = 300.0
     private let onOpenDialWindow: () -> Void
+    private let onOpenCallHistory: () -> Void
     private let onQuit: () -> Void
     private var ringPanel: NSPanel?
     private let callBanner: CallBanner
@@ -60,7 +62,7 @@ final class MenuBar: NSObject {
     init(onAnswer: @escaping () -> Void, onEndCall: @escaping () -> Void, onMoveCall: @escaping (Bool) -> Void,
          onSilenceRinger: @escaping () -> Void,
          onMicrophoneMuted: @escaping (Bool) -> Void, onKey: @escaping (Character) -> Void,
-         onOpenDialWindow: @escaping () -> Void,
+         onOpenDialWindow: @escaping () -> Void, onOpenCallHistory: @escaping () -> Void,
          onQuit: @escaping () -> Void) {
         self.onAnswer = onAnswer
         self.onEndCall = onEndCall
@@ -68,13 +70,14 @@ final class MenuBar: NSObject {
         self.onSilenceRinger = onSilenceRinger
         self.callBanner = CallBanner(onMicrophoneMuted: onMicrophoneMuted, onKey: onKey, onMoveCall: onMoveCall, onEndCall: onEndCall)
         self.onOpenDialWindow = onOpenDialWindow
+        self.onOpenCallHistory = onOpenCallHistory
         self.onQuit = onQuit
         super.init()
         let menu = NSMenu()
         menu.autoenablesItems = false
         let quitItem = NSMenuItem(title: "Quit Maxwell", action: #selector(quit), keyEquivalent: "q")
         let installedAppItems = InstalledApp.isRunning ? [opensAtLoginItem, phoneLinksItem, .separator()] : []
-        for item in [stateItem, .separator(), answerItem, endCallItem, moveCallItem, dialItem, .separator()] + installedAppItems + [quitItem] {
+        for item in [stateItem, .separator(), answerItem, endCallItem, moveCallItem, dialItem, callHistoryItem, .separator()] + installedAppItems + [quitItem] {
             item.target = self
             menu.addItem(item)
         }
@@ -201,6 +204,10 @@ final class MenuBar: NSObject {
 
     @objc private func openDialWindow() {
         onOpenDialWindow()
+    }
+
+    @objc private func openCallHistory() {
+        onOpenCallHistory()
     }
 
     @objc private func toggleOpensAtLogin() {

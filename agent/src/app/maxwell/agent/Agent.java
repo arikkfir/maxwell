@@ -185,6 +185,8 @@ public final class Agent {
                 } else if (message.type == Wire.TYPE_LIST_CONTACTS) {
                     // On a thread of its own: reading them takes a moment, and an answer must not wait for it.
                     new Thread(() -> sendContacts(output), "contacts").start();
+                } else if (message.type == Wire.TYPE_LIST_CALLS) {
+                    new Thread(() -> sendRecentCalls(output), "recent calls").start();
                 }
                 if (message.type != Wire.TYPE_UPLINK_FRAME || message.body.length != CallAudio.FRAME_BYTES) {
                     continue;
@@ -229,6 +231,14 @@ public final class Agent {
         unbridgedCallPollCount = unbridgedCall ? unbridgedCallPollCount + 1 : 0;
         if (unbridgedCallPollCount == UNBRIDGED_CALL_LOG_POLL_COUNT) {
             log("A call is active that is not a cellular call (audio mode " + audioMode + "): its audio stays on the phone.");
+        }
+    }
+
+    private void sendRecentCalls(DataOutputStream output) {
+        try {
+            RecentCalls.send(output);
+        } catch (IOException e) {
+            log("Sending the recent calls to the Mac ended: " + describe(e));
         }
     }
 

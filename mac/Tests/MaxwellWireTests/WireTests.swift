@@ -16,8 +16,8 @@ final class WireTests: XCTestCase {
     func testHelloAsTheAgentWritesIt() {
         // Wire.java's writeHello: type 1, length 5, version, then the sample rate as a big-endian int.
         var parser = Wire.Parser()
-        let messages = parser.append(Data([1, 0, 5, 7, 0x00, 0x00, 0x3e, 0x80]))
-        XCTAssertEqual(messages, [.hello(protocolVersion: 7, sampleRate: 16000)])
+        let messages = parser.append(Data([1, 0, 5, 8, 0x00, 0x00, 0x3e, 0x80]))
+        XCTAssertEqual(messages, [.hello(protocolVersion: 8, sampleRate: 16000)])
     }
 
     func testCallStateCarriesTheRingingNumber() {
@@ -46,6 +46,29 @@ final class WireTests: XCTestCase {
         var parser = Wire.Parser()
         let messages = parser.append(Data([11, 0, 3, 9, 1, 0x35, 11, 0, 2, 1, 5, 3, 0, 0]))
         XCTAssertEqual(messages, [.contact(Contact(name: "", number: "5", label: .other)), .callEnded])
+    }
+
+    func testCallRecordAsTheAgentWritesIt() {
+        // RecentCalls.java's callBody: the kind, the start in milliseconds, the seconds it lasted, then the number.
+        var parser = Wire.Parser()
+        let messages = parser.append(Data([18, 0, 15, 3, 0, 0, 0, 0, 0, 0, 0x03, 0xe8, 0, 0, 0, 61, 0x2b, 0x31, 19, 0, 0]))
+        XCTAssertEqual(messages, [
+            .callRecord(CallRecord(kind: .missed, date: Date(timeIntervalSince1970: 1), durationSeconds: 61, number: "+1")),
+            .callRecordsEnd,
+        ])
+    }
+
+    func testCallRecordWithoutANumberAndWithAnUnknownKindAndATruncatedOne() {
+        var parser = Wire.Parser()
+        let messages = parser.append(Data([18, 0, 13, 99, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 0, 2, 1, 0, 3, 0, 0]))
+        XCTAssertEqual(messages, [
+            .callRecord(CallRecord(kind: .other, date: Date(timeIntervalSince1970: 0), durationSeconds: 0, number: "")),
+            .callEnded,
+        ])
+    }
+
+    func testListCalls() {
+        XCTAssertEqual(Array(Wire.listCalls()), [17, 0, 0])
     }
 
     func testListContactsAndDial() {

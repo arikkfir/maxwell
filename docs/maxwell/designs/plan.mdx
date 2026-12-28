@@ -9,15 +9,19 @@ import { Badge } from '@astrojs/starlight/components';
 
 Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feature the first plan rated hardest, work: a call on the Pixel is answered at the Mac and held through its speakers and microphone. Messages, notifications and the clipboard are not started.
 
-| Feature                          | State                                                               |
-|----------------------------------|---------------------------------------------------------------------|
-| Calls: talk through the Mac      | 🟢 Works on real calls, both directions                             |
-| Calls: answer, decline, hang up  | 🟢 Works, from a banner and the menu bar                            |
-| Calls: dial from the Mac         | 🟡 In progress, [KFIRS-818](https://cobranch.app/kfirs/issues/KFIRS-818)   |
-| Calls: everyday use, no cable    | 🟡 In progress, [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
-| Copy and paste                   | ⚪ Not started                                                      |
-| Notifications                    | ⚪ Not started                                                      |
-| SMS and RCS                      | ⚪ Not started                                                      |
+| Feature | State |
+| --- | --- |
+| Calls: talk through the Mac | 🟢 Works on real calls, both directions |
+| Calls: answer, decline, hang up | 🟢 Works, from a banner and the menu bar |
+| Calls: dial from the Mac | 🟢 Works: contacts, a typed number, `tel:` links |
+| Calls: everyday use, no cable | 🟡 Built, works over Wi-Fi in a first test, [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
+| Calls: move, mute, call banner, ring on the Mac, pause media | 🟡 Built, worked in a first test, [KFIRS-838](https://cobranch.app/kfirs/issues/KFIRS-838), [KFIRS-839](https://cobranch.app/kfirs/issues/KFIRS-839), [KFIRS-841](https://cobranch.app/kfirs/issues/KFIRS-841), [KFIRS-842](https://cobranch.app/kfirs/issues/KFIRS-842) |
+| Calls: keypad | 🟡 Built, the first way failed in a real call, [KFIRS-840](https://cobranch.app/kfirs/issues/KFIRS-840) |
+| Calls: recent calls | 🟡 Built, awaits its test in real calls, [KFIRS-843](https://cobranch.app/kfirs/issues/KFIRS-843) |
+| Calls: missed call notice, second call | 🟡 In progress, [KFIRS-844](https://cobranch.app/kfirs/issues/KFIRS-844), [KFIRS-845](https://cobranch.app/kfirs/issues/KFIRS-845) |
+| Copy and paste | ⚪ Not started |
+| Notifications | ⚪ Not started |
+| SMS and RCS | ⚪ Not started |
 
 ## How it works today
 
@@ -55,7 +59,7 @@ timeline
 | Slice 1, [KFIRS-815](https://cobranch.app/kfirs/issues/KFIRS-815) | A three-minute call with a person, heard and spoken only at the Mac, the Pixel silent | 🟢 Merged |
 | Slice 2, [KFIRS-817](https://cobranch.app/kfirs/issues/KFIRS-817) | An incoming call declined, and another answered, from the banner; the caller's number shown | 🟢 Merged |
 
-Also in place: one command, `./run.sh`, rebuilds both halves and starts Maxwell; the audio follows whichever speaker and microphone macOS has selected.
+Also in place: `./install.sh` builds an app that opens at login and finds the Pixel by itself, `./run.sh` runs it in a terminal for development, and the audio follows whichever speaker and microphone macOS has selected. Each later slice is in [Calls on the Mac](./calls.mdx).
 
 ## What changed from the first plan
 
@@ -71,35 +75,29 @@ Also in place: one command, `./run.sh`, rebuilds both halves and starts Maxwell;
 
 | Gap | State | Where |
 |-----|-------|-------|
-| Only tried over the USB cable, never over Wi-Fi | ❓ | [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
-| Started by hand in a terminal, and exits when it loses the phone | 🔴 | [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
-| Wireless debugging turns off when the Pixel restarts | 🔴 | [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
-| The audio's delay was never measured | ❓ | [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
-| A call can't be started from the Mac | 🔴 | [KFIRS-818](https://cobranch.app/kfirs/issues/KFIRS-818) |
-| The banner shows a number, not the contact's name | 🔴 | [KFIRS-818](https://cobranch.app/kfirs/issues/KFIRS-818), which brings the contacts |
+| A second call during a call can only be seen, not answered, held or merged | 🔴 | [KFIRS-845](https://cobranch.app/kfirs/issues/KFIRS-845) |
+| The far end arrives about half a second late, in both directions | 🔴 Accepted for now | [KFIRS-837](https://cobranch.app/kfirs/issues/KFIRS-837) |
+| WhatsApp and Meet calls ring at the Mac, and their audio stays on the Pixel | 🔴 | [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836) |
+| Wireless debugging turns off when the Pixel restarts, until one visit to the cable | 🟡 By design | [Calls on the Mac](./calls.mdx) |
+| A rebuilt app loses its permissions, and there is no installer or About page | 🔴 | [KFIRS-824](https://cobranch.app/kfirs/issues/KFIRS-824), [KFIRS-825](https://cobranch.app/kfirs/issues/KFIRS-825) |
 | A late or repeated click can press a call key after the call is gone | ⚠️ Never seen | [KFIRS-834](https://cobranch.app/kfirs/issues/KFIRS-834) |
-| WhatsApp and other app calls | ❓ Unproven, cellular calls only | No issue yet |
 | An emergency call stays on the phone by design | ❓ Not tested, and not safely testable | [Calls on the Mac](./calls.mdx) |
 
 ## What comes next
 
 ```mermaid
 flowchart LR
-  dial["1 · Dial from the Mac<br/>contacts, dialpad, tel: links"] --> daily["2 · Everyday use<br/>Wi-Fi, Login Items, reconnect"]
-  daily --> clip["3 · Copy and paste"]
-  clip --> notif["4 · Notifications"]
-  notif --> msg["5 · SMS and RCS"]
-  msg --> finish["6 · Finishing touches<br/>installer, About page"]
+  calls["1 · Finish calls<br/>second call, installer, app calls, delay"] --> clip["2 · Copy and paste"]
+  clip --> notif["3 · Notifications"]
+  notif --> msg["4 · SMS and RCS"]
 ```
 
 | # | Feature | Done when | Issue |
 |---|---------|-----------|-------|
-| 1 | Dial from the Mac | A contact picked, a number typed or a `tel:` link clicked is dialled by the Pixel and held through the Mac | [KFIRS-818](https://cobranch.app/kfirs/issues/KFIRS-818) |
-| 2 | Everyday use | Maxwell starts at login, finds the Pixel over Wi-Fi, and recovers from sleep and restarts by itself | [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
-| 3 | Copy and paste | Copy on one, paste on the other, text and images, both ways | To be filed |
-| 4 | Notifications | The Pixel's notifications show as macOS banners with their buttons, filtered by rules | To be filed |
-| 5 | SMS and RCS | Conversations are read and answered in a native window, without the Google Messages website | To be filed |
-| 6 | Finishing touches | An installer, [KFIRS-824](https://cobranch.app/kfirs/issues/KFIRS-824), and an About page, [KFIRS-825](https://cobranch.app/kfirs/issues/KFIRS-825) | Filed |
+| 1 | Finish calls | The gaps above are closed, in the order the owner set: second call, installer and About page, app calls, the delay, the call-key races | See the gaps |
+| 2 | Copy and paste | Copy on one, paste on the other, text and images, both ways | To be filed |
+| 3 | Notifications | The Pixel's notifications show as macOS banners with their buttons, filtered by rules | To be filed |
+| 4 | SMS and RCS | Conversations are read and answered in a native window, without the Google Messages website | To be filed |
 
 The agent that calls use already runs with the privileges the clipboard needs, which is why copy and paste comes first of the three.
 
@@ -126,7 +124,6 @@ None of this is built or tried on the owner's devices yet.
 
 ## Open questions
 
-- Does a call's audio hold up over Wi-Fi, and how late does it arrive?
-- Can wireless debugging be turned back on after the Pixel restarts without the cable?
+- Can a second call be answered, held and merged without an app on the Pixel?
 - Can WhatsApp calls be carried the same way?
 - Do the remaining features need an installed app and a link of their own, or can adb carry them too?
