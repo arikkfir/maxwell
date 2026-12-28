@@ -232,7 +232,7 @@ flowchart LR
   end_ --> hang["end call, as in slice 2"]
 ```
 
-- **Who**: the number that rang, or the number the Mac dialled, shown as its contact's name when it has one. A call dialled on the Pixel itself shows "Call", since the agent learns a number only while the phone rings.
+- **Who**: the number that rang, or the number the Mac dialled, shown as its contact's name when it has one. Once the companion app reports the phone's calls, the banner takes the number of the call that is not held from them, so a call dialled on the Pixel itself shows its number too; "Call" is left for a call whose number nobody knows.
 - **How long**: counted on the Mac from the moment the call became active there, so a call that was already running when Maxwell connected starts at zero.
 - **Mute** is the Mac's own: `AudioBridge` sends silence in place of the microphone. The Pixel's mute is untouched. Each time the call's audio comes to the Mac it starts unmuted, and on the Pixel the button is off, since the phone's own microphone carries the call.
 - `Banner` makes the panel and the round buttons for both banners.
