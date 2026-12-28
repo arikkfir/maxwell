@@ -14,6 +14,7 @@ import android.telephony.TelephonyManager;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -56,11 +57,13 @@ public final class Agent {
     private static final int UNSETTLED_CALLS_MILLIS = 4000;
     // Two calls can change without the phone's call state changing, so they are asked for this often.
     private static final int SEVERAL_CALLS_QUERY_MILLIS = 2000;
+    private static final int CLIPBOARD_POLL_MILLIS = 500;
 
     private final Context context;
     private final AudioManager audioManager;
     private final TelephonyManager telephonyManager;
     private final CallControl callControl;
+    private final Clipboard clipboard;
     private int reportedCallState;
     private String reportedRingingNumber;
     private int unbridgedCallPollCount;
@@ -79,6 +82,7 @@ public final class Agent {
         this.audioManager = ShellEnvironment.audioManager(context);
         this.telephonyManager = ShellEnvironment.telephonyManager(context);
         this.callControl = new CallControl(context, telephonyManager);
+        this.clipboard = new Clipboard(context);
     }
 
     public static void main(String[] args) {
@@ -109,6 +113,14 @@ public final class Agent {
     private boolean cellularCallSeen;
     // Set when the Mac asked something of a call, so that the calls are soon asked for again.
     private volatile boolean callRequested;
+    // Whether the Mac's owner has copies cross. Off until the Mac says so on each connection.
+    private volatile boolean clipboardShared;
+    // One thread for the Mac's copies: setting a picture takes a moment, the voice must not wait for it, and copies keep their order.
+    private final ExecutorService clipboardRequests = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "clipboard requests");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     private void run() throws IOException {
         // A killed agent must not leave the phone silent in the middle of a call.
@@ -145,12 +157,14 @@ public final class Agent {
         // A place asked for over an earlier connection must not keep this one's call off the Mac.
         callOnPhone = false;
         macAskedForCall = false;
+        clipboardShared = false;
         ArrayBlockingQueue<byte[]> uplinkFrames = new ArrayBlockingQueue<>(UPLINK_QUEUED_FRAME_COUNT);
         Thread reader = new Thread(() -> readUplink(socket, input, output, uplinkFrames), "uplink-reader");
         reader.start();
         Wire.writeHello(output, CallAudio.SAMPLE_RATE);
         new Thread(() -> sendAlive(output, reader), "alive").start();
         new Thread(() -> reportCalls(output, reader), "calls").start();
+        new Thread(() -> shareClipboard(output, reader), "clipboard").start();
         reportedCallState = -1;
         try {
             while (reader.isAlive()) {
@@ -188,6 +202,8 @@ public final class Agent {
 
     private void readUplink(LocalSocket socket, DataInputStream input, DataOutputStream output, ArrayBlockingQueue<byte[]> uplinkFrames) {
         Wire.Message message = new Wire.Message();
+        ByteArrayOutputStream clipBytes = new ByteArrayOutputStream();
+        boolean clipTooLarge = false;
         try {
             while (Wire.read(input, message)) {
                 if (message.type == Wire.TYPE_ANSWER) {
@@ -215,6 +231,28 @@ public final class Agent {
                     new Thread(() -> sendContacts(output), "contacts").start();
                 } else if (message.type == Wire.TYPE_LIST_CALLS) {
                     new Thread(() -> sendRecentCalls(output), "recent calls").start();
+                } else if (message.type == Wire.TYPE_SHARE_CLIPBOARD && message.body.length == 1) {
+                    boolean shared = message.body[0] != 0;
+                    if (shared && !clipboardShared) {
+                        clipboard.skipCurrentClip();
+                    }
+                    clipboardShared = shared;
+                    log(shared ? "Copies cross between the phone and the Mac." : "Copies stay on the device they are made on.");
+                } else if (message.type == Wire.TYPE_CLIP_CHUNK && message.body.length >= Wire.CLIP_CHUNK_HEADER_BYTE_COUNT) {
+                    clipBytes.write(message.body, Wire.CLIP_CHUNK_HEADER_BYTE_COUNT, message.body.length - Wire.CLIP_CHUNK_HEADER_BYTE_COUNT);
+                    if (clipBytes.size() > Clipboard.BYTE_COUNT_LIMIT) {
+                        clipTooLarge = true;
+                        clipBytes.reset();
+                    }
+                    if ((message.body[0] & Wire.CLIP_FLAG_LAST) != 0) {
+                        if (clipboardShared && !clipTooLarge) {
+                            Clipboard.Clip clip = new Clipboard.Clip(message.body[1],
+                                    (message.body[0] & Wire.CLIP_FLAG_CONCEALED) != 0, clipBytes.toByteArray());
+                            clipboardRequests.execute(() -> clipboard.set(clip));
+                        }
+                        clipBytes.reset();
+                        clipTooLarge = false;
+                    }
                 }
                 if (message.type != Wire.TYPE_UPLINK_FRAME || message.body.length != CallAudio.FRAME_BYTES) {
                     continue;
@@ -249,6 +287,27 @@ public final class Agent {
             Thread.currentThread().interrupt();
         } catch (IOException e) {
             log("Telling the Mac the agent is alive ended: " + describe(e));
+        }
+    }
+
+    // Sends the Mac each copy made on the phone, soon after it is made. Android tells an app of a
+    // copy only on a thread that runs a message loop, which the agent has none of, so it looks twice a second.
+    private void shareClipboard(DataOutputStream output, Thread reader) {
+        try {
+            while (reader.isAlive()) {
+                Clipboard.Clip clip = clipboardShared ? clipboard.changedClip() : null;
+                if (clip != null) {
+                    Wire.writeClip(output, clip.kind, clip.concealed, clip.bytes);
+                    // What was copied is never logged, only its kind and size.
+                    log("Sent the Mac a copy: " + (clip.kind == Clipboard.KIND_PICTURE ? "a picture" : "text") + " of "
+                            + clip.bytes.length + " bytes.");
+                }
+                Thread.sleep(CLIPBOARD_POLL_MILLIS);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (IOException e) {
+            log("Sending the Mac the phone's copies ended: " + describe(e));
         }
     }
 

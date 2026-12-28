@@ -12,6 +12,9 @@ final class AgentLink {
     private var parser = Wire.Parser()
     /// When the agent last sent anything, on the link's queue. The agent sends `alive` every two seconds.
     private(set) var lastReceiveTime = Date()
+    // The chunks of the clip on its way to the agent that are still to be sent.
+    private var unsentClipChunks = [Data]()
+    private var sendingClipChunk = false
 
     init(port: UInt16, queue: DispatchQueue, onMessage: @escaping (Wire.Message) -> Void, onClose: @escaping (String) -> Void) {
         let parameters = NWParameters.tcp
@@ -85,6 +88,27 @@ final class AgentLink {
 
     func sendCallRequest(_ callRequest: Wire.CallRequest) {
         send(Wire.callRequest(callRequest))
+    }
+
+    func sendShareClipboard(_ shared: Bool) {
+        send(Wire.shareClipboard(shared))
+    }
+
+    /// Sends a clip a chunk at a time, each once the one before is on its way, so that a call's
+    /// frames go out between them. Clips go out whole and in the order they were copied.
+    func sendClip(_ clip: Clip) {
+        unsentClipChunks.append(contentsOf: Wire.clipChunks(clip))
+        sendNextClipChunk()
+    }
+
+    private func sendNextClipChunk() {
+        guard !sendingClipChunk, !unsentClipChunks.isEmpty else { return }
+        sendingClipChunk = true
+        connection.send(content: unsentClipChunks.removeFirst(), completion: .contentProcessed { [weak self] _ in
+            // The connection calls back on the link's queue.
+            self?.sendingClipChunk = false
+            self?.sendNextClipChunk()
+        })
     }
 
     func sendAlive() {

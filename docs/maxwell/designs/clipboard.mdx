@@ -1,0 +1,86 @@
+---
+title: Copy and paste
+description: A copy on the Pixel is ready to paste on the Mac, and the other way, over the connection that calls already use.
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge text="Built, not yet tried on the owner's devices" variant="caution" /> · [KFIRS-853](https://cobranch.app/kfirs/issues/KFIRS-853)
+
+Copy on one device, paste on the other, with nothing to press. Text and pictures cross, both ways, a moment after the copy. Apple's Universal Clipboard does the same between Apple devices only, and lets no other device join, so Maxwell carries the copies itself, over the connection to its agent on the Pixel that [calls](./calls.mdx) already use.
+
+```mermaid
+flowchart LR
+  subgraph pixel["Pixel"]
+    pixelClipboard["Clipboard"]
+    agent["Agent<br/>shell user"]
+    provider["Companion app<br/>holds the Mac's picture"]
+    pixelClipboard <-->|"reads twice a second, sets"| agent
+    agent -->|"content write"| provider
+    provider -.->|"the pasting app reads"| pixelClipboard
+  end
+  subgraph mac["Mac"]
+    share["ClipboardShare"]
+    pasteboard["Pasteboard"]
+    share <-->|"reads twice a second, sets"| pasteboard
+  end
+  agent <-->|"clip chunks, over adb"| share
+```
+
+## The design
+
+| Part | What it does |
+|------|--------------|
+| `Clipboard` in the agent | Reads the Pixel's clipboard and sets it. Android lets only the app in front read the clipboard, and the shell user, which the agent runs as, in the background too |
+| `ClipProvider` in the companion app | Holds the one picture that came from the Mac. Android's clipboard carries a picture as an address at an app, and the agent is no app |
+| `ClipboardShare` on the Mac | Watches the pasteboard, sends each new copy, puts the Pixel's copies on it, and owns the menu's switch |
+| `Clip` in `MaxwellWire` | One copy, its chunks on the wire, and the assembler that puts them together |
+
+- **Noticing a copy**: neither side is told of one in a way Maxwell can use. The Mac's pasteboard tells nobody, and Android tells only a thread that runs a message loop, which the agent has none of. Both look twice a second: the Mac at the pasteboard's change count, the agent at the time of the clipboard's clip, which costs no read of its content.
+- **No echo**: each side remembers the change it made itself, so a copy that arrived is not sent back.
+- **Only new copies**: what a clipboard held before the two connected, or while the switch was off, stays where it is.
+- **Pictures from the Pixel**: the agent reads the picture's address with the shell's `content read`, since the clipboard lets its reader open the address it hands out. The Mac decodes whatever kind it is and offers it as PNG and TIFF.
+- **Pictures from the Mac**: sent as PNG. The agent writes it into the companion app with `content write` and puts that app's address on the clipboard, which lets the app that pastes read it. Only a caller that may inject input reaches the address otherwise, which the shell user may and no app from a store can.
+- **A copied file** on the Mac crosses when it is one picture. Any other file stays.
+- **Secrets**: a copy that its app marks as a secret, as password managers do, crosses and stays marked, so the other side's clipboard history and previews leave it out too. A copy marked as transient or generated on the Mac does not cross.
+- **Size**: a copy over 8 MB stays on the device it was made on.
+
+### On the wire
+
+Two messages join the ones that [calls](./calls.mdx) list, and the protocol's version becomes 11.
+
+| Type | Name | Direction | Body |
+|------|------|-----------|------|
+| 23 | clip chunk | Both | Flags (1: the clip's last chunk, 2: a secret), the kind (0: text as UTF-8, 1: a picture's file), then up to 32,000 bytes |
+| 24 | share clipboard | Mac to agent | 1 or 0. The agent sends no copy, and takes none, until it is told 1 on each connection |
+
+A clip crosses in chunks so that a call's frames, which share the connection, go out between them: the agent pauses 5 ms between chunks, and the Mac sends each chunk once the one before is on its way.
+
+## Decisions
+
+| Decision | Why | Rejected |
+|----------|-----|----------|
+| Copies cross by themselves | It is what the owner knows from Universal Clipboard, and the reason to have it | A "Send to Mac" share target and a menu command: two more presses each time |
+| The agent, not an app, reads the clipboard | An app reads the clipboard only while it is in front. The shell user holds the permission to read it in the background | An accessibility service or a keyboard of our own, which may read it too, and which the owner would have to switch on and trust with far more |
+| Looking twice a second | It needs no message loop in the agent and no private API on the Mac, and half a second is unnoticed | A clipboard listener in the agent, which needs a thread that runs a message loop |
+| On by default, with a switch in the menu | The owner asked for the feature. The switch is for the times he copies what should stay on one device | Off by default |
+| Secrets cross | The owner copies a password on one device to paste it on the other. The connection is his own adb connection, encrypted on Wi-Fi | Keeping secrets on their device, which defeats that use |
+
+## Security and failure modes
+
+- What was copied is never written to a log, on either side: only its kind and its size.
+- The copies travel inside the adb connection, which is authenticated and encrypted on Wi-Fi, and only to the Mac that started the agent with this run's token.
+- The Mac's last copied picture stays in the companion app's own files until the next one replaces it.
+- If Android refuses the shell user the clipboard, the agent logs it once and nothing crosses from the Pixel. The way around it would be a share target in the companion app.
+- If the companion app is missing, text still crosses and a picture from the Mac is logged as not set.
+- The phone may show its "pasted from your clipboard" notice when the agent reads a copy.
+
+## Rollout
+
+Nothing to do by hand: the Mac pushes the agent and the companion app as before, and the agent installs the new companion app.
+
+## Open questions
+
+- Does Android 17 on the Pixel let the shell user read the clipboard in the background, and open a copied picture's address? Not tried yet.
+- Do the Pixel's apps paste a picture from the companion app's address?
+- Formatted text crosses as plain text. Is that enough?

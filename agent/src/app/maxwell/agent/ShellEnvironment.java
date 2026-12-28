@@ -1,9 +1,11 @@
 package app.maxwell.agent;
 
 import android.content.AttributionSource;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.media.AudioManager;
+import android.os.Handler;
 import android.os.Looper;
 import android.telecom.TelecomManager;
 import android.telephony.TelephonyManager;
@@ -70,6 +72,17 @@ final class ShellEnvironment {
 
     static TelephonyManager telephonyManager(Context context) {
         return service(TelephonyManager.class, Context.TELEPHONY_SERVICE, context);
+    }
+
+    static ClipboardManager clipboardManager(Context context) {
+        try {
+            Constructor<ClipboardManager> constructor = ClipboardManager.class.getDeclaredConstructor(Context.class, Handler.class);
+            constructor.setAccessible(true);
+            return constructor.newInstance(context, new Handler(Looper.getMainLooper()));
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            log("ClipboardManager(Context, Handler) is not available (" + describe(e) + "), using the system's.");
+            return (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+        }
     }
 
     // The registry would hand out a manager bound to the system context, whose package the servers refuse.

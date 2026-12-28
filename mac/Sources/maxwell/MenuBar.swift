@@ -55,6 +55,8 @@ final class MenuBar: NSObject {
     private var ringRequestSent = false
     private var ringsDuringCall = false
     private var phoneConnected = false
+    private static let aboutTitle = "About Maxwell"
+    private var settingsSeparatorAdded = false
     private var callState = Wire.CallState.idle
     private var ringingNumber = ""
 
@@ -108,7 +110,7 @@ final class MenuBar: NSObject {
         super.init()
         let menu = NSMenu()
         menu.autoenablesItems = false
-        let aboutItem = NSMenuItem(title: "About Maxwell", action: #selector(openAboutWindow), keyEquivalent: "")
+        let aboutItem = NSMenuItem(title: MenuBar.aboutTitle, action: #selector(openAboutWindow), keyEquivalent: "")
         let quitItem = NSMenuItem(title: "Quit Maxwell", action: #selector(quit), keyEquivalent: "q")
         let installedAppItems = InstalledApp.isRunning ? [opensAtLoginItem, phoneLinksItem, .separator()] : []
         for item in [stateItem, .separator(), answerItem, endCallItem, moveCallItem, dialItem, callHistoryItem, .separator()] + installedAppItems + [aboutItem, quitItem] {
@@ -121,6 +123,16 @@ final class MenuBar: NSObject {
         menu.delegate = self
         statusItem.menu = menu
         show(.idle, ringingNumber: "")
+    }
+
+    /// Adds a switch of another part of Maxwell to the menu, above About. Its owner handles its clicks.
+    func addSetting(_ item: NSMenuItem) {
+        guard let menu = statusItem.menu else { return }
+        menu.insertItem(item, at: menu.indexOfItem(withTitle: MenuBar.aboutTitle))
+        if !settingsSeparatorAdded {
+            settingsSeparatorAdded = true
+            menu.insertItem(.separator(), at: menu.indexOfItem(withTitle: MenuBar.aboutTitle))
+        }
     }
 
     /// Shows whether Maxwell is connected to the phone. A lost phone also ends what was shown of its call.

@@ -16,6 +16,7 @@ public enum Wire {
         case callRecord(CallRecord)
         case callRecordsEnd
         case calls([PhoneCall])
+        case clipChunk(Clip.Chunk)
     }
 
     /// What the Mac may ask of the phone's calls when it has more than one. The numbers are the
@@ -38,7 +39,7 @@ public enum Wire {
         case active = 2
     }
 
-    public static let protocolVersion: UInt8 = 10
+    public static let protocolVersion: UInt8 = 11
     static let typeHello: UInt8 = 1
     static let typeCallStarted: UInt8 = 2
     static let typeCallEnded: UInt8 = 3
@@ -61,6 +62,12 @@ public enum Wire {
     static let typePressKey: UInt8 = 20
     static let typeCalls: UInt8 = 21
     static let typeCallRequest: UInt8 = 22
+    static let typeClipChunk: UInt8 = 23
+    static let typeShareClipboard: UInt8 = 24
+    static let clipChunkHeaderByteCount = 2
+    static let clipFlagLast: UInt8 = 1
+    static let clipFlagConcealed: UInt8 = 2
+    static let clipChunkByteCount = 32000
     static let callRecordHeaderByteCount = 13
     static let headerByteCount = 3
     static let helloByteCount = 5
@@ -92,6 +99,26 @@ public enum Wire {
     /// The message that asks something of one of the phone's calls.
     public static func callRequest(_ callRequest: CallRequest) -> Data {
         encode(type: typeCallRequest, body: Data([callRequest.rawValue]))
+    }
+
+    /// The messages that carry a clip to the agent: chunks of flags, a kind and bytes, the last of them flagged so.
+    public static func clipChunks(_ clip: Clip) -> [Data] {
+        var chunks = [Data]()
+        var offset = 0
+        repeat {
+            let byteCount = min(clipChunkByteCount, clip.bytes.count - offset)
+            let last = offset + byteCount == clip.bytes.count
+            var body = Data([(last ? clipFlagLast : 0) | (clip.concealed ? clipFlagConcealed : 0), clip.kind.rawValue])
+            body.append(clip.bytes.subdata(in: clip.bytes.startIndex + offset..<clip.bytes.startIndex + offset + byteCount))
+            chunks.append(encode(type: typeClipChunk, body: body))
+            offset += byteCount
+        } while offset < clip.bytes.count
+        return chunks
+    }
+
+    /// Tells the agent whether copies cross. It sends none, and takes none, until told so on each connection.
+    public static func shareClipboard(_ shared: Bool) -> Data {
+        encode(type: typeShareClipboard, body: Data([shared ? 1 : 0]))
     }
 
     /// The message that says the Mac is still there, which the agent expects every few seconds.
@@ -190,6 +217,14 @@ public enum Wire {
                     messages.append(.callRecordsEnd)
                 case Wire.typeCalls:
                     messages.append(.calls(PhoneCall.calls(describedBy: String(decoding: body, as: UTF8.self))))
+                case Wire.typeClipChunk where body.count >= Wire.clipChunkHeaderByteCount:
+                    if let kind = Clip.Kind(rawValue: body[1]) {
+                        messages.append(.clipChunk(Clip.Chunk(
+                            kind: kind,
+                            concealed: body[0] & Wire.clipFlagConcealed != 0,
+                            last: body[0] & Wire.clipFlagLast != 0,
+                            bytes: Data(body[Wire.clipChunkHeaderByteCount...]))))
+                    }
                 default:
                     break
                 }
