@@ -32,6 +32,7 @@ final class MenuBar: NSObject {
     private static let ownerAtMacSeconds = 300.0
     private let onOpenDialWindow: () -> Void
     private let onOpenCallHistory: () -> Void
+    private let onRecentCallsShown: () -> Void
     private let onQuit: () -> Void
     private var ringPanel: NSPanel?
     private let onCallBack: (String) -> Void
@@ -90,13 +91,14 @@ final class MenuBar: NSObject {
          onMicrophoneMuted: @escaping (Bool) -> Void, onKey: @escaping (Character) -> Void,
          onCallRequest: @escaping (Wire.CallRequest) -> Void,
          onOpenDialWindow: @escaping () -> Void, onOpenCallHistory: @escaping () -> Void,
-         onCallBack: @escaping (String) -> Void,
+         onRecentCallsShown: @escaping () -> Void, onCallBack: @escaping (String) -> Void,
          onQuit: @escaping () -> Void) {
         self.onAnswer = onAnswer
         self.onEndCall = onEndCall
         self.onMoveCall = onMoveCall
         self.onSilenceRinger = onSilenceRinger
         self.onCallRequest = onCallRequest
+        self.onRecentCallsShown = onRecentCallsShown
         self.callBanner = CallBanner(onMicrophoneMuted: onMicrophoneMuted, onKey: onKey, onMoveCall: onMoveCall, onEndCall: onEndCall)
         self.onOpenDialWindow = onOpenDialWindow
         self.onOpenCallHistory = onOpenCallHistory
@@ -261,6 +263,8 @@ final class MenuBar: NSObject {
     /// rang unanswered is among them as missed. Call it on the main thread.
     func noteCallRecords(_ callRecords: [CallRecord]) {
         self.callRecords = callRecords
+        // The menu may be open and waiting for them.
+        showRecentCalls()
         guard callState == .idle, let newMissedCall = missedCallWatch.missedCall(in: callRecords, at: Date()) else { return }
         missedCall = newMissedCall
         show(callState, ringingNumber: ringingNumber)
@@ -415,5 +419,7 @@ extension MenuBar: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         showInstalledAppState()
         showRecentCalls()
+        // Asked at each opening, so the submenu holds the calls made since, on the Pixel too.
+        onRecentCallsShown()
     }
 }

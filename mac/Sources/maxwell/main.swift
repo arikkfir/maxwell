@@ -486,6 +486,12 @@ private func run() throws {
             }
             callHistoryWindow.show(missedCallsOnly: false)
         },
+        onRecentCallsShown: {
+            queue.async {
+                phone.requestContacts()
+                phone.requestCallRecords()
+            }
+        },
         onCallBack: { number in
             onDialled(number)
             queue.async { phone.dial(number) }
