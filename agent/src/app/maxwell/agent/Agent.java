@@ -36,9 +36,11 @@ public final class Agent {
     private static final int SILENCE_TIMEOUT_MILLIS = 10000;
     private static final int OPEN_ATTEMPT_COUNT = 8;
     private static final int OPEN_RETRY_MILLIS = 300;
-    // The Mac's frames wait here for the downlink's clock; more than this is delay, so older ones go.
-    // The Mac's frames arrive evenly, so what waits here is only delay: the oldest goes when a fourth arrives.
-    private static final int UPLINK_QUEUED_FRAME_COUNT = 3;
+    // The Mac's frames wait here for the downlink's clock. Over Wi-Fi they arrive in bursts, so a
+    // burst this long is kept; more is delay, and the oldest goes.
+    private static final int UPLINK_QUEUED_FRAME_COUNT = 6;
+    // After the queue ran dry it fills to this before it is played again, the cushion for the next gap.
+    private static final int UPLINK_REFILL_FRAME_COUNT = 2;
     private static final int AUDIO_REPORT_FRAME_COUNT = 250;
     // More of the far end's voice than this, waiting in the recorder, is delay worth a skipped frame.
     private static final int DOWNLINK_BACKLOG_LIMIT_MILLIS = 60;
@@ -215,6 +217,7 @@ public final class Agent {
             uplinkFrames.clear();
             callAudio.discardQueuedDownlink();
             int silentFrameCount = 0;
+            boolean uplinkRefilling = true;
             int refusedFrameCount = 0;
             int queuedFrameCountSum = 0;
             int skippedFrameCount = 0;
@@ -242,7 +245,8 @@ public final class Agent {
                 }
                 Wire.write(output, Wire.TYPE_DOWNLINK_FRAME, downlinkFrame, readByteCount);
                 queuedFrameCountSum += uplinkFrames.size();
-                byte[] uplinkFrame = uplinkFrames.poll();
+                uplinkRefilling = uplinkFrames.isEmpty() || (uplinkRefilling && uplinkFrames.size() < UPLINK_REFILL_FRAME_COUNT);
+                byte[] uplinkFrame = uplinkRefilling ? null : uplinkFrames.poll();
                 int writtenByteCount = callAudio.writeUplink(uplinkFrame != null ? uplinkFrame : silence);
                 silentFrameCount += uplinkFrame == null ? 1 : 0;
                 refusedFrameCount += writtenByteCount >= 0 && writtenByteCount < CallAudio.FRAME_BYTES ? 1 : 0;
