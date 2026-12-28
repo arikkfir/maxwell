@@ -14,7 +14,7 @@ final class MediaPause {
 
     /// When Maxwell last pressed the key. macOS counts that press as input, so whoever asks how
     /// long ago the owner touched the Mac must leave it out. Read on the main thread.
-    private(set) static var lastKeyPressDate: Date?
+    private(set) static var lastKeyPressUptimeSeconds: TimeInterval?
 
     /// Whether the phone rings or has a call. Setting it to what it already is changes nothing.
     var callInProgress = false {
@@ -91,7 +91,7 @@ final class MediaPause {
     }
 
     private static func pressPlayPauseKey() {
-        lastKeyPressDate = Date()
+        lastKeyPressUptimeSeconds = ProcessInfo.processInfo.systemUptime
         for (keyFlags, keyState) in [(0xa00, 0xa), (0xb00, 0xb)] {
             NSEvent.otherEvent(
                 with: .systemDefined, location: .zero, modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(keyFlags)),
