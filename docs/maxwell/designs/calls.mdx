@@ -114,8 +114,8 @@ One socket, the agent listening on a local abstract socket that adb forwards to 
 
 | Risk | What happens | Guard |
 | --- | --- | --- |
-| The agent dies during a call | Android withdraws a dead process's audio mode by itself, so the earpiece comes back. `maxwell` exits and has to be run again, until slice 4 | The agent restores the microphone's mute in a shutdown hook |
-| The agent is killed outright (`SIGKILL`) during a call | No hook runs, so the Pixel's microphone stays muted | The call screen's mute button clears it, and the next agent clears a mute it finds with no call active |
+| The agent dies during a call | Android withdraws a dead process's audio mode by itself, so the earpiece comes back. `maxwell` exits and has to be run again, until slice 4 | The agent unmutes the microphone in a shutdown hook |
+| The agent is killed outright (`SIGKILL`) during a call | No hook runs, so the Pixel's microphone stays muted | The call screen's mute button clears it. The next agent unmutes when its call ends, or at its start when no call is active |
 | The Mac's audio cannot start (no microphone permission, no input device) | The call would be silent both ways | `maxwell` closes its connection and exits, and the agent hands the call back to the Pixel |
 | Wi-Fi drops during a call | The Mac goes silent | The agent ends redirection when the socket closes, so the call carries on at the Pixel |
 | The Pixel restarts | Wireless debugging needs the Mac to connect again | Slice 4. Until then, `maxwell` says so and waits |

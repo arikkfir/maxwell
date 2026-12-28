@@ -32,14 +32,12 @@ final class CallAudio implements AutoCloseable {
     private final AudioManager audioManager;
     private final AudioRecord downlink;
     private final AudioTrack uplink;
-    private final boolean microphoneMuted;
     private boolean closed;
 
     private CallAudio(AudioManager audioManager, AudioRecord downlink, AudioTrack uplink) {
         this.audioManager = audioManager;
         this.downlink = downlink;
         this.uplink = uplink;
-        this.microphoneMuted = audioManager.isMicrophoneMute();
     }
 
     /** Opens both directions of the active call, or throws when Android refuses. The phone is untouched until start. */
@@ -62,7 +60,12 @@ final class CallAudio implements AutoCloseable {
                 .setBufferSizeInBytes(FRAME_BYTES * BUFFERED_FRAME_COUNT);
         invoke(builder, "setAudioAttributes", new Class<?>[] {AudioAttributes.class}, attributes.build());
         invoke(builder, "setCallRedirectionMode", new Class<?>[] {int.class}, CALL_REDIRECT_PSTN);
-        return builder.build();
+        AudioRecord downlink = builder.build();
+        if (downlink.getState() != AudioRecord.STATE_INITIALIZED) {
+            downlink.release();
+            throw new IllegalStateException("the call's downlink did not initialize");
+        }
+        return downlink;
     }
 
     private static AudioTrack openUplink(Context context) throws ReflectiveOperationException {
@@ -75,7 +78,12 @@ final class CallAudio implements AutoCloseable {
                 .setAudioAttributes(attributes.build()).setAudioFormat(format)
                 .setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(FRAME_BYTES * BUFFERED_FRAME_COUNT);
         invoke(builder, "setCallRedirectionMode", new Class<?>[] {int.class}, CALL_REDIRECT_PSTN);
-        return builder.build();
+        AudioTrack uplink = builder.build();
+        if (uplink.getState() != AudioTrack.STATE_INITIALIZED) {
+            uplink.release();
+            throw new IllegalStateException("the call's uplink did not initialize");
+        }
+        return uplink;
     }
 
     /** Starts both directions and silences the phone. The caller must already hold this object, so that it can close it. */
@@ -107,7 +115,8 @@ final class CallAudio implements AutoCloseable {
         closed = true;
         try {
             audioManager.setMode(AudioManager.MODE_NORMAL);
-            audioManager.setMicrophoneMute(microphoneMuted);
+            // Never restored to what it was before: that may be the mute of an agent that was killed in this call.
+            audioManager.setMicrophoneMute(false);
         } catch (RuntimeException e) {
             log("Could not hand the audio back to the phone: " + describe(e));
         }

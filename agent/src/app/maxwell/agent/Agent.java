@@ -129,16 +129,13 @@ public final class Agent {
 
     private void bridgeCall(DataOutputStream output, ArrayBlockingQueue<byte[]> uplinkFrames, Thread reader)
             throws IOException, InterruptedException {
-        CallAudio callAudio = openCallAudio();
+        CallAudio callAudio = startCallAudio();
         if (callAudio == null) {
             return;
         }
         byte[] downlinkFrame = new byte[CallAudio.FRAME_BYTES];
         byte[] silence = new byte[CallAudio.FRAME_BYTES];
         try {
-            // Published before it silences the phone, so the shutdown hook can always undo it.
-            activeCallAudio.set(callAudio);
-            callAudio.start();
             Wire.write(output, Wire.TYPE_CALL_STARTED, silence, 0);
             uplinkFrames.clear();
             for (long frameCount = 0; reader.isAlive(); frameCount++) {
@@ -166,12 +163,17 @@ public final class Agent {
     }
 
     // The call's audio path comes up a moment after the audio mode changes, so the first attempts may fail.
-    private CallAudio openCallAudio() throws InterruptedException {
+    private CallAudio startCallAudio() throws InterruptedException {
         for (int attempt = 1; attempt <= OPEN_ATTEMPT_COUNT && callActive(); attempt++) {
             try {
-                return CallAudio.open(context, audioManager);
+                CallAudio callAudio = CallAudio.open(context, audioManager);
+                // Published before it silences the phone, so the shutdown hook can always undo it.
+                activeCallAudio.set(callAudio);
+                callAudio.start();
+                return callAudio;
             } catch (ReflectiveOperationException | RuntimeException e) {
-                log("Opening the call's audio failed (attempt " + attempt + "): " + describe(e));
+                closeActiveCallAudio();
+                log("Taking over the call's audio failed (attempt " + attempt + "): " + describe(e));
                 Thread.sleep(OPEN_RETRY_MILLIS);
             }
         }
@@ -194,7 +196,7 @@ public final class Agent {
         }
     }
 
-    // The mute outlives a killed agent, and the next run would then restore it as if the owner had set it.
+    // The mute outlives a killed agent, and nothing else would clear it.
     private void clearStaleMicrophoneMute() {
         if (!callActive() && audioManager.isMicrophoneMute()) {
             audioManager.setMicrophoneMute(false);
