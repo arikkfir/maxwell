@@ -3,9 +3,6 @@ package app.maxwell.agent;
 import static app.maxwell.agent.ShellEnvironment.describe;
 import static app.maxwell.agent.ShellEnvironment.log;
 
-import android.net.LocalSocket;
-import android.net.LocalSocketAddress;
-
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
@@ -20,20 +17,18 @@ import java.util.List;
  * Companion is the agent's side of the small app that Maxwell installs on the phone. Only an
  * app with an in-call service may act on a call itself, such as sending a keypad key to the
  * line. The agent installs the app that the Mac pushed, gives it what telecom asks of such an
- * app, and passes it requests over a local socket during a call.
+ * app, and passes it requests as broadcasts during a call.
  */
 final class Companion {
     private static final String PACKAGE_NAME = "app.maxwell.companion";
     private static final String PUSHED_APK_PATH = "/data/local/tmp/maxwell-companion.apk";
-    private static final String SOCKET_NAME = "maxwell-companion";
+    private static final String ACTION_PRESS_KEY = "app.maxwell.companion.PRESS_KEY";
+    private static final String EXTRA_KEY = "key";
+    // What am prints when the app's receiver answered that it sent the key.
+    private static final String RESULT_SENT_MARK = "result=1";
     private static final String PATH_MARK = "package:";
-    private static final int ANSWER_TIMEOUT_MILLIS = 2000;
-    private static final int ANSWER_SENT = 1;
     private static final String UID_MARK = "uid:";
     private static final int UID_UNKNOWN = -1;
-
-    // The user that the installed app runs as, once the agent has set the app up.
-    private static volatile int appUid = UID_UNKNOWN;
 
     private Companion() {
     }
@@ -60,7 +55,6 @@ final class Companion {
             if (!upToDate) {
                 log("Installing the companion app: " + String.join(" ", run("pm", "install", "-r", PUSHED_APK_PATH)));
             }
-            appUid = installedAppUid();
             log("The companion app " + (upToDate ? "is up to date." : "is installed."));
             // Telecom binds an in-call service of an app that may manage ongoing calls, or that is a
             // call companion. Either is enough, so one that fails does not stop the other.
@@ -73,19 +67,19 @@ final class Companion {
         }
     }
 
-    /** Asks the app to send a keypad key into the active call. False when the app has no active call. */
-    static boolean sendKey(char key) throws IOException {
-        try (LocalSocket socket = new LocalSocket()) {
-            socket.connect(new LocalSocketAddress(SOCKET_NAME));
-            // Any app may listen on the name, and a key must reach none but ours.
-            int listenerUid = socket.getPeerCredentials().getUid();
-            if (appUid == UID_UNKNOWN || listenerUid != appUid) {
-                throw new IOException("the listener is not the companion app");
+    /**
+     * Asks the app to send a keypad key into the active call. False when the app has no active
+     * call, or telecom did not bind its service, so that nothing received the request.
+     */
+    static boolean sendKey(char key) throws IOException, InterruptedException {
+        // A broadcast, since the phone lets the shell user connect to no socket of an app. The key
+        // shows in this command's arguments, which only the shell user and root can read.
+        for (String line : run("am", "broadcast", "-a", ACTION_PRESS_KEY, "-p", PACKAGE_NAME, "--es", EXTRA_KEY, String.valueOf(key))) {
+            if (line.contains(RESULT_SENT_MARK)) {
+                return true;
             }
-            socket.setSoTimeout(ANSWER_TIMEOUT_MILLIS);
-            socket.getOutputStream().write(key);
-            return socket.getInputStream().read() == ANSWER_SENT;
         }
+        return false;
     }
 
     private static void allow(String permissionName, String... command) throws InterruptedException {

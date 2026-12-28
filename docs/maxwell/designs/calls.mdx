@@ -248,14 +248,14 @@ sequenceDiagram
   participant L as Automated line
   O->>M: key 1 on the banner's keypad
   M->>A: press key 1
-  A->>C: key 1, over a local socket
+  A->>C: key 1, as a broadcast
   C->>L: telecom sends the key on the active call
   L->>O: acts on 1
 ```
 
 - **An app on the Pixel**: a line on today's networks takes a key as a signal from the phone, not as a sound, and Android lets only an in-call service send one. So Maxwell has a companion app, `app.maxwell.companion`, with nothing but that service and no screen. Telecom binds it while the phone has a call.
 - **Installing it**: `agent/build.sh` builds the app and signs it with a key made once on this Mac, in `~/.maxwell`. `maxwell` pushes it beside the agent, and the agent installs it when the phone does not have that very file. Only after an install that succeeded, or with that very file in place, it gives it what telecom asks of such an app: the `MANAGE_ONGOING_CALLS` app operation, and a place among the call companion apps. The owner taps nothing, unless Play Protect asks about the unknown app at the first install.
-- **Asking it**: the agent connects to the app's local socket for each key. Any app may listen on such a name, so each side checks the other: the agent sends a key only to a listener that runs as the companion app's user, and the app serves the shell user alone. It plays the key on the active call for 200 ms. Keys go one at a time on a thread of their own, so the voice does not wait.
+- **Asking it**: the agent broadcasts each key to the app with `am broadcast`, and the app's service takes it only from a sender that may inject input: the shell user may, and no app from a store can. The service plays the key on the active call for 200 ms and answers whether it did. A local socket came first and the phone refused it: its security policy lets the shell user connect to no socket of an app. Keys go one at a time on a thread of their own, so the voice does not wait.
 - **Two tries before it**: tones in the call's audio, which a call center's menu ignored, and typing on the Pixel's call screen, which the phone app accepted and sent nowhere, because it does not open its keypad when asked.
 - **Only on the Mac**: with the call on the Pixel the keypad button is off, and the phone's own keypad serves.
 - Which key was pressed is never logged, since keys spell PINs and account numbers.

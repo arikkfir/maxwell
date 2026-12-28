@@ -121,9 +121,11 @@ final class CallControl {
         }
         try {
             log(Companion.sendKey(key) ? "The companion app sent a keypad key into the call."
-                    : "The companion app sees no active call: sent no key.");
+                    : "The companion app sent no key: it has no active call, or telecom did not bind it.");
         } catch (IOException e) {
             log("Could not reach the companion app (" + describe(e) + "): sent no key.");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
