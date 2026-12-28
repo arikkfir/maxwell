@@ -30,6 +30,7 @@ final class CallBanner: NSObject {
         self.onKey = onKey
         self.onMoveCall = onMoveCall
         self.onEndCall = onEndCall
+        super.init()
     }
 
     /// Shows the banner for a call with party, or brings it up to date while it shows. The
