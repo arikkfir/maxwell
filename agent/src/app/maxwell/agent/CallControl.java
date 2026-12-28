@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.telecom.TelecomManager;
 import android.telephony.PhoneStateListener;
+import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
 
 import java.io.IOException;
@@ -27,6 +28,7 @@ final class CallControl {
 
     private static final String KEYCODE_CALL = "5";
     private static final String KEYCODE_ENDCALL = "6";
+    private static final String KEYPAD_KEYS = "0123456789*#";
     // What a dialler accepts: digits, the keypad's symbols, and the pause and wait marks.
     private static final Pattern DIALABLE_NUMBER = Pattern.compile("\\+?[0-9*#,;]{1,40}");
 
@@ -34,6 +36,7 @@ final class CallControl {
     private final TelecomManager telecomManager;
     private volatile String ringingNumber = "";
     private boolean emergencyUnknownLogged;
+    private boolean networkStateUnknownLogged;
     // Held here because the framework keeps only a weak hold on a listener.
     private PhoneStateListener ringingNumberListener;
 
@@ -58,10 +61,14 @@ final class CallControl {
         }
     }
 
-    /** The phone's call state as the Mac needs it, or idle when Android will not say. */
+    /**
+     * The call state of the phone network as the Mac needs it, or idle when Android will not say.
+     * A call that an app carries itself, such as WhatsApp's, leaves it idle: Maxwell carries no
+     * such call, and the app rings for it on its own.
+     */
     int state() {
         try {
-            switch (telephonyManager.getCallState()) {
+            switch (networkCallState()) {
                 case TelephonyManager.CALL_STATE_RINGING:
                     return STATE_RINGING;
                 case TelephonyManager.CALL_STATE_OFFHOOK:
@@ -72,6 +79,33 @@ final class CallControl {
         } catch (RuntimeException e) {
             log("Could not read the call state (" + describe(e) + "), treating the phone as idle.");
             return STATE_IDLE;
+        }
+    }
+
+    // The phone's overall call state counts apps' calls too, so each SIM is asked for its own.
+    private int networkCallState() {
+        try {
+            int callState = TelephonyManager.CALL_STATE_IDLE;
+            for (int slotIndex = 0; slotIndex < telephonyManager.getActiveModemCount(); slotIndex++) {
+                int subscriptionID = SubscriptionManager.getSubscriptionId(slotIndex);
+                if (subscriptionID == SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                    continue;
+                }
+                int subscriptionCallState = telephonyManager.createForSubscriptionId(subscriptionID).getCallStateForSubscription();
+                if (subscriptionCallState == TelephonyManager.CALL_STATE_RINGING) {
+                    return subscriptionCallState;
+                }
+                if (subscriptionCallState != TelephonyManager.CALL_STATE_IDLE) {
+                    callState = subscriptionCallState;
+                }
+            }
+            return callState;
+        } catch (RuntimeException e) {
+            if (!networkStateUnknownLogged) {
+                networkStateUnknownLogged = true;
+                log("Cannot ask each SIM for its call state (" + describe(e) + "): an app's call will count as a phone call.");
+            }
+            return telephonyManager.getCallState();
         }
     }
 
@@ -105,6 +139,26 @@ final class CallControl {
         } catch (RuntimeException e) {
             log("Telecom refused to answer (" + describe(e) + "), pressing the call key.");
             pressKey(KEYCODE_CALL);
+        }
+    }
+
+    /**
+     * Sends a key of the keypad into the active call, for an automated line that says "press 1".
+     * Only an in-call service may do that, so the companion app does it. Which key is never
+     * logged: keys spell PINs and account numbers.
+     */
+    void pressKeypadKey(char key) {
+        if (KEYPAD_KEYS.indexOf(key) < 0 || state() != STATE_ACTIVE) {
+            log("Asked to press a keypad key, but it is no such key or no call is active.");
+            return;
+        }
+        try {
+            log(Companion.sendKey(key) ? "The companion app sent a keypad key into the call."
+                    : "The companion app sent no key: it has no active call, or telecom did not bind it.");
+        } catch (IOException e) {
+            log("Could not reach the companion app (" + describe(e) + "): sent no key.");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 

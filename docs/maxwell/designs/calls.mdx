@@ -47,10 +47,12 @@ Two spikes settled the route. Their tools and results are in `spikes/`.
 | 4. Everyday reliability | Maxwell starts at login, runs over Wi-Fi and reconnects by itself. `tel:` links open in it. | [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
 | 5. Move a call | A call in progress moves between the Mac and the Pixel from the menu. | [KFIRS-838](https://cobranch.app/kfirs/issues/KFIRS-838) |
 | 6. See the call | A banner shows who the call is with and how long, with mute, move and hang up. | [KFIRS-839](https://cobranch.app/kfirs/issues/KFIRS-839) |
-| 7. Keypad tones | The banner's keypad sends a key's tone into the call, for automated lines. | [KFIRS-840](https://cobranch.app/kfirs/issues/KFIRS-840) |
+| 7. Keypad | The banner's keypad presses a key of the call, for automated lines. | [KFIRS-840](https://cobranch.app/kfirs/issues/KFIRS-840) |
 | 8. Ring on the Mac | A call rings on the Mac, and the Pixel stays quiet while its owner is at the Mac. | [KFIRS-841](https://cobranch.app/kfirs/issues/KFIRS-841) |
 | 9. Pause for a call | Music or a video on the Mac pauses for a call and resumes after it. | [KFIRS-842](https://cobranch.app/kfirs/issues/KFIRS-842) |
 | 10. Recent calls | A window lists the Pixel's recent calls and calls one back. | [KFIRS-843](https://cobranch.app/kfirs/issues/KFIRS-843) |
+| 11. Missed call notice | A call nobody answered leaves a banner with Call Back. | [KFIRS-844](https://cobranch.app/kfirs/issues/KFIRS-844) |
+| 12. Second call | A call that arrives during a call can be answered, declined or merged from the Mac. | [KFIRS-845](https://cobranch.app/kfirs/issues/KFIRS-845) |
 
 ## Design of slice 1
 
@@ -92,7 +94,7 @@ sequenceDiagram
 - **Delay**: every queue on the way is short, because a queue that fills once stays full for the rest of the call: at most 160 ms waiting to play on the Mac, 80 ms in the Pixel's uplink buffer, 120 ms of the Mac's frames at the agent. The two outer ones were 80 and 60 ms until calls ran over Wi-Fi, which delivers frames in bursts: up to a seventh of them were dropped or missing, and the voice broke up. The agent also lets its queue fill to two frames after it ran dry, as the cushion for the next gap. The first calls ran with 200 ms queues and had a delay of about half a second.
 - **The Mac's microphone** is read through a sink node, which gets each few milliseconds as the hardware delivers them. A tap on the input handed it over 100 ms at a time, as measured in a call, and the far end heard that as delay and gaps.
 - **Echo**: the Mac plays the far end on its speakers next to its microphone. `maxwell` runs its audio through Apple's voice processing, which cancels that echo.
-- **Quiet phone**: the `CALL_REDIRECT` audio mode takes the earpiece and the microphone out of the call. The agent also mutes the microphone, as a second guard.
+- **Quiet phone**: the `CALL_REDIRECT` audio mode takes the earpiece and the microphone out of the call. The agent also mutes the microphone, as a second guard. The phone sets its own audio mode again whenever its calls change, as when a second one rings, which turns the far end down at the Mac, so the agent looks at the mode five times a second and takes it back.
 
 ### The wire
 
@@ -117,6 +119,9 @@ One socket, the agent listening on a local abstract socket that adb forwards to 
 | `list calls` | Mac to agent | None. Slice 10 |
 | `call record` | Agent to Mac | One byte for how the call went, as the phone's call log numbers it, eight bytes for when it started, in milliseconds, four for the seconds it lasted, then the number, empty when withheld. Slice 10 |
 | `call records end` | Agent to Mac | None. Ends the answer to `list calls`. Slice 10 |
+| `press key` | Mac to agent | One byte: the keypad key, as its character. Slice 7 |
+| `calls` | Agent to Mac | The phone's calls as the companion app describes them, in text: an entry for each call, `;` between them, each a state's letter (`r` rings, `a` active, `h` held, `d` dialling), `c` for a conference, `m` for a call that can take another into a conference, `:` and the number. Empty with no call. Sent on every change. Slice 12 |
+| `call request` | Mac to agent | One byte: 1 answers the call that rings and holds the active one, 2 declines the call that rings, 3 swaps the active call and the held one, 4 merges them. Slice 12 |
 
 ## Design of slice 2
 
@@ -188,7 +193,7 @@ stateDiagram-v2
 - **Looking for the phone**: `maxwell` asks adb which phones it is connected to and takes the one on a cable when there is one, else the one on wireless debugging. When adb is connected to none, `maxwell` asks it to join every phone that announces wireless debugging on the network, by the name it announces, and asks again. adb joins by itself only a phone that was paired with a code, and the Pixel was approved over the cable, which adb trusts over Wi-Fi all the same. Maxwell keeps no address. Each reason it cannot connect is logged once, and the menu says "Looking for the Pixel…".
 - **Losing the phone**: every way a connection ends, the agent gone, no greeting within five seconds, ten seconds without a word from the agent, leads to the same step: close the session, then look again. A call in progress goes back to the Pixel, as before.
 - **Wireless debugging after a restart of the Pixel**: Android turns it off. Whenever `maxwell` connects over the cable it turns the setting back on, so one visit to the cable brings Wi-Fi back. Without a cable the owner turns it on in Developer options.
-- **An app**: `install.sh` builds `~/Applications/Maxwell.app`, with the agent inside, signs it for this Mac only and starts it. Its log goes to `~/Library/Logs/Maxwell.log`. `run.sh` still runs `maxwell` in a terminal, for development.
+- **An app**: `install.sh` builds `/Applications/Maxwell.app`, with the agent and adb inside, signs it and starts it. `package.sh` builds `Maxwell.dmg`, a disk image to drag the same app from, for a Mac that has neither the repository nor the tools that build it. `mac/sign.sh` signs with a key it makes once in the login keychain, so what the owner allowed the app survives a rebuild. Its log goes to `~/Library/Logs/Maxwell.log`. `run.sh` still runs `maxwell` in a terminal, for development.
 - **Login Items**: the app adds itself on its first run, and "Open at Login" in its menu turns that off and on. Later runs leave the owner's choice alone.
 - **Phone number links**: the app declares the `tel` scheme. "Open Phone Number Links with Maxwell" in its menu asks macOS to make it their app, which macOS may ask the owner to confirm. A link opens the dial window with its number filled in, and the owner still confirms the call.
 - **A stuck adb**: every adb command `maxwell` waits for is ended after 20 seconds, and Quit ends `maxwell` within 3 seconds whatever adb does.
@@ -241,15 +246,19 @@ sequenceDiagram
   participant O as Owner
   participant M as maxwell (Mac)
   participant A as Agent (Pixel)
+  participant C as Companion app (Pixel)
   participant L as Automated line
   O->>M: key 1 on the banner's keypad
-  M->>A: uplink frames with the tone of 1 (697 Hz and 1209 Hz), then a gap
-  A->>L: plays them into the call, as it plays the voice
+  M->>A: press key 1
+  A->>C: key 1, as a broadcast
+  C->>L: telecom sends the key on the active call
   L->>O: acts on 1
 ```
 
-- **In the audio**: `KeyTone` makes each key's standard pair of tones, 160 ms long with an 80 ms gap, and `AudioBridge` sends them in place of the microphone's frames, at the microphone's pace. The agent does not know a key from a voice.
-- **Muted or not**: a muted microphone still paces the frames, which carry silence, so keys work while muted.
+- **An app on the Pixel**: a line on today's networks takes a key as a signal from the phone, not as a sound, and Android lets only an in-call service send one. So Maxwell has a companion app, `app.maxwell.companion`, with nothing but that service and no screen. Telecom binds it while the phone has a call.
+- **Installing it**: `agent/build.sh` builds the app and signs it with a key made once on this Mac, in `~/.maxwell`. `maxwell` pushes it beside the agent, and the agent installs it when the phone does not have that very file. Only after an install that succeeded, or with that very file in place, it gives it what telecom asks of such an app: the `MANAGE_ONGOING_CALLS` app operation, and a place among the call companion apps. The owner taps nothing, unless Play Protect asks about the unknown app at the first install.
+- **Asking it**: the agent broadcasts each key to the app with `am broadcast`, and the app's service takes it only from a sender that may inject input: the shell user may, and no app from a store can. The service plays the key on the active call for 200 ms and answers whether it did. A local socket came first and the phone refused it: its security policy lets the shell user connect to no socket of an app. Keys go one at a time on a thread of their own, so the voice does not wait.
+- **Two tries before it**: tones in the call's audio, which a call center's menu ignored, and typing on the Pixel's call screen, which the phone app accepted and sent nowhere, because it does not open its keypad when asked.
 - **Only on the Mac**: with the call on the Pixel the keypad button is off, and the phone's own keypad serves.
 - Which key was pressed is never logged, since keys spell PINs and account numbers.
 
@@ -287,7 +296,7 @@ flowchart TD
 - **What plays**: `MediaPause` asks CoreAudio for the programs that send sound to an output now, and leaves out `maxwell` itself, whose ring and call audio must not count.
 - **Pausing**: it presses the keyboard's play/pause key, as an event, which macOS hands to the player that last played. macOS asks its owner once to allow `maxwell` under Accessibility. Without that, calls go on over what plays, and the log says so.
 - **The owner's presence**: the pressed key counts as input to macOS. The check of slice 8 runs before the key is pressed for the same call, and when nothing came after an earlier press it takes the owner as away, so the Pixel keeps its ring.
-- **Limits**: the key is a toggle, so `maxwell` presses it only when it heard sound, and presses it again only for what it paused. A page that ignores the media keys plays on. After the call it presses the key only while a program it paused still runs, since the key would otherwise start another player. Two cases stay wrong, because macOS tells an app only that a program holds an output open, not whether it is a player or audible: a paused player that keeps its output open, and a program that is no player and makes sound as the call starts, each make the key start the last player. macOS ties the Accessibility grant of an ad hoc signed app to its build, so a rebuild asks again until the installer signs with a lasting identity.
+- **Limits**: the key is a toggle, so `maxwell` presses it only when it heard sound, and presses it again only for what it paused. A page that ignores the media keys plays on. After the call it presses the key only while a program it paused still runs, since the key would otherwise start another player. Two cases stay wrong, because macOS tells an app only that a program holds an output open, not whether it is a player or audible: a paused player that keeps its output open, and a program that is no player and makes sound as the call starts, each make the key start the last player. macOS ties the Accessibility grant to the app's signature, which `mac/sign.sh` keeps the same from build to build.
 
 ## Design of slice 10
 
@@ -299,7 +308,7 @@ sequenceDiagram
   participant M as maxwell
   participant A as Agent
   participant L as Pixel's call log
-  O->>M: Recent Calls…
+  O->>M: Recent Calls, More…
   M->>A: list calls
   A->>L: content query, the newest 50
   A->>M: call record, once for each call, then call records end
@@ -310,18 +319,68 @@ sequenceDiagram
 
 - **Reading**: `RecentCalls` runs Android's `content` command on the call log, as `Contacts` does on the contacts, and sends the newest 50 calls, newest first. A row that cannot be read is left out, and a list whose query failed is not sent.
 - **Showing**: `CallHistoryWindow` names each number from the contacts, marks missed calls in red, and can show them alone. Call Back dials the row's number through the same confirmed path as the dial window. A caller who withheld the number cannot be called back.
+- **In the menu**: "Recent Calls" in Maxwell's menu is a submenu of the last ten calls, each with who, how it went and when. Choosing one calls its number back, and "More…" opens the window.
 - **Staying current**: `maxwell` asks at each opening of the window, whenever it connects to the phone, and two seconds after every call ends, when the phone has written the call into its log.
+
+## Design of slice 11
+
+A call that rang out leaves a banner on the Mac until its owner dismisses it or calls back.
+
+```mermaid
+flowchart TD
+  rang["The phone rang, and is idle again<br/>without a call having started"] --> mac{"Answered or declined<br/>from the Mac?"}
+  mac -->|yes| none["No notice"]
+  mac -->|no| log["Two seconds later: list calls"]
+  log --> newest{"Newest call: from the time<br/>of that ring, and missed?"}
+  newest -->|no, declined on the Pixel| none
+  newest -->|not in the log yet| log
+  newest -->|yes| notice["Banner: who, when, Dismiss, Call Back<br/>Menu bar: Missed call"]
+```
+
+- **Who decides**: the phone's call log. From the call states alone a call that rang out looks the same as one declined on the Pixel, and the log tells them apart. `MissedCallWatch` remembers when the unanswered ring started and ended, and who rang. It takes the log's newest call that can be that ring: one whose time falls within the ring, a minute either way for the two clocks, that is no outgoing call, that has the ring's number when both are known, that is newer than the log's newest call when the ring began, and that settled no earlier ring. Rings wait side by side, so a second ring does not cost the first its notice. A ring during a call counts too, since it ends in the same state whether it was answered or gave up. While the log does not show the ring yet, `maxwell` asks again every five seconds, for three minutes at most after the phone went idle.
+- **The notice**: the banner of slice 2, with the caller, the time, Dismiss and Call Back, which dials through the confirmed path. It steps aside while the phone rings or has a call, and returns after. The menu bar item says "Missed call" meanwhile.
+- **One at a time**: a second missed call replaces the first on the banner. Recent Calls shows them all.
+
+## Design of slice 12
+
+A second call that arrives during a call is answered, declined, swapped and merged from the Mac.
+
+```mermaid
+sequenceDiagram
+  participant M as maxwell (Mac)
+  participant A as Agent (Pixel)
+  participant C as Companion app (Pixel)
+  Note over A: the phone rings during a call
+  A->>C: broadcast: calls?
+  C-->>A: "r:+15550101;a:+15550100"
+  A->>M: calls
+  Note over M: second banner, with Decline and Hold and Answer
+  M->>A: call request: answer
+  A->>C: broadcast: calls, request answer
+  Note over C: answers the ringing call, telecom holds the other
+  A->>M: calls "a:+15550101;h:+15550100"
+  Note over M: banner of the held call, with Swap and Merge
+```
+
+- **The phone's calls**: the phone's call state is one word for all its calls, so it cannot tell two calls apart. The companion app's in-call service sees each call, and describes them in the answer to a broadcast. The agent passes that text to the Mac as it is.
+- **When the agent asks**: asking starts a process on the phone, so the agent asks on a thread of its own, never on the one that carries the audio, and only when the calls may have changed: for four seconds after the phone's call state changed or the Mac asked something of a call, every half second, and every two seconds for as long as the phone has more than one call.
+- **The second call's banner** shows under the banner of the call in progress, which keeps its buttons. An open keypad closes to make room. Its Decline declines the call that rings, and its Hold and Answer answers it, for which telecom holds the call in progress.
+- **The held call's banner** takes the same place once the second call is answered. Swap takes the held call off hold, for which telecom holds the other. Merge shows when the phone says the two can be joined, and joins them into a conference, which then shows as one call.
+- **The call's banner** names the call that is not held.
+- **No ring**: the Mac does not ring over a call. It asks the Pixel for silence, because the Pixel's tone for a waiting call turned the call in progress down in a real call.
+- **Without the companion app**: when the app does not answer, the Mac learns of no calls, and the second call's banner only says who calls, as before. Its owner answers or declines on the Pixel.
+- **Hang up** ends the call in progress, as with one call, and the phone then brings the held call back by itself.
 
 ## Decisions
 
 | Decision | Why | Rejected |
 | --- | --- | --- |
 | Audio leaves through the Pixel, over the network | It works on this phone, and nothing touches the Mac's Bluetooth | Apple's hands-free API, which refuses the voice link. A USB Bluetooth adapter with BTstack: macOS may switch its Bluetooth to a plugged-in controller, and libusb access has panicked the kernel on macOS 26 and 27. BTstack on the built-in radio, which disconnects the keyboard and mouse |
-| The agent runs as the shell user under `app_process`, started over adb | The shell user holds `CALL_AUDIO_INTERCEPTION`. The Mac already needs adb for the clipboard, so nothing else is installed on the Pixel | Shizuku, a second app to install and to start by hand after each restart. Root |
+| The agent runs as the shell user under `app_process`, started over adb | The shell user holds `CALL_AUDIO_INTERCEPTION`. The Mac already needs adb for the clipboard, so nothing else was installed on the Pixel until the keypad needed the companion app | Shizuku, a second app to install and to start by hand after each restart. Root |
 | The Pixel is silenced for one call at a time, and only with the owner at the Mac | A call must never be missed because the Mac was on. Telecom's own silencing leaves every setting as it was | Lowering the ring volume or turning Do Not Disturb on while Maxwell is connected, which silences the phone for an owner who walked away and stays wrong after a crash |
 | The Mac keeps no call history of its own | The phone's log is complete, also for calls the Mac never saw, and there is one list to trust | A history file on the Mac, which misses every call from while it slept and would disagree with the phone |
 | Playback is paused with the play/pause key | It reaches any player, in a browser too, and needs one permission | The system's now-playing service, which macOS 15.4 closed to apps without Apple's entitlement, and scripting each player, which asks permission for each one and leaves browsers out |
-| Key tones travel in the call's audio | The agent already plays the Mac's audio into the call, so it needs nothing new on the Pixel. Whether every network and line hears a tone through the voice codec is an open question | Telecom's own key tones, which only the phone's in-call app may send. Pressing the keys of the Pixel's call screen with `input`, which needs that screen in front with its keypad open |
+| Keys are sent by a companion app with an in-call service | It is the one way Android offers to send a key on a call, and the same service can hold, swap and merge calls later. The agent installs and enables it, so the owner taps nothing | Tones in the call's audio, which a call center's menu ignored in a real call. Typing on the Pixel's call screen with `input`, which the phone app accepted without sending anything. Tapping that screen's buttons by their position, which breaks with every update of the phone app |
 | Audio travels inside adb | adb's wireless debugging is paired, authenticated and encrypted, and the Pixel opens no port of its own | A socket of our own on the network, which needs its own pairing and encryption |
 | Our own audio builders, with a context attributed to `com.android.shell` | AudioManager's helpers refuse a caller whose package is not the shell's | The helpers alone |
 | Uncompressed PCM | Simple, and cheap on a home network | Opus, worth it only once Maxwell leaves the home network |
@@ -332,7 +391,7 @@ sequenceDiagram
 | One row for each number | The owner picks the number in the same step as the contact | A second step that asks which number |
 | adb finds the phone on Wi-Fi | The phone announces itself and adb joins it by that name when `maxwell` asks, with authentication and encryption already there. A phone that does not trust this Mac's key refuses | An address in Maxwell's settings, which changes with the network. A discovery protocol of our own |
 | One loop that reconnects, for every failure | Sleep, restarts and network changes all look the same from the Mac: the connection closes | A case for each cause, each with its own recovery |
-| An app built and signed on this Mac, in `~/Applications` | Login Items and link schemes need an app at a place that stays. Ad hoc signing needs no Apple account | A launch agent for the bare tool, which cannot own a link scheme. A signed installer, which is [KFIRS-824](https://cobranch.app/kfirs/issues/KFIRS-824) |
+| An app built on the owner's Mac, in `/Applications`, signed with a key of that Mac's own | Login Items and link schemes need an app at a place that stays, and permissions need a signature that stays. A self-made key needs no Apple account | Ad hoc signing, which lost the Accessibility grant at every build. Notarizing, which takes a paid Apple account. An installer package, which asks for a password and runs scripts as an administrator, where a disk image only hands over the app: the owner chose the image. A launch agent for the bare tool, which cannot own a link scheme |
 | A link fills the dial window | A web page must not be able to place a call | Dialling a link's number at once |
 | The agent is Java, with no build system | One small program compiled by `javac` and `d8`, as the spike was | Gradle and Kotlin, which arrive with the companion app if a slice needs one |
 
@@ -361,7 +420,7 @@ Developer options and wireless debugging stay on, on the Pixel. Anyone holding t
 ## Rollout and manual steps
 
 1. On the Pixel, once: turn on Developer options and Wireless debugging, and pair the Mac.
-2. On the Mac, once: `brew install android-platform-tools`, a JDK and an Android SDK, then `./install.sh`.
+2. On the Mac that builds, once: `brew install android-platform-tools`, a JDK and an Android SDK, then `./install.sh`. Another Mac takes `Maxwell.dmg` from `./package.sh` and needs none of them; it downloaded the image, so its owner allows Maxwell once under System Settings, Privacy & Security.
 3. Maxwell opens at each login from then on, and bridges every cellular call.
 
 Nothing is delivered by Cobranch: both programs run on the owner's devices.
@@ -384,5 +443,5 @@ On 2026-12-28, on a Pixel 11 Pro XL with Android 17 and a Mac with macOS 27.2.1,
 | Do `content query` and `placeCall` work for the shell user on the owner's Pixel? | The first run of slice 3 |
 | Does telecom let the shell user answer and end calls, and does the listener deliver the number? The key presses are the fallback. | The first run of slice 2 with an incoming call |
 | Does `CALL_REDIRECT` alone take the Pixel's microphone out of the call? The mute works from the shell user, so the two were never told apart. | A call with the mute left out |
-| How long is the delay through adb over Wi-Fi? The calls so far ran over USB, where nobody noticed a delay. | A call over wireless debugging. A socket of our own stays the fallback |
-| Can an app's call, such as WhatsApp's or Meet's, be carried? Today it rings and is answered at the Mac, and its audio stays on the phone. | [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836) |
+| Does the network merge two calls into a conference, and does the call's audio stay on the Mac while calls are held and swapped? | A test with two real calls |
+| Can an app's call, such as WhatsApp's or Meet's, be carried? Today Maxwell leaves it alone: the agent asks each SIM for its call state, which an app's call does not change, because the phone's overall call state counts such calls too. | [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836) |

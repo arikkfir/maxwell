@@ -66,6 +66,13 @@ final class CallBanner: NSObject {
         showDuration()
     }
 
+    /// Makes room under the banner for a second call's banner, and says where the banner is, or
+    /// nil while it does not show.
+    func makeRoomBelow() -> NSRect? {
+        hideKeypad()
+        return panel?.frame
+    }
+
     func hide() {
         durationTimer?.invalidate()
         durationTimer = nil
@@ -84,7 +91,7 @@ final class CallBanner: NSObject {
                      color: microphoneMuted ? .systemOrange : .systemGray, label: microphoneMuted ? "Unmute" : "Mute")
         // On the Pixel the phone's own microphone carries the call, which the Mac cannot mute.
         muteButton.isEnabled = callOnMac
-        // Tones go into the call through the Mac's audio, so the Pixel's own keypad serves a call there.
+        // A call on the Pixel has its owner at the Pixel, whose own keypad serves.
         keypadButton?.isEnabled = callOnMac
         if !callOnMac {
             hideKeypad()
@@ -112,7 +119,7 @@ final class CallBanner: NSObject {
             return
         }
         guard let panel else { return }
-        let keyButtons = KeyTone.keys.map { key -> NSButton in
+        let keyButtons = Wire.keypadKeys.map { key -> NSButton in
             let button = NSButton(title: String(key), target: self, action: #selector(pressKey(_:)))
             button.bezelStyle = .rounded
             button.font = .systemFont(ofSize: 16, weight: .medium)

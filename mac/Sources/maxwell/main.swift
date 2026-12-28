@@ -7,6 +7,8 @@ import MaxwellWire
 // and sends the Mac's microphone into it. The design is in docs/maxwell/designs/calls.mdx.
 
 private let phoneAgentPath = "/data/local/tmp/maxwell-agent.jar"
+private let companionApkName = "maxwell-companion.apk"
+private let phoneCompanionApkPath = "/data/local/tmp/maxwell-companion.apk"
 private let agentSocketName = "maxwell-agent"
 private let agentClassName = "app.maxwell.agent.Agent"
 private let frameMillis = 20
@@ -49,6 +51,13 @@ private func parseOptions() -> Options {
 /// Copies the agent to the phone, starts it as the shell user, and returns its process once it listens.
 private func startAgent(adb: Adb, agentJarPath: String, token: String) throws -> Process {
     try adb.run(["push", agentJarPath, phoneAgentPath])
+    // The companion app is built beside the agent, which installs it on the phone.
+    let companionApkPath = URL(fileURLWithPath: agentJarPath).deletingLastPathComponent().appendingPathComponent(companionApkName).path
+    if FileManager.default.fileExists(atPath: companionApkPath) {
+        try adb.run(["push", companionApkPath, phoneCompanionApkPath])
+    } else {
+        log("No companion app at \(companionApkPath): the keypad will not work.")
+    }
     try adb.run(["shell", stopAgentCommand])
     let listening = DispatchSemaphore(value: 0)
     let startCommand = "CLASSPATH=\(phoneAgentPath) app_process /system/bin \(agentClassName) \(token)"
@@ -81,6 +90,8 @@ private final class Session {
     private var receivedCallRecords = [CallRecord]()
     /// Called on the session's queue each time the phone's call state changes.
     var onCallState: ((Wire.CallState, String) -> Void)?
+    /// Called on the session's queue with the phone's calls, each time one of them changes.
+    var onCalls: (([PhoneCall]) -> Void)?
     /// Called when the call's audio comes to the Mac, and when it leaves it.
     var onCallOnMac: ((Bool) -> Void)?
     /// Called on the session's queue with the phone's contacts, each time the agent has sent them all.
@@ -177,6 +188,8 @@ private final class Session {
             audioBridge?.play(frame)
         case .callState(let callState, let ringingNumber):
             onCallState?(callState, ringingNumber)
+        case .calls(let phoneCalls):
+            onCalls?(phoneCalls)
         case .contact(let contact):
             receivedContacts.append(contact)
         case .contactsEnd:
@@ -229,10 +242,15 @@ private final class Session {
         audioBridge?.setMicrophoneMuted(microphoneMuted)
     }
 
-    func sendKeyTone(_ key: Character) {
+    func pressKey(_ key: Character) {
         // Which key is not logged: keys spell PINs and account numbers.
-        log(audioBridge == nil ? "Did not send a key tone: the call is not on the Mac." : "Sent a key tone.")
-        audioBridge?.sendKeyTone(key)
+        log("Asked the phone to press a keypad key.")
+        link?.sendPressKey(key)
+    }
+
+    func requestOfCall(_ callRequest: Wire.CallRequest) {
+        log("Asked the phone to \(callRequest) a call.")
+        link?.sendCallRequest(callRequest)
     }
 
     // The phone may be out of reach, so nothing is asked of it here: the next agent's start ends this one.
@@ -270,6 +288,7 @@ private final class Phone {
     // What kept the phone away, as last logged, so that a long wait logs each reason once.
     private var loggedWaitReason = ""
     var onCallState: ((Wire.CallState, String) -> Void)?
+    var onCalls: (([PhoneCall]) -> Void)?
     /// Called when the call's audio comes to the Mac, and when it leaves it.
     var onCallOnMac: ((Bool) -> Void)?
     var onContacts: (([Contact]) -> Void)?
@@ -308,6 +327,7 @@ private final class Phone {
             }
             let session = Session(adb: adb, agentProcess: agentProcess, forwardedPort: forwardedPort, token: token)
             session.onCallState = onCallState
+            session.onCalls = onCalls
             session.onCallOnMac = onCallOnMac
             session.onContacts = onContacts
             session.onCallRecords = onCallRecords
@@ -371,8 +391,12 @@ private final class Phone {
         session?.setMicrophoneMuted(microphoneMuted)
     }
 
-    func sendKeyTone(_ key: Character) {
-        session?.sendKeyTone(key)
+    func pressKey(_ key: Character) {
+        session?.pressKey(key)
+    }
+
+    func requestOfCall(_ callRequest: Wire.CallRequest) {
+        session?.requestOfCall(callRequest)
     }
 
     func dial(_ number: String) {
@@ -441,13 +465,15 @@ private func run() throws {
     })
     // The phone writes a call into its log a moment after the call ends.
     let callLogDelaySeconds = 2.0
+    let callLogRetrySeconds = 5.0
     let menuBar = MenuBar(
         onAnswer: { queue.async { phone.answer() } },
         onEndCall: { queue.async { phone.endCall() } },
         onMoveCall: { toMac in queue.async { phone.moveCall(toMac: toMac) } },
         onSilenceRinger: { queue.async { phone.silenceRinger() } },
         onMicrophoneMuted: { microphoneMuted in queue.async { phone.setMicrophoneMuted(microphoneMuted) } },
-        onKey: { key in queue.async { phone.sendKeyTone(key) } },
+        onKey: { key in queue.async { phone.pressKey(key) } },
+        onCallRequest: { callRequest in queue.async { phone.requestOfCall(callRequest) } },
         onOpenDialWindow: {
             // Asked again at each opening, so a contact added on the phone shows without a restart.
             queue.async { phone.requestContacts() }
@@ -459,6 +485,16 @@ private func run() throws {
                 phone.requestCallRecords()
             }
             callHistoryWindow.show(missedCallsOnly: false)
+        },
+        onRecentCallsShown: {
+            queue.async {
+                phone.requestContacts()
+                phone.requestCallRecords()
+            }
+        },
+        onCallBack: { number in
+            onDialled(number)
+            queue.async { phone.dial(number) }
         },
         onQuit: quit)
     let mediaPause = MediaPause()
@@ -474,6 +510,9 @@ private func run() throws {
             callHistoryWindow.phoneHasCall = callState != .idle
         }
     }
+    phone.onCalls = { phoneCalls in
+        DispatchQueue.main.async { menuBar.phoneCalls = phoneCalls }
+    }
     onDialled = { number in menuBar.noteDialled(number) }
     phone.onCallOnMac = { callOnMac in
         DispatchQueue.main.async { menuBar.callOnMac = callOnMac }
@@ -487,8 +526,19 @@ private func run() throws {
         }
     }
     phone.onCallRecords = { callRecords in
-        DispatchQueue.main.async { callHistoryWindow.callRecords = callRecords }
+        DispatchQueue.main.async {
+            callHistoryWindow.callRecords = callRecords
+            menuBar.noteCallRecords(callRecords)
+        }
     }
+    // The phone may not have written a ring into its log yet, or may have failed to send the log.
+    // The watch gives up after three minutes.
+    let callLogRetryTimer = Timer(timeInterval: callLogRetrySeconds, repeats: true) { _ in
+        if menuBar.awaitsMissedCallRecord {
+            queue.async { phone.requestCallRecords() }
+        }
+    }
+    RunLoop.main.add(callLogRetryTimer, forMode: .common)
     phone.onConnected = { connected in
         if connected {
             // So that a Recent Calls window, open or opened while the phone was away, is never left stale.

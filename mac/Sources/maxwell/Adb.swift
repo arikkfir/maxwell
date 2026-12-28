@@ -14,6 +14,11 @@ struct Adb {
     let serial: String?
 
     static func locate() throws -> URL {
+        // An installed Maxwell.app carries its own adb, so the Mac needs no Android tools.
+        if let bundledURL = Bundle.main.url(forResource: "adb", withExtension: nil),
+           FileManager.default.isExecutableFile(atPath: bundledURL.path) {
+            return bundledURL
+        }
         let pathDirectories = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
         for directory in pathDirectories + ["/opt/homebrew/bin", "/usr/local/bin"] {
             let url = URL(fileURLWithPath: directory).appendingPathComponent("adb")

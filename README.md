@@ -25,12 +25,13 @@ goes into the call. Call… in its menu dials a contact of the Pixel's, or a num
 
 1. On the Pixel, turn on Developer options and USB debugging (or Wireless debugging, paired with
    the Mac), and check that `adb devices` lists it as `device`.
-2. Once, install a JDK and an Android SDK with `platforms;android-36` and `build-tools;36.0.0`,
+2. Once, install Xcode 16 or newer (for Swift 6), a JDK and an Android SDK with `platforms;android-36` and `build-tools;36.0.0`,
    and set `ANDROID_HOME` to the SDK.
-3. Run `./install.sh`, which builds `~/Applications/Maxwell.app` and starts it. It opens at each
+3. Run `./install.sh`, which builds `/Applications/Maxwell.app` and starts it. `./package.sh` builds
+   `mac/.build/Maxwell.dmg` instead, a disk image of the same app for a Mac without this repository. It opens at each
    login from then on, and finds the Pixel by itself, over the cable or Wi-Fi.
 4. Make a call on the Pixel, answer one from the Mac, or dial from Call… in the menu.
 
 macOS asks once to let Maxwell use the microphone, and once to let it control the Mac
-(Accessibility), which it needs to pause what plays for a call. `./run.sh` runs the same program in
+(Device Control and Data Access, or Accessibility before macOS 27), which it needs to pause what plays for a call. `./run.sh` runs the same program in
 a terminal instead, with its log on screen, for development.

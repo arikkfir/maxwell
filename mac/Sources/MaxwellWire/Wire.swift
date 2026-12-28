@@ -15,6 +15,20 @@ public enum Wire {
         case contactsEnd
         case callRecord(CallRecord)
         case callRecordsEnd
+        case calls([PhoneCall])
+    }
+
+    /// What the Mac may ask of the phone's calls when it has more than one. The numbers are the
+    /// places of the agent's Companion.REQUESTS, counted from 1.
+    public enum CallRequest: UInt8 {
+        /// Answers the call that rings, and holds the active one for it.
+        case answer = 1
+        /// Declines the call that rings, and leaves the active one as it is.
+        case decline = 2
+        /// Takes the held call off hold, and holds the active one for it.
+        case swap = 3
+        /// Joins the active call and the held one into a conference.
+        case merge = 4
     }
 
     /// What the phone's calls are doing, as the agent reports it.
@@ -24,7 +38,7 @@ public enum Wire {
         case active = 2
     }
 
-    public static let protocolVersion: UInt8 = 8
+    public static let protocolVersion: UInt8 = 10
     static let typeHello: UInt8 = 1
     static let typeCallStarted: UInt8 = 2
     static let typeCallEnded: UInt8 = 3
@@ -44,6 +58,9 @@ public enum Wire {
     static let typeListCalls: UInt8 = 17
     static let typeCallRecord: UInt8 = 18
     static let typeCallRecordsEnd: UInt8 = 19
+    static let typePressKey: UInt8 = 20
+    static let typeCalls: UInt8 = 21
+    static let typeCallRequest: UInt8 = 22
     static let callRecordHeaderByteCount = 13
     static let headerByteCount = 3
     static let helloByteCount = 5
@@ -61,6 +78,20 @@ public enum Wire {
     /// The message that stops the phone's own ring for the call that rings now.
     public static func silenceRinger() -> Data {
         encode(type: typeSilenceRinger, body: Data())
+    }
+
+    /// The keys of a telephone's keypad, in the order they are laid out, three to a row.
+    public static let keypadKeys = "123456789*0#"
+
+    /// The message that presses a key of the phone's keypad during a call, or nil for a character that is no such key.
+    public static func pressKey(_ key: Character) -> Data? {
+        guard keypadKeys.contains(key), let keyByte = key.asciiValue else { return nil }
+        return encode(type: typePressKey, body: Data([keyByte]))
+    }
+
+    /// The message that asks something of one of the phone's calls.
+    public static func callRequest(_ callRequest: CallRequest) -> Data {
+        encode(type: typeCallRequest, body: Data([callRequest.rawValue]))
     }
 
     /// The message that says the Mac is still there, which the agent expects every few seconds.
@@ -157,6 +188,8 @@ public enum Wire {
                         number: String(decoding: body[Wire.callRecordHeaderByteCount...], as: UTF8.self))))
                 case Wire.typeCallRecordsEnd:
                     messages.append(.callRecordsEnd)
+                case Wire.typeCalls:
+                    messages.append(.calls(PhoneCall.calls(describedBy: String(decoding: body, as: UTF8.self))))
                 default:
                     break
                 }

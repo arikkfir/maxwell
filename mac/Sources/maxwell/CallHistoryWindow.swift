@@ -13,7 +13,14 @@ final class CallHistoryWindow: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private let tableView = NSTableView()
     private let callBackButton = NSButton(title: "Call Back", target: nil, action: nil)
     private let onDial: (String) -> Void
-    private let dateFormatter = DateFormatter()
+    private static let dateFormatter: DateFormatter = {
+        let dateFormatter = DateFormatter()
+        // "Today" and "Yesterday" where they fit, as the phone's own call log shows them.
+        dateFormatter.dateStyle = .medium
+        dateFormatter.timeStyle = .short
+        dateFormatter.doesRelativeDateFormatting = true
+        return dateFormatter
+    }()
     private var shownCallRecords = [CallRecord]()
 
     /// The phone's recent calls, newest first. Set on the main thread whenever the agent sends them.
@@ -44,10 +51,6 @@ final class CallHistoryWindow: NSObject, NSTableViewDataSource, NSTableViewDeleg
         window.title = "Recent Calls on the Pixel"
         window.isReleasedWhenClosed = false
         window.hidesOnDeactivate = false
-        // "Today" and "Yesterday" where they fit, as the phone's own call log shows them.
-        dateFormatter.dateStyle = .medium
-        dateFormatter.timeStyle = .short
-        dateFormatter.doesRelativeDateFormatting = true
 
         shownCallsControl.selectedSegment = 0
         shownCallsControl.target = self
@@ -143,7 +146,7 @@ final class CallHistoryWindow: NSObject, NSTableViewDataSource, NSTableViewDeleg
         if callRecord.kind == .missed {
             titleLabel.textColor = .systemRed
         }
-        let detailLabel = NSTextField(labelWithString: "\(Self.kindText(callRecord))  ·  \(dateFormatter.string(from: callRecord.date))")
+        let detailLabel = NSTextField(labelWithString: Self.detailText(callRecord))
         detailLabel.font = .systemFont(ofSize: 11)
         detailLabel.textColor = .secondaryLabelColor
         let cell = NSStackView(views: [titleLabel, detailLabel])
@@ -152,6 +155,11 @@ final class CallHistoryWindow: NSObject, NSTableViewDataSource, NSTableViewDeleg
         cell.spacing = 1
         cell.edgeInsets = NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 4)
         return cell
+    }
+
+    /// How a call went and when, as a row of this window and of the menu's recent calls say it.
+    static func detailText(_ callRecord: CallRecord) -> String {
+        "\(kindText(callRecord))  ·  \(dateFormatter.string(from: callRecord.date))"
     }
 
     private static func kindText(_ callRecord: CallRecord) -> String {
