@@ -118,7 +118,7 @@ One socket, the agent listening on a local abstract socket that adb forwards to 
 | The agent is killed outright (`SIGKILL`) during a call | No hook runs, so the Pixel's microphone stays muted | The call screen's mute button clears it. The next agent unmutes when its call ends, or at its start when no call is active |
 | The Mac's audio cannot start (no microphone permission, no input device) | The call would be silent both ways | `maxwell` closes its connection and exits, and the agent hands the call back to the Pixel |
 | Wi-Fi drops during a call | The Mac goes silent | The agent ends redirection when the socket closes, so the call carries on at the Pixel |
-| The Pixel restarts | Wireless debugging needs the Mac to connect again | Slice 4. Until then, `maxwell` says so and waits |
+| The Pixel restarts | Wireless debugging needs the Mac to connect again | Slice 4. Until then, `maxwell` exits with adb's error and has to be run again |
 | An Android update changes the hidden interfaces | The agent cannot open the call's audio | The agent logs which step failed. `spikes/call-audio-probe` isolates it |
 | Someone on the network | They would need the Mac's adb key to reach the agent | The audio never leaves the adb connection |
 | Another app on the Pixel connects to the agent's socket | It could hear the call or play into it | The agent serves only a connection that presents a random token, which `maxwell` makes for each run and passes on the agent's command line |

@@ -21,6 +21,8 @@ final class AudioBridge {
     private var converter: AVAudioConverter?
     private var pendingUplinkBytes = Data()
     private var queuedBufferCount = 0
+    private var playerAttached = false
+    private var tapInstalled = false
 
     init(sampleRate: Double, frameMillis: Int, onUplinkFrame: @escaping (Data) -> Void) throws {
         guard let wireFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: true),
@@ -56,6 +58,7 @@ final class AudioBridge {
                 AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
         }
         engine.attach(player)
+        playerAttached = true
         engine.connect(player, to: engine.mainMixerNode, format: playFormat)
 
         let microphoneFormat = engine.inputNode.outputFormat(forBus: 0)
@@ -69,6 +72,7 @@ final class AudioBridge {
         engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: microphoneFormat) { [weak self] buffer, _ in
             self?.capture(buffer)
         }
+        tapInstalled = true
         engine.prepare()
         try engine.start()
         player.play()
@@ -76,8 +80,15 @@ final class AudioBridge {
     }
 
     func stop() {
-        engine.inputNode.removeTap(onBus: 0)
-        player.stop()
+        // Only what a start reached: undoing a step that never ran raises an exception Swift cannot catch.
+        if tapInstalled {
+            engine.inputNode.removeTap(onBus: 0)
+            tapInstalled = false
+        }
+        if playerAttached {
+            player.stop()
+            playerAttached = false
+        }
         engine.stop()
     }
 
