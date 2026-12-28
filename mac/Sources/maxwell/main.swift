@@ -80,6 +80,8 @@ private final class Session {
     private var receivedContacts = [Contact]()
     /// Called on the session's queue each time the phone's call state changes.
     var onCallState: ((Wire.CallState, String) -> Void)?
+    /// Called when the call's audio comes to the Mac, and when it leaves it.
+    var onCallOnMac: ((Bool) -> Void)?
     /// Called on the session's queue with the phone's contacts, each time the agent has sent them all.
     var onContacts: (([Contact]) -> Void)?
     /// Called on the session's queue once the agent has greeted, and once when the session is lost.
@@ -156,14 +158,18 @@ private final class Session {
                 }
                 try bridge.start()
                 audioBridge = bridge
+                onCallOnMac?(true)
             } catch {
-                // Without the Mac's audio the call would be silent both ways: ending the agent gives it back to the phone.
-                lose("could not start the Mac's audio (\(error)), so the call goes back to the phone")
+                // Without the Mac's audio the call would be silent both ways. The connection stays, because a
+                // new one would take the call again and fail again, every few seconds for the whole call.
+                log("Could not start the Mac's audio (\(error)): the call goes back to the phone.")
+                link?.sendMoveCall(toMac: false)
             }
         case .callEnded:
-            log("Call ended.")
+            log("The call's audio left the Mac.")
             audioBridge?.stop()
             audioBridge = nil
+            onCallOnMac?(false)
         case .downlinkFrame(let frame):
             audioBridge?.play(frame)
         case .callState(let callState, let ringingNumber):
@@ -193,6 +199,11 @@ private final class Session {
     func dial(_ number: String) {
         log("Dialling from the Mac.")
         link?.sendDial(number)
+    }
+
+    func moveCall(toMac: Bool) {
+        log(toMac ? "Moving the call to the Mac." : "Moving the call to the phone.")
+        link?.sendMoveCall(toMac: toMac)
     }
 
     // The phone may be out of reach, so nothing is asked of it here: the next agent's start ends this one.
@@ -230,6 +241,8 @@ private final class Phone {
     // What kept the phone away, as last logged, so that a long wait logs each reason once.
     private var loggedWaitReason = ""
     var onCallState: ((Wire.CallState, String) -> Void)?
+    /// Called when the call's audio comes to the Mac, and when it leaves it.
+    var onCallOnMac: ((Bool) -> Void)?
     var onContacts: (([Contact]) -> Void)?
     /// Called on the queue with true once the agent has greeted, and with false when it is lost.
     var onConnected: ((Bool) -> Void)?
@@ -265,6 +278,7 @@ private final class Phone {
             }
             let session = Session(adb: adb, agentProcess: agentProcess, forwardedPort: forwardedPort, token: token)
             session.onCallState = onCallState
+            session.onCallOnMac = onCallOnMac
             session.onContacts = onContacts
             session.onGreeted = { [unowned self] in self.onConnected?(true) }
             session.onLost = { [unowned self] reason in
@@ -310,6 +324,10 @@ private final class Phone {
         session?.requestContacts()
     }
 
+    func moveCall(toMac: Bool) {
+        session?.moveCall(toMac: toMac)
+    }
+
     func dial(_ number: String) {
         guard let session else {
             log("Did not dial: the phone is not connected.")
@@ -326,6 +344,10 @@ private final class Phone {
 }
 
 private func run() throws {
+    if InstalledApp.isRunning {
+        // Nobody reads the output of an app that macOS started, so it goes to a file Console can show.
+        freopen(NSHomeDirectory() + "/Library/Logs/Maxwell.log", "a", stdout)
+    }
     let options = parseOptions()
     // An installed Maxwell.app carries the agent; from a terminal, run.sh names the one it built.
     let bundledAgentPath = Bundle.main.path(forResource: "maxwell-agent", ofType: "jar")
@@ -335,10 +357,6 @@ private func run() throws {
     }
 
     try refuseSecondMaxwell()
-    if InstalledApp.isRunning {
-        // Nobody reads the output of an app that macOS started, so it goes to a file Console can show.
-        freopen(NSHomeDirectory() + "/Library/Logs/Maxwell.log", "a", stdout)
-    }
 
     let queue = DispatchQueue(label: "maxwell.session")
     let phone = Phone(adbExecutableURL: try Adb.locate(), agentJarPath: agentJarPath, requestedSerial: options.serial,
@@ -368,6 +386,7 @@ private func run() throws {
     let menuBar = MenuBar(
         onAnswer: { queue.async { phone.answer() } },
         onEndCall: { queue.async { phone.endCall() } },
+        onMoveCall: { toMac in queue.async { phone.moveCall(toMac: toMac) } },
         onOpenDialWindow: {
             // Asked again at each opening, so a contact added on the phone shows without a restart.
             queue.async { phone.requestContacts() }
@@ -379,6 +398,9 @@ private func run() throws {
             menuBar.show(callState, ringingNumber: ringingNumber)
             dialWindow.phoneHasCall = callState != .idle
         }
+    }
+    phone.onCallOnMac = { callOnMac in
+        DispatchQueue.main.async { menuBar.callOnMac = callOnMac }
     }
     phone.onContacts = { contacts in
         DispatchQueue.main.async {
@@ -418,7 +440,7 @@ private func offerOpensAtLoginOnce() {
 // until this one exits, which is why its descriptor is never closed.
 private func refuseSecondMaxwell() throws {
     let lockPath = NSTemporaryDirectory() + "maxwell.lock"
-    let lockDescriptor = open(lockPath, O_CREAT | O_RDWR, 0o600)
+    let lockDescriptor = open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
     guard lockDescriptor >= 0, flock(lockDescriptor, LOCK_EX | LOCK_NB) == 0 else {
         throw AdbError(description: "another Maxwell already runs on this Mac. Quit it from its menu first.")
     }

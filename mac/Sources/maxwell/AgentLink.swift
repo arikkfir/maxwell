@@ -65,6 +65,10 @@ final class AgentLink {
         send(Wire.dial(number))
     }
 
+    func sendMoveCall(toMac: Bool) {
+        send(Wire.moveCall(toMac: toMac))
+    }
+
     func sendAlive() {
         send(Wire.alive())
     }

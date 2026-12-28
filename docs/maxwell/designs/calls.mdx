@@ -45,6 +45,7 @@ Two spikes settled the route. Their tools and results are in `spikes/`.
 | 2. Answer from the Mac | A menu bar app shows the caller, with answer, decline and hang up. | [KFIRS-817](https://cobranch.app/kfirs/issues/KFIRS-817) |
 | 3. Dial from the Mac | A contact picked or a number typed on the Mac is dialled by the Pixel. | [KFIRS-818](https://cobranch.app/kfirs/issues/KFIRS-818) |
 | 4. Everyday reliability | Maxwell starts at login, runs over Wi-Fi and reconnects by itself. `tel:` links open in it. | [KFIRS-819](https://cobranch.app/kfirs/issues/KFIRS-819) |
+| 5. Move a call | A call in progress moves between the Mac and the Pixel from the menu. | [KFIRS-838](https://cobranch.app/kfirs/issues/KFIRS-838) |
 
 ## Design of slice 1
 
@@ -106,6 +107,7 @@ One socket, the agent listening on a local abstract socket that adb forwards to 
 | `contacts end` | Agent to Mac | None. Ends the answer to `list contacts`. Slice 3 |
 | `dial` | Mac to agent | The number to call. Slice 3 |
 | `alive` | Both ways | None. Each side sends it every two seconds, so the other can tell a dead connection from a quiet one. Slice 4 |
+| `move call` | Mac to agent | One byte: 0 for the phone, 1 for the Mac. Slice 5 |
 
 ## Design of slice 2
 
@@ -175,13 +177,32 @@ stateDiagram-v2
 ```
 
 - **Looking for the phone**: `maxwell` asks adb which phones it is connected to and takes the one on a cable when there is one, else the one on wireless debugging. When adb is connected to none, `maxwell` asks it to join every phone that announces wireless debugging on the network, by the name it announces, and asks again. adb joins by itself only a phone that was paired with a code, and the Pixel was approved over the cable, which adb trusts over Wi-Fi all the same. Maxwell keeps no address. Each reason it cannot connect is logged once, and the menu says "Looking for the Pixel…".
-- **Losing the phone**: every way a connection ends, the agent gone, no greeting within five seconds, ten seconds without a word from the agent, a failure of the Mac's audio, leads to the same step: close the session, then look again. A call in progress goes back to the Pixel, as before.
+- **Losing the phone**: every way a connection ends, the agent gone, no greeting within five seconds, ten seconds without a word from the agent, leads to the same step: close the session, then look again. A call in progress goes back to the Pixel, as before.
 - **Wireless debugging after a restart of the Pixel**: Android turns it off. Whenever `maxwell` connects over the cable it turns the setting back on, so one visit to the cable brings Wi-Fi back. Without a cable the owner turns it on in Developer options.
 - **An app**: `install.sh` builds `~/Applications/Maxwell.app`, with the agent inside, signs it for this Mac only and starts it. Its log goes to `~/Library/Logs/Maxwell.log`. `run.sh` still runs `maxwell` in a terminal, for development.
 - **Login Items**: the app adds itself on its first run, and "Open at Login" in its menu turns that off and on. Later runs leave the owner's choice alone.
 - **Phone number links**: the app declares the `tel` scheme. "Open Phone Number Links with Maxwell" in its menu asks macOS to make it their app, which macOS may ask the owner to confirm. A link opens the dial window with its number filled in, and the owner still confirms the call.
 - **A stuck adb**: every adb command `maxwell` waits for is ended after 20 seconds, and Quit ends `maxwell` within 3 seconds whatever adb does.
 - **One Maxwell**: a second `maxwell` on the same Mac exits at once. Two would each stop the other's agent to start their own.
+
+## Design of slice 5
+
+A call in progress has a place: the Mac, or the Pixel's own earpiece and microphone. The owner moves it from the menu.
+
+```mermaid
+stateDiagram-v2
+  [*] --> OnMac: a call starts
+  OnMac --> OnPixel: Move to Pixel
+  OnPixel --> OnMac: Move to Mac
+  OnMac --> [*]: the call ends
+  OnPixel --> [*]: the call ends
+```
+
+- **Move to Pixel**: `maxwell` sends `move call` with 0. The agent ends the redirection as it does when a call ends, so the Pixel's earpiece and microphone carry the call, and sends `call ended`, which stops the Mac's audio. The connection stays, and the menu says "On a call, on the Pixel".
+- **Move to Mac**: `maxwell` sends `move call` with 1, and the agent takes the call's audio over again, as at a call's start.
+- **The next call** starts on the Mac: the agent forgets the place when the call ends, and when the Mac disconnects.
+- The Mac knows the place from `call started` and `call ended`, which now mean that the audio came to the Mac and left it, while `call state` says whether the phone has a call.
+- "Move to Mac" is also offered for a call whose audio never came to the Mac. For an app's internet call it does nothing, since only a cellular call's audio can be taken over.
 
 ## Decisions
 
@@ -211,7 +232,7 @@ stateDiagram-v2
 | The contacts leave the phone | Names and numbers reach the Mac | They travel inside adb's paired connection, and the Mac keeps them in memory only |
 | The agent dies during a call | Android withdraws a dead process's audio mode by itself, so the earpiece comes back. `maxwell` starts a new agent within seconds, which bridges the call again | The agent unmutes the microphone in a shutdown hook |
 | The agent is killed outright (`SIGKILL`) during a call | No hook runs, so the Pixel's microphone stays muted | The call screen's mute button clears it. The next agent unmutes when its call ends, or at its start when no call is active |
-| The Mac's audio cannot start (no microphone permission, no input device) | The call would be silent both ways | `maxwell` closes its connection, and the agent hands the call back to the Pixel. It then connects again, so a cause that stays repeats this at each call |
+| The Mac's audio cannot start (no microphone permission, no input device) | The call would be silent both ways | `maxwell` sends `move call` with 0, so the call goes back to the Pixel, and keeps its connection. Its owner may try Move to Mac again, and a cause that stays repeats this at each call |
 | Wi-Fi drops during a call | The Mac goes silent | The agent ends redirection when the socket closes, or after ten seconds without a word from the Mac, so the call carries on at the Pixel |
 | The Pixel restarts | Android turns wireless debugging off, so Maxwell cannot reach it over Wi-Fi | `maxwell` turns it back on at the next connection over the cable, and keeps looking until then |
 | A web page or a mail holds a phone number link | A click could start a call | The link only fills the dial window. The owner confirms the call |
