@@ -33,5 +33,5 @@ goes into the call. Call… in its menu dials a contact of the Pixel's, or a num
 4. Make a call on the Pixel, answer one from the Mac, or dial from Call… in the menu.
 
 macOS asks once to let Maxwell use the microphone, and once to let it control the Mac
-(Accessibility), which it needs to pause what plays for a call. `./run.sh` runs the same program in
+(Device Control and Data Access, or Accessibility before macOS 27), which it needs to pause what plays for a call. `./run.sh` runs the same program in
 a terminal instead, with its log on screen, for development.

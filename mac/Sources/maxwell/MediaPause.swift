@@ -34,7 +34,7 @@ final class MediaPause {
     /// Accessibility. Without it calls go on as before, over whatever plays.
     static func requestKeyAccess() {
         if !CGPreflightPostEventAccess() && !CGRequestPostEventAccess() {
-            log("Maxwell may not press keys yet, so it will not pause music for a call. Allow it in System Settings, Privacy & Security, Accessibility.")
+            log("Maxwell may not press keys yet, so it will not pause music for a call. Allow it in System Settings, Privacy & Security, Device Control and Data Access (Accessibility before macOS 27).")
         }
     }
 
