@@ -5,12 +5,12 @@ import AppKit
 /// a call in progress are both built from them, so they look and behave alike.
 enum Banner {
     private static let cornerRadius: CGFloat = 18
-    private static let minimumWidth: CGFloat = 340
+    static let minimumWidth: CGFloat = 340
     private static let buttonDiameter: CGFloat = 34
 
     /// A panel at the top right of the main screen that shows content, drawn after the banner
-    /// macOS shows for a call on an iPhone: translucent and rounded.
-    static func makePanel(content: NSView) -> NSPanel {
+    /// macOS shows for a call on an iPhone: translucent and rounded, and at least minimumWidth wide.
+    static func makePanel(content: NSView, minimumWidth: CGFloat = Banner.minimumWidth) -> NSPanel {
         content.translatesAutoresizingMaskIntoConstraints = false
         let background = NSVisualEffectView()
         background.material = .hudWindow

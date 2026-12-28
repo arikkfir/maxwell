@@ -211,6 +211,12 @@ private final class Session {
         audioBridge?.setMicrophoneMuted(microphoneMuted)
     }
 
+    func sendKeyTone(_ key: Character) {
+        // Which key is not logged: keys spell PINs and account numbers.
+        log(audioBridge == nil ? "Did not send a key tone: the call is not on the Mac." : "Sent a key tone.")
+        audioBridge?.sendKeyTone(key)
+    }
+
     // The phone may be out of reach, so nothing is asked of it here: the next agent's start ends this one.
     private func lose(_ reason: String) {
         guard !closed else { return }
@@ -337,6 +343,10 @@ private final class Phone {
         session?.setMicrophoneMuted(microphoneMuted)
     }
 
+    func sendKeyTone(_ key: Character) {
+        session?.sendKeyTone(key)
+    }
+
     func dial(_ number: String) {
         guard let session else {
             log("Did not dial: the phone is not connected.")
@@ -402,6 +412,7 @@ private func run() throws {
         onEndCall: { queue.async { phone.endCall() } },
         onMoveCall: { toMac in queue.async { phone.moveCall(toMac: toMac) } },
         onMicrophoneMuted: { microphoneMuted in queue.async { phone.setMicrophoneMuted(microphoneMuted) } },
+        onKey: { key in queue.async { phone.sendKeyTone(key) } },
         onOpenDialWindow: {
             // Asked again at each opening, so a contact added on the phone shows without a restart.
             queue.async { phone.requestContacts() }

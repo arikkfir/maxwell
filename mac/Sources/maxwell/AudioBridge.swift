@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreAudio
+import MaxwellWire
 
 struct AudioBridgeError: Error, CustomStringConvertible {
     let description: String
@@ -34,6 +35,10 @@ final class AudioBridge {
     private let captureQueue = DispatchQueue(label: "maxwell.capture")
     // Read and written on the capture queue.
     private var microphoneMuted = false
+    // Key tones still to send, in whole frames. Read and written on the capture queue.
+    private var pendingToneBytes = Data()
+    private static let keyToneMillis = 160
+    private static let keyToneGapMillis = 80
 
     init(sampleRate: Double, frameMillis: Int, onUplinkFrame: @escaping (Data) -> Void) throws {
         guard let wireFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: true),
@@ -142,11 +147,27 @@ final class AudioBridge {
         engine.stop()
     }
 
-    /// Keeps the microphone out of the call, or lets it in again. The agent sends silence for the frames that do not come.
+    /// Keeps the microphone out of the call, or lets it in again. Muted, the frames carry silence,
+    /// so that they still pace the key tones.
     func setMicrophoneMuted(_ microphoneMuted: Bool) {
         captureQueue.async {
             self.microphoneMuted = microphoneMuted
             self.pendingUplinkBytes.removeAll()
+        }
+    }
+
+    /// Sends a telephone key's tone into the call, in place of the microphone while it sounds.
+    func sendKeyTone(_ key: Character) {
+        let sampleRate = Int(wireFormat.sampleRate)
+        guard var samples = KeyTone.samples(forKey: key, sampleRate: sampleRate, toneMillis: Self.keyToneMillis, gapMillis: Self.keyToneGapMillis) else {
+            return
+        }
+        // Whole frames only: the tone takes the place of frames, one for one.
+        let frameSampleCount = frameByteCount / 2
+        samples += [Int16](repeating: 0, count: (frameSampleCount - samples.count % frameSampleCount) % frameSampleCount)
+        let toneBytes = samples.withUnsafeBufferPointer { Data(buffer: $0) }
+        captureQueue.async {
+            self.pendingToneBytes.append(toneBytes)
         }
     }
 
@@ -197,10 +218,14 @@ final class AudioBridge {
 
     // Runs on the capture queue, one call for each delivery of the microphone.
     private func capture(_ voiceSamples: [Float], format: AVAudioFormat) {
-        guard !microphoneMuted, let converter, !voiceSamples.isEmpty,
+        guard let converter, !voiceSamples.isEmpty,
               let microphoneBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(voiceSamples.count)),
               let bufferSamples = microphoneBuffer.floatChannelData?[0] else { return }
-        voiceSamples.withUnsafeBufferPointer { bufferSamples.update(from: $0.baseAddress!, count: voiceSamples.count) }
+        if microphoneMuted {
+            bufferSamples.update(repeating: 0, count: voiceSamples.count)
+        } else {
+            voiceSamples.withUnsafeBufferPointer { bufferSamples.update(from: $0.baseAddress!, count: voiceSamples.count) }
+        }
         microphoneBuffer.frameLength = AVAudioFrameCount(voiceSamples.count)
         if !microphoneBufferReported {
             microphoneBufferReported = true
@@ -224,7 +249,12 @@ final class AudioBridge {
         guard conversionError == nil, wireBuffer.frameLength > 0, let samples = wireBuffer.int16ChannelData?[0] else { return }
         pendingUplinkBytes.append(UnsafeBufferPointer(start: samples, count: Int(wireBuffer.frameLength)))
         while pendingUplinkBytes.count >= frameByteCount {
-            onUplinkFrame(pendingUplinkBytes.prefix(frameByteCount))
+            if pendingToneBytes.isEmpty {
+                onUplinkFrame(pendingUplinkBytes.prefix(frameByteCount))
+            } else {
+                onUplinkFrame(pendingToneBytes.prefix(frameByteCount))
+                pendingToneBytes.removeFirst(frameByteCount)
+            }
             pendingUplinkBytes.removeFirst(frameByteCount)
         }
     }
