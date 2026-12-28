@@ -91,7 +91,7 @@ final class CallBanner: NSObject {
                      color: microphoneMuted ? .systemOrange : .systemGray, label: microphoneMuted ? "Unmute" : "Mute")
         // On the Pixel the phone's own microphone carries the call, which the Mac cannot mute.
         muteButton.isEnabled = callOnMac
-        // Tones go into the call through the Mac's audio, so the Pixel's own keypad serves a call there.
+        // A call on the Pixel has its owner at the Pixel, whose own keypad serves.
         keypadButton?.isEnabled = callOnMac
         if !callOnMac {
             hideKeypad()

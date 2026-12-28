@@ -29,6 +29,11 @@ final class Companion {
     private static final String PATH_MARK = "package:";
     private static final int ANSWER_TIMEOUT_MILLIS = 2000;
     private static final int ANSWER_SENT = 1;
+    private static final String UID_MARK = "uid:";
+    private static final int UID_UNKNOWN = -1;
+
+    // The user that the installed app runs as, once the agent has set the app up.
+    private static volatile int appUid = UID_UNKNOWN;
 
     private Companion() {
     }
@@ -42,9 +47,12 @@ final class Companion {
                 return;
             }
             String installedApkPath = null;
-            for (String line : run("pm", "path", PACKAGE_NAME)) {
-                if (line.startsWith(PATH_MARK)) {
-                    installedApkPath = line.substring(PATH_MARK.length());
+            // pm path fails for a package the phone does not have, so it is asked only for one it lists.
+            if (installedAppUid() != UID_UNKNOWN) {
+                for (String line : run("pm", "path", PACKAGE_NAME)) {
+                    if (line.startsWith(PATH_MARK)) {
+                        installedApkPath = line.substring(PATH_MARK.length());
+                    }
                 }
             }
             boolean upToDate = installedApkPath != null && Arrays.equals(
@@ -52,11 +60,12 @@ final class Companion {
             if (!upToDate) {
                 log("Installing the companion app: " + String.join(" ", run("pm", "install", "-r", PUSHED_APK_PATH)));
             }
-            // Telecom binds an in-call service of an app that may manage ongoing calls, or that is a call companion.
-            log("Companion app " + (upToDate ? "is up to date" : "installed") + ". Manage ongoing calls: "
-                    + String.join(" ", run("appops", "set", PACKAGE_NAME, "MANAGE_ONGOING_CALLS", "allow"))
-                    + " Call companion: "
-                    + String.join(" ", run("telecom", "add-or-remove-call-companion-app", PACKAGE_NAME, "1")));
+            appUid = installedAppUid();
+            log("The companion app " + (upToDate ? "is up to date." : "is installed."));
+            // Telecom binds an in-call service of an app that may manage ongoing calls, or that is a
+            // call companion. Either is enough, so one that fails does not stop the other.
+            allow("manage ongoing calls", "appops", "set", PACKAGE_NAME, "MANAGE_ONGOING_CALLS", "allow");
+            allow("be a call companion", "telecom", "add-or-remove-call-companion-app", PACKAGE_NAME, "1");
         } catch (IOException | RuntimeException e) {
             log("Could not set up the companion app, so the keypad will not work: " + describe(e));
         } catch (InterruptedException e) {
@@ -68,13 +77,38 @@ final class Companion {
     static boolean sendKey(char key) throws IOException {
         try (LocalSocket socket = new LocalSocket()) {
             socket.connect(new LocalSocketAddress(SOCKET_NAME));
+            // Any app may listen on the name, and a key must reach none but ours.
+            int listenerUid = socket.getPeerCredentials().getUid();
+            if (appUid == UID_UNKNOWN || listenerUid != appUid) {
+                throw new IOException("the listener is not the companion app");
+            }
             socket.setSoTimeout(ANSWER_TIMEOUT_MILLIS);
             socket.getOutputStream().write(key);
             return socket.getInputStream().read() == ANSWER_SENT;
         }
     }
 
-    // The command's output, with its exit code as a last line when it failed.
+    private static void allow(String permissionName, String... command) throws InterruptedException {
+        try {
+            log("The companion app may " + permissionName + ". " + String.join(" ", run(command)));
+        } catch (IOException e) {
+            log("Could not let the companion app " + permissionName + ": " + describe(e));
+        }
+    }
+
+    // The user the phone runs the app as, or unknown when the phone does not have the app.
+    private static int installedAppUid() throws IOException, InterruptedException {
+        for (String line : run("pm", "list", "packages", "-U", PACKAGE_NAME)) {
+            int uidIndex = line.indexOf(UID_MARK);
+            // The list holds every package whose name contains ours.
+            if (line.startsWith(PATH_MARK + PACKAGE_NAME + " ") && uidIndex >= 0) {
+                return Integer.parseInt(line.substring(uidIndex + UID_MARK.length()).split(",")[0].trim());
+            }
+        }
+        return UID_UNKNOWN;
+    }
+
+    // The command's output. A command that fails ends the setup, with its output as the reason.
     private static List<String> run(String... command) throws IOException, InterruptedException {
         Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
         List<String> lines = new ArrayList<>();
@@ -85,7 +119,7 @@ final class Companion {
         }
         int exitCode = process.waitFor();
         if (exitCode != 0) {
-            lines.add("(exit code " + exitCode + ")");
+            throw new IOException(command[0] + " " + command[1] + " ended with exit code " + exitCode + ": " + String.join(" ", lines));
         }
         return lines;
     }

@@ -119,6 +119,7 @@ One socket, the agent listening on a local abstract socket that adb forwards to 
 | `list calls` | Mac to agent | None. Slice 10 |
 | `call record` | Agent to Mac | One byte for how the call went, as the phone's call log numbers it, eight bytes for when it started, in milliseconds, four for the seconds it lasted, then the number, empty when withheld. Slice 10 |
 | `call records end` | Agent to Mac | None. Ends the answer to `list calls`. Slice 10 |
+| `press key` | Mac to agent | One byte: the keypad key, as its character. Slice 7 |
 
 ## Design of slice 2
 
@@ -253,8 +254,8 @@ sequenceDiagram
 ```
 
 - **An app on the Pixel**: a line on today's networks takes a key as a signal from the phone, not as a sound, and Android lets only an in-call service send one. So Maxwell has a companion app, `app.maxwell.companion`, with nothing but that service and no screen. Telecom binds it while the phone has a call.
-- **Installing it**: `agent/build.sh` builds the app and signs it with a key made once on this Mac, in `~/.maxwell`. `maxwell` pushes it beside the agent, and the agent installs it when the phone does not have that very file, then gives it what telecom asks of such an app: the `MANAGE_ONGOING_CALLS` app operation, and a place among the call companion apps. The owner taps nothing, unless Play Protect asks about the unknown app at the first install.
-- **Asking it**: the agent connects to the app's local socket for each key, and the app serves the shell user alone. It plays the key on the active call for 200 ms. Keys go one at a time on a thread of their own, so the voice does not wait.
+- **Installing it**: `agent/build.sh` builds the app and signs it with a key made once on this Mac, in `~/.maxwell`. `maxwell` pushes it beside the agent, and the agent installs it when the phone does not have that very file. Only after an install that succeeded, or with that very file in place, it gives it what telecom asks of such an app: the `MANAGE_ONGOING_CALLS` app operation, and a place among the call companion apps. The owner taps nothing, unless Play Protect asks about the unknown app at the first install.
+- **Asking it**: the agent connects to the app's local socket for each key. Any app may listen on such a name, so each side checks the other: the agent sends a key only to a listener that runs as the companion app's user, and the app serves the shell user alone. It plays the key on the active call for 200 ms. Keys go one at a time on a thread of their own, so the voice does not wait.
 - **Two tries before it**: tones in the call's audio, which a call center's menu ignored, and typing on the Pixel's call screen, which the phone app accepted and sent nowhere, because it does not open its keypad when asked.
 - **Only on the Mac**: with the call on the Pixel the keypad button is off, and the phone's own keypad serves.
 - Which key was pressed is never logged, since keys spell PINs and account numbers.
