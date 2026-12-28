@@ -21,7 +21,7 @@ tests included. Anything that takes over the Mac's built-in Bluetooth radio is r
 
 `maxwell` sits in the Mac's menu bar. When the Pixel rings it shows the caller, with Answer and
 Decline. A call that is active on the Pixel plays on the Mac's speakers, and the Mac's microphone
-goes into the call.
+goes into the call. Call… in its menu dials a contact of the Pixel's, or a number.
 
 1. On the Pixel, turn on Developer options and USB debugging (or Wireless debugging, paired with
    the Mac), and check that `adb devices` lists it as `device`.
