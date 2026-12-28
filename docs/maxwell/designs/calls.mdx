@@ -17,7 +17,7 @@ flowchart LR
     agent -->|"uplink"| modem
   end
   subgraph mac["Mac"]
-    app["maxwell<br/>command line tool"] --> speakers["Speakers"]
+    app["maxwell<br/>menu bar app"] --> speakers["Speakers"]
     microphone["Microphone"] --> app
   end
   agent <-->|"adb over Wi-Fi<br/>20 ms PCM frames"| app
@@ -53,7 +53,7 @@ Two spikes settled the route. Their tools and results are in `spikes/`.
 | Part | Where | What it does |
 | --- | --- | --- |
 | Agent | `agent/`, Java, runs on the Pixel under `app_process` as the shell user | Watches for a cellular call. During one, records the downlink, plays the uplink, and silences the Pixel's own earpiece and microphone. |
-| `maxwell` | `mac/`, a Swift package, a command line tool for now | Finds the Pixel through adb, starts the agent, and bridges its audio to the Mac's speakers and microphone with echo cancellation. |
+| `maxwell` | `mac/`, a Swift package, a menu bar app that `install.sh` builds | Finds the Pixel through adb, starts the agent, and bridges its audio to the Mac's speakers and microphone with echo cancellation. |
 | Link | adb | Starts the agent and carries its audio through a forwarded socket. |
 
 ### A call

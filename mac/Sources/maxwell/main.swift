@@ -252,10 +252,16 @@ private final class Phone {
             }
             let token = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
             let agentProcess = try startAgent(adb: adb, agentJarPath: agentJarPath, token: token)
-            let forwardedPortText = try? adb.run(["forward", "tcp:0", "localabstract:\(agentSocketName)"])
-            guard let forwardedPort = UInt16(forwardedPortText ?? "") else {
+            let forwardedPort: UInt16
+            do {
+                let forwardedPortText = try adb.run(["forward", "tcp:0", "localabstract:\(agentSocketName)"])
+                guard let port = UInt16(forwardedPortText) else {
+                    throw AdbError(description: "adb answered \"\(forwardedPortText)\" instead of the port it forwards to the agent")
+                }
+                forwardedPort = port
+            } catch {
                 agentProcess.terminate()
-                throw AdbError(description: "adb could not forward a port to the agent")
+                throw error
             }
             let session = Session(adb: adb, agentProcess: agentProcess, forwardedPort: forwardedPort, token: token)
             session.onCallState = onCallState

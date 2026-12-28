@@ -19,6 +19,7 @@ final class AudioBridge {
     private let wireFormat: AVAudioFormat
     private let playFormat: AVAudioFormat
     private let frameByteCount: Int
+    private let frameMillis: Int
     private let onUplinkFrame: (Data) -> Void
     private let lock = NSLock()
     private var converter: AVAudioConverter?
@@ -40,6 +41,7 @@ final class AudioBridge {
         self.wireFormat = wireFormat
         self.playFormat = playFormat
         self.frameByteCount = Int(sampleRate) * frameMillis / 1000 * 2
+        self.frameMillis = frameMillis
         self.onUplinkFrame = onUplinkFrame
     }
 
@@ -154,7 +156,7 @@ final class AudioBridge {
         }
         // What the delay of the far end's voice is made of, every five seconds of a call.
         let report = playedFrameCount == Self.reportedFrameCount
-            ? "Downlink, last \(playedFrameCount) frames: \(droppedFrameCount) dropped, \(queuedBufferCountSum * 20 / playedFrameCount) ms waited to play on average."
+            ? "Downlink, last \(playedFrameCount) frames: \(droppedFrameCount) dropped, \(queuedBufferCountSum * frameMillis / playedFrameCount) ms waited to play on average."
             : nil
         if report != nil {
             playedFrameCount = 0
