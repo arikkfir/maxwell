@@ -7,6 +7,8 @@ import MaxwellWire
 // and sends the Mac's microphone into it. The design is in docs/maxwell/designs/calls.mdx.
 
 private let phoneAgentPath = "/data/local/tmp/maxwell-agent.jar"
+private let companionApkName = "maxwell-companion.apk"
+private let phoneCompanionApkPath = "/data/local/tmp/maxwell-companion.apk"
 private let agentSocketName = "maxwell-agent"
 private let agentClassName = "app.maxwell.agent.Agent"
 private let frameMillis = 20
@@ -49,6 +51,13 @@ private func parseOptions() -> Options {
 /// Copies the agent to the phone, starts it as the shell user, and returns its process once it listens.
 private func startAgent(adb: Adb, agentJarPath: String, token: String) throws -> Process {
     try adb.run(["push", agentJarPath, phoneAgentPath])
+    // The companion app is built beside the agent, which installs it on the phone.
+    let companionApkPath = URL(fileURLWithPath: agentJarPath).deletingLastPathComponent().appendingPathComponent(companionApkName).path
+    if FileManager.default.fileExists(atPath: companionApkPath) {
+        try adb.run(["push", companionApkPath, phoneCompanionApkPath])
+    } else {
+        log("No companion app at \(companionApkPath): the keypad will not work.")
+    }
     try adb.run(["shell", stopAgentCommand])
     let listening = DispatchSemaphore(value: 0)
     let startCommand = "CLASSPATH=\(phoneAgentPath) app_process /system/bin \(agentClassName) \(token)"

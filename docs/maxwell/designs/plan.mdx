@@ -25,7 +25,7 @@ Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feat
 
 ## How it works today
 
-Nothing is installed on the Pixel. The Mac starts a small agent on it over adb, with the shell user's privileges, and that one connection carries the call's audio and its controls. The Mac's Bluetooth is never involved, so its keyboard and mouse are never disturbed. Details are in [Calls on the Mac](./calls.mdx).
+The Mac starts a small agent on the Pixel over adb, with the shell user's privileges, and that one connection carries the call's audio and its controls. The Mac's Bluetooth is never involved, so its keyboard and mouse are never disturbed. The agent installs one small app without a screen, for the keypad, which only an app may send into a call. Details are in [Calls on the Mac](./calls.mdx).
 
 ```mermaid
 flowchart LR

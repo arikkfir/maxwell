@@ -1,11 +1,17 @@
 #!/bin/sh
-# Builds maxwell-agent.jar, a dex archive that Android's app_process runs on the Pixel.
+# Builds what runs on the Pixel: maxwell-agent.jar, a dex archive that Android's app_process runs,
+# and maxwell-companion.apk, the small app that the agent installs for what only an app may do.
 # Needs a JDK and an Android SDK: ANDROID_HOME with platforms;android-36 and build-tools;36.0.0.
 set -eu
 cd "$(dirname "$0")"
 : "${ANDROID_HOME:?Set ANDROID_HOME to an Android SDK}"
 android_jar_path="$ANDROID_HOME/platforms/android-36/android.jar"
-d8_path="$ANDROID_HOME/build-tools/36.0.0/d8"
+build_tools_path="$ANDROID_HOME/build-tools/36.0.0"
+d8_path="$build_tools_path/d8"
+# The app's signing key, made once and kept: Android updates an app only with the key it was installed with.
+# It guards nothing, so its password is the one Android's own debug keys use.
+keystore_path="$HOME/.maxwell/companion.keystore"
+keystore_password=android
 rm -rf build
 mkdir -p build/classes
 javac -source 11 -target 11 -Xlint:-options -classpath "$android_jar_path" -d build/classes \
@@ -13,3 +19,21 @@ javac -source 11 -target 11 -Xlint:-options -classpath "$android_jar_path" -d bu
 find build/classes -name '*.class' -exec "$d8_path" --release --min-api 33 --lib "$android_jar_path" \
   --output build/maxwell-agent.jar {} +
 echo "Built build/maxwell-agent.jar"
+
+mkdir -p build/companion/classes build/companion/dex
+javac -source 11 -target 11 -Xlint:-options -classpath "$android_jar_path" -d build/companion/classes \
+  companion/src/app/maxwell/companion/*.java
+find build/companion/classes -name '*.class' -exec "$d8_path" --release --min-api 33 --lib "$android_jar_path" \
+  --output build/companion/dex {} +
+"$build_tools_path/aapt2" link -o build/companion/unaligned.apk --manifest companion/AndroidManifest.xml \
+  -I "$android_jar_path" --min-sdk-version 33 --target-sdk-version 36 --version-code 1 --version-name 1
+(cd build/companion/dex && zip -q ../unaligned.apk classes.dex)
+"$build_tools_path/zipalign" -f 4 build/companion/unaligned.apk build/companion/unsigned.apk
+if [ ! -f "$keystore_path" ]; then
+  (umask 077 && mkdir -p "$(dirname "$keystore_path")")
+  keytool -genkeypair -keystore "$keystore_path" -storepass "$keystore_password" -alias maxwell \
+    -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Maxwell companion"
+fi
+"$build_tools_path/apksigner" sign --ks "$keystore_path" --ks-pass "pass:$keystore_password" \
+  --out build/maxwell-companion.apk build/companion/unsigned.apk
+echo "Built build/maxwell-companion.apk"

@@ -243,17 +243,19 @@ sequenceDiagram
   participant O as Owner
   participant M as maxwell (Mac)
   participant A as Agent (Pixel)
+  participant C as Companion app (Pixel)
   participant L as Automated line
   O->>M: key 1 on the banner's keypad
   M->>A: press key 1
-  A->>A: opens the call screen's keypad and types 1 there
-  A->>L: the Pixel sends the key, as when its owner taps it
+  A->>C: key 1, over a local socket
+  C->>L: telecom sends the key on the active call
   L->>O: acts on 1
 ```
 
-- **On the Pixel's call screen**: a line on today's networks takes a key as a signal from the phone, not as a sound, and Android lets only the phone's call screen send one. So the agent wakes the display, asks telecom to show that screen with its keypad open, waits until a window of the phone app has the focus, and types the key with `input`. Keys go one at a time on a thread of their own, so the voice does not wait.
-- **No call, no key**: the agent types only while a call is active and the phone app is in front within a second and a half, so a key never lands in another app. What was in front instead goes to the log.
-- **The first try sent tones**: `maxwell` played each key's pair of tones into the call's audio. In Boss's test a call center's menu ignored all five presses: the voice codec smears a tone.
+- **An app on the Pixel**: a line on today's networks takes a key as a signal from the phone, not as a sound, and Android lets only an in-call service send one. So Maxwell has a companion app, `app.maxwell.companion`, with nothing but that service and no screen. Telecom binds it while the phone has a call.
+- **Installing it**: `agent/build.sh` builds the app and signs it with a key made once on this Mac, in `~/.maxwell`. `maxwell` pushes it beside the agent, and the agent installs it when the phone does not have that very file, then gives it what telecom asks of such an app: the `MANAGE_ONGOING_CALLS` app operation, and a place among the call companion apps. The owner taps nothing, unless Play Protect asks about the unknown app at the first install.
+- **Asking it**: the agent connects to the app's local socket for each key, and the app serves the shell user alone. It plays the key on the active call for 200 ms. Keys go one at a time on a thread of their own, so the voice does not wait.
+- **Two tries before it**: tones in the call's audio, which a call center's menu ignored, and typing on the Pixel's call screen, which the phone app accepted and sent nowhere, because it does not open its keypad when asked.
 - **Only on the Mac**: with the call on the Pixel the keypad button is off, and the phone's own keypad serves.
 - Which key was pressed is never logged, since keys spell PINs and account numbers.
 
@@ -349,11 +351,11 @@ This slice has its first part only: where a second call shows.
 | Decision | Why | Rejected |
 | --- | --- | --- |
 | Audio leaves through the Pixel, over the network | It works on this phone, and nothing touches the Mac's Bluetooth | Apple's hands-free API, which refuses the voice link. A USB Bluetooth adapter with BTstack: macOS may switch its Bluetooth to a plugged-in controller, and libusb access has panicked the kernel on macOS 26 and 27. BTstack on the built-in radio, which disconnects the keyboard and mouse |
-| The agent runs as the shell user under `app_process`, started over adb | The shell user holds `CALL_AUDIO_INTERCEPTION`. The Mac already needs adb for the clipboard, so nothing else is installed on the Pixel | Shizuku, a second app to install and to start by hand after each restart. Root |
+| The agent runs as the shell user under `app_process`, started over adb | The shell user holds `CALL_AUDIO_INTERCEPTION`. The Mac already needs adb for the clipboard, so nothing else was installed on the Pixel until the keypad needed the companion app | Shizuku, a second app to install and to start by hand after each restart. Root |
 | The Pixel is silenced for one call at a time, and only with the owner at the Mac | A call must never be missed because the Mac was on. Telecom's own silencing leaves every setting as it was | Lowering the ring volume or turning Do Not Disturb on while Maxwell is connected, which silences the phone for an owner who walked away and stays wrong after a crash |
 | The Mac keeps no call history of its own | The phone's log is complete, also for calls the Mac never saw, and there is one list to trust | A history file on the Mac, which misses every call from while it slept and would disagree with the phone |
 | Playback is paused with the play/pause key | It reaches any player, in a browser too, and needs one permission | The system's now-playing service, which macOS 15.4 closed to apps without Apple's entitlement, and scripting each player, which asks permission for each one and leaves browsers out |
-| Keys are typed on the Pixel's call screen | It needs nothing installed on the Pixel, and the Pixel sends the key as it does for its owner's tap. It lights the Pixel's display, and is unproven with the display off against the ear sensor | Tones in the call's audio, which a call center's menu ignored in a real call. A small app on the Pixel that telecom treats as a call companion, which could send keys with nothing on screen: it is the next step if typing fails, and would also serve a second call's hold and merge |
+| Keys are sent by a companion app with an in-call service | It is the one way Android offers to send a key on a call, and the same service can hold, swap and merge calls later. The agent installs and enables it, so the owner taps nothing | Tones in the call's audio, which a call center's menu ignored in a real call. Typing on the Pixel's call screen with `input`, which the phone app accepted without sending anything. Tapping that screen's buttons by their position, which breaks with every update of the phone app |
 | Audio travels inside adb | adb's wireless debugging is paired, authenticated and encrypted, and the Pixel opens no port of its own | A socket of our own on the network, which needs its own pairing and encryption |
 | Our own audio builders, with a context attributed to `com.android.shell` | AudioManager's helpers refuse a caller whose package is not the shell's | The helpers alone |
 | Uncompressed PCM | Simple, and cheap on a home network | Opus, worth it only once Maxwell leaves the home network |

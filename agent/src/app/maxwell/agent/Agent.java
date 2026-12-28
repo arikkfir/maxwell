@@ -105,6 +105,8 @@ public final class Agent {
         // A killed agent must not leave the phone silent in the middle of a call.
         Runtime.getRuntime().addShutdownHook(new Thread(this::closeActiveCallAudio));
         clearStaleMicrophoneMute();
+        // On a thread of its own: installing takes seconds, and the Mac waits for the agent to listen.
+        new Thread(Companion::install, "companion").start();
         try (LocalServerSocket server = new LocalServerSocket(SOCKET_NAME)) {
             log("Listening on localabstract:" + SOCKET_NAME + ".");
             while (true) {
@@ -192,7 +194,7 @@ public final class Agent {
                     callControl.silenceRinger();
                 } else if (message.type == Wire.TYPE_PRESS_KEY && message.body.length == 1) {
                     char key = (char) message.body[0];
-                    // One thread for all keys: a press takes a moment, the voice must not wait for it, and keys keep their order.
+                    // One thread for all keys: a key sounds for a moment, the voice must not wait for it, and keys keep their order.
                     keyPresses.execute(() -> callControl.pressKeypadKey(key));
                 } else if (message.type == Wire.TYPE_LIST_CONTACTS) {
                     // On a thread of its own: reading them takes a moment, and an answer must not wait for it.

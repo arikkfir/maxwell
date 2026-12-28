@@ -11,12 +11,7 @@ import android.telecom.TelecomManager;
 import android.telephony.PhoneStateListener;
 import android.telephony.TelephonyManager;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.regex.Pattern;
 
 /**
@@ -32,13 +27,7 @@ final class CallControl {
 
     private static final String KEYCODE_CALL = "5";
     private static final String KEYCODE_ENDCALL = "6";
-    private static final String KEYCODE_WAKEUP = "224";
-    // In the order of Android's key codes, which count on from that of 0.
     private static final String KEYPAD_KEYS = "0123456789*#";
-    private static final int KEYCODE_0 = 7;
-    private static final String FOCUS_MARK = "mCurrentFocus=";
-    private static final int CALL_SCREEN_TRY_COUNT = 15;
-    private static final int CALL_SCREEN_POLL_MILLIS = 100;
     // What a dialler accepts: digits, the keypad's symbols, and the pause and wait marks.
     private static final Pattern DIALABLE_NUMBER = Pattern.compile("\\+?[0-9*#,;]{1,40}");
 
@@ -116,64 +105,26 @@ final class CallControl {
             log("Asked telecom to answer the call.");
         } catch (RuntimeException e) {
             log("Telecom refused to answer (" + describe(e) + "), pressing the call key.");
-            pressKey("the call key", KEYCODE_CALL);
+            pressKey(KEYCODE_CALL);
         }
     }
 
     /**
-     * Presses a key of the keypad during a call, for an automated line that says "press 1". Only
-     * the phone's own call screen may send a key into a call, so this opens that screen's keypad
-     * and types the key there. Which key is never logged: keys spell PINs and account numbers.
+     * Sends a key of the keypad into the active call, for an automated line that says "press 1".
+     * Only an in-call service may do that, so the companion app does it. Which key is never
+     * logged: keys spell PINs and account numbers.
      */
     void pressKeypadKey(char key) {
-        int keyIndex = KEYPAD_KEYS.indexOf(key);
-        if (keyIndex < 0 || state() != STATE_ACTIVE) {
+        if (KEYPAD_KEYS.indexOf(key) < 0 || state() != STATE_ACTIVE) {
             log("Asked to press a keypad key, but it is no such key or no call is active.");
             return;
         }
-        // A sleeping display shows the call screen only once it is awake.
-        pressKey("the wake key", KEYCODE_WAKEUP);
-        String windowInFront;
         try {
-            telecomManager.showInCallScreen(true);
-            windowInFront = waitForCallScreenInFront(telecomManager.getDefaultDialerPackage());
-        } catch (RuntimeException | IOException e) {
-            log("Could not show the call screen (" + describe(e) + "): pressed no key.");
-            return;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return;
+            log(Companion.sendKey(key) ? "The companion app sent a keypad key into the call."
+                    : "The companion app sees no active call: sent no key.");
+        } catch (IOException e) {
+            log("Could not reach the companion app (" + describe(e) + "): sent no key.");
         }
-        if (windowInFront != null) {
-            // Typed anyway, the key would land in that window.
-            log("The call screen did not come to the front, " + windowInFront + " is there: pressed no key.");
-            return;
-        }
-        pressKey("a keypad key", String.valueOf(KEYCODE_0 + keyIndex));
-        log("Pressed a keypad key on the call screen.");
-    }
-
-    // Telecom only starts the call screen, so the key waits until a window of the phone app has the
-    // focus. Answers null once it has, or what has the focus instead when the wait ran out.
-    private static String waitForCallScreenInFront(String phoneAppPackage) throws IOException, InterruptedException {
-        String windowInFront = "no window";
-        for (int tryCount = 0; tryCount < CALL_SCREEN_TRY_COUNT; tryCount++) {
-            Process dump = new ProcessBuilder("dumpsys", "window", "displays").redirectErrorStream(true).start();
-            try (BufferedReader lines = new BufferedReader(new InputStreamReader(dump.getInputStream(), StandardCharsets.UTF_8))) {
-                for (String line = lines.readLine(); line != null; line = lines.readLine()) {
-                    int focusIndex = line.indexOf(FOCUS_MARK);
-                    if (focusIndex >= 0) {
-                        windowInFront = line.substring(focusIndex + FOCUS_MARK.length());
-                    }
-                }
-            }
-            dump.waitFor();
-            if (phoneAppPackage != null && windowInFront.contains(" " + phoneAppPackage + "/")) {
-                return null;
-            }
-            Thread.sleep(CALL_SCREEN_POLL_MILLIS);
-        }
-        return windowInFront;
     }
 
     /**
@@ -209,7 +160,7 @@ final class CallControl {
         } catch (RuntimeException e) {
             log("Telecom refused to end the call (" + describe(e) + "), pressing the end key.");
         }
-        pressKey("the end key", KEYCODE_ENDCALL);
+        pressKey(KEYCODE_ENDCALL);
     }
 
     /** Calls a number the owner confirmed on the Mac. Does nothing during a call, or for text that is no number. */
@@ -231,16 +182,14 @@ final class CallControl {
         }
     }
 
-    private static void pressKey(String keyName, String... keyCodes) {
-        List<String> command = new ArrayList<>(List.of("input", "keyevent"));
-        command.addAll(List.of(keyCodes));
+    private static void pressKey(String keyCode) {
         try {
-            int exitCode = new ProcessBuilder(command).inheritIO().start().waitFor();
+            int exitCode = new ProcessBuilder("input", "keyevent", keyCode).inheritIO().start().waitFor();
             if (exitCode != 0) {
-                log("Pressing " + keyName + " failed with exit code " + exitCode + ".");
+                log("Pressing key " + keyCode + " failed with exit code " + exitCode + ".");
             }
         } catch (IOException e) {
-            log("Could not press " + keyName + ": " + describe(e));
+            log("Could not press key " + keyCode + ": " + describe(e));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
