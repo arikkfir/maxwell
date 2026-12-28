@@ -87,12 +87,16 @@ public struct MissedCallWatch {
             let ringWindow = DateInterval(
                 start: unansweredRing.interval.start.addingTimeInterval(-Self.clockSlackSeconds),
                 end: unansweredRing.interval.end.addingTimeInterval(Self.clockSlackSeconds))
-            // The oldest record that fits: a later ring's record may fit this ring's window too.
-            let ringRecord = callRecords.last { callRecord in
+            // Of the records that fit, the one nearest the ring's start: the log dates a call at its
+            // ring, and the call before or after this one may fit the window too.
+            let ringRecord = callRecords.filter { callRecord in
                 ringWindow.contains(callRecord.date)
                     && callRecord.date > max(unansweredRing.knownRecordDate, settledRecordDate)
                     && callRecord.kind != .outgoing && callRecord.kind != .other
                     && Self.sameNumber(callRecord.number, unansweredRing.number)
+            }.min { callRecord, otherCallRecord in
+                abs(callRecord.date.timeIntervalSince(unansweredRing.interval.start))
+                    < abs(otherCallRecord.date.timeIntervalSince(unansweredRing.interval.start))
             }
             guard let ringRecord else {
                 openRings.append(unansweredRing)
