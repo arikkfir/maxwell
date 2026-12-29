@@ -16,8 +16,8 @@ import (
 
 const (
 	maxPageItemCount = 1000
-	// A message older than this was not waited for: it is one the Mac missed.
-	maxArrivalAge = 5 * time.Minute
+	// A message older than this, even by a phone's clock that is behind, was not waited for: it is one the Mac missed.
+	maxArrivalAge = maxClockDifference + 5*time.Minute
 )
 
 // Service is the domain. One serves the whole program.
@@ -30,6 +30,8 @@ type Service struct {
 	outgoingMessages chan OutgoingMessage
 	// copyRequests holds a request while a copy is due.
 	copyRequests chan struct{}
+	// requestedAttachments holds an attachmentKey for each whole file that this run asked the phone to upload.
+	requestedAttachments sync.Map
 	// listTime is when runCopying last listed the phone's conversations. Zero makes it list them all.
 	listTime time.Time
 }

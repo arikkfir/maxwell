@@ -24,6 +24,7 @@ type fakePhone struct {
 	conversations []store.Conversation
 	messages      map[string][]store.Message
 	contacts      []store.Contact
+	contactsErr   error
 	sendErr       error
 	// failingIDs are of the conversations whose messages it won't list.
 	failingIDs map[string]bool
@@ -132,7 +133,7 @@ func (p *fakePhone) Explain(err error) string { return "explained: " + err.Error
 
 func (p *fakePhone) ListContacts(context.Context) ([]store.Contact, error) {
 	defer p.begin("listContacts")()
-	return p.contacts, nil
+	return p.contacts, p.contactsErr
 }
 
 // addMessages puts messages into a conversation of the phone, a second apart, the last one that many minutes ago.
@@ -352,6 +353,7 @@ func TestOnlyNewsIsToldOf(t *testing.T) {
 		{testMessage("news", "a", 0), false},
 		{testMessage("repeated", "a", 0), true},
 		{testMessage("late", "a", 60), false},
+		{testMessage("clock behind", "a", 9), false},
 		{testMessage("spam", "spam", 0), false},
 		{outgoing, false},
 		{downloading, false},
@@ -359,10 +361,10 @@ func TestOnlyNewsIsToldOf(t *testing.T) {
 	} {
 		check(t, b.HandleMessage(t.Context(), handled.message, handled.isOld))
 	}
-	if ids := b.arrivedIDs(); !slices.Equal(ids, []string{"news", "picture"}) {
+	if ids := b.arrivedIDs(); !slices.Equal(ids, []string{"news", "clock behind", "picture"}) {
 		t.Errorf("told of %v", ids)
 	}
-	b.checkMessageCount(t, "a", 5)
+	b.checkMessageCount(t, "a", 6)
 }
 
 func TestSendingEndsAsThePhoneSays(t *testing.T) {
@@ -524,6 +526,27 @@ func TestADeletedMessageDoesNotComeBack(t *testing.T) {
 	}
 }
 
+func TestAMessageNeedsAnIDOfItsOwn(t *testing.T) {
+	b := newBench(t)
+	check(t, b.HandleConversation(t.Context(), testConversation("a", 5)))
+	for _, requestID := range []string{"", "1"} {
+		if err := b.SendMessage(t.Context(), OutgoingMessage{RequestID: requestID, ConversationID: "a", Text: "hi"}); err == nil {
+			t.Errorf("request ID %q was taken", requestID)
+		}
+	}
+	b.checkMessageCount(t, "a", 0)
+}
+
+func TestContactsDoNotHoldUpTheMessages(t *testing.T) {
+	b := newBench(t)
+	b.phone.contactsErr = errors.New("no answer")
+	b.phone.addMessages("a", 5, 5)
+	if err := b.copyAll(t.Context()); !errors.Is(err, b.phone.contactsErr) {
+		t.Errorf("got error %v", err)
+	}
+	b.checkMessageCount(t, "a", 5)
+}
+
 func TestAttachmentIsFetchedOnce(t *testing.T) {
 	b := newBench(t)
 	check(t, b.HandleConversation(t.Context(), testConversation("a", 5)))
@@ -541,8 +564,9 @@ func TestAttachmentIsFetchedOnce(t *testing.T) {
 	}
 	check(t, b.HandleMessage(t.Context(), message, false))
 	checkContent("content of small")
+	checkContent("content of small")
 	if b.phone.requestCount("requestAttachment m p") != 1 {
-		t.Error("the phone wasn't asked for the whole picture")
+		t.Error("the phone wasn't asked once for the whole picture")
 	}
 	message.Attachments[0].MediaID = "large"
 	check(t, b.HandleMessage(t.Context(), message, false))

@@ -68,15 +68,24 @@ func (s *Service) copyAll(ctx context.Context) error {
 	if err := s.copyConversations(ctx); err != nil {
 		return err
 	}
+	// Contacts that can't be listed don't hold up the messages.
+	var contactsErr error
 	if isFull {
-		contacts, err := s.phone.ListContacts(ctx)
-		if err != nil {
-			return fmt.Errorf("list the phone's contacts: %w", err)
-		}
-		if err := s.store.ReplaceContacts(ctx, contacts, time.Now()); err != nil {
-			return err
-		}
+		contactsErr = s.copyContacts(ctx)
 	}
+	return errors.Join(contactsErr, s.copyMessages(ctx))
+}
+
+func (s *Service) copyContacts(ctx context.Context) error {
+	contacts, err := s.phone.ListContacts(ctx)
+	if err != nil {
+		return fmt.Errorf("list the phone's contacts: %w", err)
+	}
+	return s.store.ReplaceContacts(ctx, contacts, time.Now())
+}
+
+// copyMessages copies the messages that the store lacks, the newest ones first.
+func (s *Service) copyMessages(ctx context.Context) error {
 	progresses, err := s.store.ListCopyProgress(ctx)
 	if err != nil {
 		return err

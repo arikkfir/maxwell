@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+	"uuid"
 
 	"cobranch.app/kfirs/maxwell/messages/internal/store"
 )
@@ -29,6 +30,9 @@ func (s *Service) StartConversation(ctx context.Context, numbers []string) (stor
 // SendMessage puts a message in line for the phone to send. The window sees it at once, as one that is being sent, and
 // later how that ended. Messages go out in the order they came.
 func (s *Service) SendMessage(ctx context.Context, outgoing OutgoingMessage) error {
+	if _, err := uuid.Parse(outgoing.RequestID); err != nil {
+		return fmt.Errorf("send a message with request ID %q: %w", outgoing.RequestID, err)
+	}
 	pending, err := pendingMessage(outgoing)
 	if err != nil {
 		return err
@@ -131,8 +135,8 @@ func (s *Service) FetchAttachment(ctx context.Context, messageID, partID string)
 
 func (s *Service) fetchAttachment(ctx context.Context, messageID string, attachment store.Attachment) (string, error) {
 	if attachment.MediaID == "" {
-		if err := s.phone.RequestAttachment(ctx, messageID, attachment.PartID); err != nil {
-			return "", fmt.Errorf("ask the phone for the whole of attachment %q of message %s: %w", attachment.PartID, messageID, err)
+		if err := s.requestAttachment(ctx, attachmentKey{messageID, attachment.PartID}); err != nil {
+			return "", err
 		}
 	}
 	path := s.store.AttachmentPath(attachment)
@@ -148,4 +152,19 @@ func (s *Service) fetchAttachment(ctx context.Context, messageID string, attachm
 		return "", fmt.Errorf("fetch attachment %q of message %s: %w", attachment.PartID, messageID, err)
 	}
 	return s.store.SaveAttachmentFile(attachment, content)
+}
+
+type attachmentKey struct{ messageID, partID string }
+
+// requestAttachment asks the phone once to upload the whole of an attachment. The next run asks again, in case the
+// phone's answer never came.
+func (s *Service) requestAttachment(ctx context.Context, key attachmentKey) error {
+	if _, isRequested := s.requestedAttachments.LoadOrStore(key, true); isRequested {
+		return nil
+	}
+	if err := s.phone.RequestAttachment(ctx, key.messageID, key.partID); err != nil {
+		s.requestedAttachments.Delete(key)
+		return fmt.Errorf("ask the phone for the whole of attachment %q of message %s: %w", key.partID, key.messageID, err)
+	}
+	return nil
 }
