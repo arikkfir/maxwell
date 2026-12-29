@@ -34,10 +34,10 @@ flowchart LR
 | --- | --- | --- | --- |
 | `agent` | Linux pod, Android SDK | Builds the Pixel's agent and the companion app | Artifact `pixel` |
 | `wire` | Linux pod, Swift | Tests the wire protocol on Linux | Nothing |
-| `messages` | Linux pod, Go | Tests the part that keeps the owner's [messages](./messages.mdx) | Nothing |
+| `messages` | Linux pod, Go | Tests the [messages helper](./messages.mdx) and builds it for the Mac | Artifact `helper` |
 | `mac` | Linux pod, which starts a Mac at NoMac | Takes `pixel`, runs every Swift test, builds and signs `Maxwell.app`, packages it, has Apple notarize the image | Artifact `image` |
 
-`main` requires `agent`, `wire` and `mac`. It doesn't require `messages` until the app uses it, but one that fails keeps a branch out of `main` too, since it ends its turn in the merge queue. Job `mac` runs one command, `nomac run`: it starts a fresh Mac, uploads the checkout and `pixel`, runs `mac/ci.sh` there, brings back folder `image` and deletes the Mac, whatever the result. `--max-cost 1` ends a run that would cost more than a dollar.
+`main` requires all four. Job `mac` runs one command, `nomac run`: it starts a fresh Mac, uploads the checkout and `pixel`, runs `mac/ci.sh` there, brings back folder `image` and deletes the Mac, whatever the result. `--max-cost 1` ends a run that would cost more than a dollar.
 
 ### What a merge publishes
 
