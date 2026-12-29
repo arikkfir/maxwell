@@ -103,17 +103,15 @@ public final class MessagesHelper: MessagesClient {
         onEnd?()
     }
 
-    /// What a pipe gives, until its other end closes.
+    /// What a pipe gives, until its other end closes. A thread waits for it, since a readabilityHandler on Linux, where
+    /// the tests run too, at times misses that end.
     private static func bytes(of handle: FileHandle) -> AsyncStream<Data> {
         AsyncStream { continuation in
-            handle.readabilityHandler = { handle in
-                let bytes = handle.availableData
-                if bytes.isEmpty {
-                    handle.readabilityHandler = nil
-                    continuation.finish()
-                } else {
+            Thread.detachNewThread {
+                while case let bytes = handle.availableData, !bytes.isEmpty {
                     continuation.yield(bytes)
                 }
+                continuation.finish()
             }
         }
     }
