@@ -77,7 +77,8 @@ func (p *Phone) pairingState(cookies map[string]string, token string) (*libgm.Au
 }
 
 // startPairing has libgm ask the phone to pair, and bounds it: libgm waits without end for a connection that Google
-// refuses, whatever happens to its context.
+// refuses, whatever happens to its context. A start that is given up may so stay in memory until the program ends, which
+// takes little, as the owner pairs seldom.
 func startPairing(
 	ctx context.Context, client *libgm.Client, token *libgm.BotGuardToken,
 ) (string, *libgm.PairingSession, error) {

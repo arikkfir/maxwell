@@ -128,8 +128,8 @@ func (p *Phone) connectedClient() (*libgm.Client, error) {
 }
 
 func newClient(authData *libgm.AuthData) *libgm.Client {
-	// Below warning, libgm logs what arrives from the phone.
-	logger := zerolog.New(os.Stderr).Level(zerolog.WarnLevel).With().Timestamp().Str("component", "libgm").Logger()
+	// Below error, libgm logs what arrives from the phone: as a warning, what it doesn't know.
+	logger := zerolog.New(os.Stderr).Level(zerolog.ErrorLevel).With().Timestamp().Str("component", "libgm").Logger()
 	client := libgm.NewClient(authData, nil, logger, exhttp.SensibleClientSettings)
 	// What the Pixel lists under Device pairing.
 	client.BrowserDetails = &gmproto.BrowserDetails{
