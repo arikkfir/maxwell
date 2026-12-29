@@ -30,6 +30,36 @@ jobs:
       - source: /workspace/agent/build
         name: pixel
     timeout: 10m
+  # Tests the part of Maxwell that keeps the owner's messages, which is written in Go.
+  messages:
+    on:
+      # Not main: the merge queue already tested the commit main moves to.
+      push:
+        branches: ["**", "!main"]
+    pod:
+      containers:
+        - name: test
+          image: docker.io/library/golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50
+          workingDir: /workspace/messages
+          command:
+            - sh
+            - -euc
+            - |
+              unformatted_paths=$(gofmt -l .)
+              if [ -n "$unformatted_paths" ]; then
+                echo "gofmt would change: $unformatted_paths" >&2
+                exit 1
+              fi
+              go vet ./...
+              go test -race ./...
+          env:
+            # Go keeps its caches under the home directory.
+            - {name: HOME, value: /tmp}
+            - {name: GOPATH, value: /tmp/go}
+          resources:
+            requests: {cpu: "2", memory: 1Gi}
+            limits: {memory: 3Gi}
+    timeout: 15m
   # Tests the wire protocol's Swift package on Linux, where a run costs nothing and a failure shows in a minute. Job
   # mac runs the same tests again with the app's own.
   wire:
