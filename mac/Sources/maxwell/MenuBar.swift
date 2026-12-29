@@ -211,9 +211,10 @@ final class MenuBar: NSObject {
                 callBanner.hide()
             }
         case .active:
-            // With two calls the banner is about the one that is not held.
-            let frontCall = phoneCalls.count > 1 ? phoneCalls.first(where: { $0.state == .active || $0.state == .dialling }) : nil
-            let frontNumber = phoneCalls.count > 1 ? frontCall?.number ?? "" : partyNumber
+            // With two calls the banner is about the one that is not held. A merged call is one call.
+            let frontCall = phoneCalls.first(where: { $0.state == .active || $0.state == .dialling })
+            // The number that rang or was dialled stands in only until the phone reports the call itself.
+            let frontNumber = frontCall?.number ?? partyNumber
             let party = frontCall?.isConference == true ? "Conference call" : contactBook.name(forNumber: frontNumber) ?? frontNumber
             callBanner.show(party: party.isEmpty ? "Call" : party, callOnMac: callOnMac)
         }

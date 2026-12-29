@@ -21,8 +21,8 @@ Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feat
 | Calls: recent calls, in a window and in the menu | 🟢 Works, [KFIRS-843](https://cobranch.app/kfirs/issues/KFIRS-843), [KFIRS-846](https://cobranch.app/kfirs/issues/KFIRS-846) |
 | Calls: missed call notice | 🟢 Works, [KFIRS-844](https://cobranch.app/kfirs/issues/KFIRS-844) |
 | Calls: second call, with decline, hold, swap and merge | 🟢 Works with two real calls, [KFIRS-845](https://cobranch.app/kfirs/issues/KFIRS-845) |
-| Calls: installer and About page | 🟡 About is built and untested, the installer is next, [KFIRS-824](https://cobranch.app/kfirs/issues/KFIRS-824), [KFIRS-825](https://cobranch.app/kfirs/issues/KFIRS-825) |
-| Calls: WhatsApp and Meet, the half second of delay | 🔴 Open, [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836), [KFIRS-837](https://cobranch.app/kfirs/issues/KFIRS-837) |
+| Calls: installer and About page | 🟢 Work, tested by the owner, [KFIRS-824](https://cobranch.app/kfirs/issues/KFIRS-824), [KFIRS-825](https://cobranch.app/kfirs/issues/KFIRS-825) |
+| Calls: carrying WhatsApp and Meet calls, the half second of delay | 🔴 Open, [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836), [KFIRS-837](https://cobranch.app/kfirs/issues/KFIRS-837) |
 | Copy and paste | ⚪ Not started |
 | Notifications | ⚪ Not started |
 | SMS and RCS | ⚪ Not started |
@@ -85,10 +85,8 @@ Also in place: `./install.sh` builds an app that opens at login and finds the Pi
 | Gap | State | Where |
 |-----|-------|-------|
 | The far end arrives about half a second late, in both directions | 🔴 Accepted for now | [KFIRS-837](https://cobranch.app/kfirs/issues/KFIRS-837) |
-| WhatsApp and Meet calls ring at the Mac, and their audio stays on the Pixel | 🔴 | [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836) |
+| WhatsApp and Meet calls are left alone: they stay on the Pixel, and Maxwell does not carry them | 🔴 Set aside | [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836) |
 | Wireless debugging turns off when the Pixel restarts, until one visit to the cable | 🟡 By design | [Calls on the Mac](./calls.mdx) |
-| A rebuilt app loses its permissions, and there is no installer | 🔴 Next | [KFIRS-824](https://cobranch.app/kfirs/issues/KFIRS-824) |
-| The About page is built and untested | 🟡 | [KFIRS-825](https://cobranch.app/kfirs/issues/KFIRS-825) |
 | Buttons give no sign of a press, and the banners look bland | 🟡 For the end of calls | [KFIRS-847](https://cobranch.app/kfirs/issues/KFIRS-847) |
 | A late or repeated click can press a call key after the call is gone | ⚠️ Never seen | [KFIRS-834](https://cobranch.app/kfirs/issues/KFIRS-834) |
 | An emergency call stays on the phone by design | ❓ Not tested, and not safely testable | [Calls on the Mac](./calls.mdx) |
@@ -97,14 +95,14 @@ Also in place: `./install.sh` builds an app that opens at login and finds the Pi
 
 ```mermaid
 flowchart LR
-  calls["1 · Finish calls<br/>installer, app calls, delay, a livelier look"] --> clip["2 · Copy and paste"]
+  calls["1 · Finish calls<br/>delay, a livelier look"] --> clip["2 · Copy and paste"]
   clip --> notif["3 · Notifications"]
   notif --> msg["4 · SMS and RCS"]
 ```
 
 | # | Feature | Done when | Issue |
 |---|---------|-----------|-------|
-| 1 | Finish calls | The gaps above are closed, in the order the owner set: installer and About page, app calls, the delay, the call-key races, then the look of the banners | See the gaps |
+| 1 | Finish calls | The gaps above are closed, in the order the owner set: the delay, the call-key races, then the look of the banners | See the gaps |
 | 2 | Copy and paste | Copy on one, paste on the other, text and images, both ways | To be filed |
 | 3 | Notifications | The Pixel's notifications show as macOS banners with their buttons, filtered by rules | To be filed |
 | 4 | SMS and RCS | Conversations are read and answered in a native window, without the Google Messages website | To be filed |
