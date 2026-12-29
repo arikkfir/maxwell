@@ -20,6 +20,14 @@
     <true/>
     <key>NSMicrophoneUsageDescription</key>
     <string>Maxwell sends the Mac's microphone into phone calls on the Pixel.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Maxwell finds the Pixel on your network and connects to it over wireless debugging.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_adb-tls-connect._tcp</string>
+        <string>_adb-tls-pairing._tcp</string>
+        <string>_adb._tcp</string>
+    </array>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
