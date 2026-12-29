@@ -5,13 +5,13 @@ description: How SMS and RCS reach a store on the Mac, and how agents such as Cl
 
 import { Badge } from '@astrojs/starlight/components';
 
-<Badge text="Agreed on 29 Dec 2026, not built" variant="note" /> · epic [KFIRS-881](https://cobranch.app/kfirs/issues/KFIRS-881), design [KFIRS-870](https://cobranch.app/kfirs/issues/KFIRS-870)
+<Badge text="Agreed on 29 Dec 2026, batch A in progress" variant="note" /> · epic [KFIRS-881](https://cobranch.app/kfirs/issues/KFIRS-881), design [KFIRS-870](https://cobranch.app/kfirs/issues/KFIRS-870)
 
 **Decision**: a helper in Maxwell.app pairs with Google Messages through libgm and keeps every conversation in a store on the Mac. Agents call a public MCP relay, `mcp.getmaxwell.app`, which keeps no message; the Mac pulls each request from it and opens no port. Agents work in batches and send without asking on the Mac.
 
 ## Context and goal
 
-The owner wants his SMS and RCS conversations in a native Mac window, never the Google Messages website, and wants agents such as Claude to work on them through MCP: answer one, or sort out a year of spam. His conditions: the messages stay on the Mac, the MCP server agents call is public, and no request ever reaches a Mac. Whoever installs Maxwell gets the same, each with their own Mac.
+The owner wants their SMS and RCS conversations in a native Mac window, never the Google Messages website, and wants agents such as Claude to work on them through MCP: answer one, or sort out a year of spam. Their conditions: the messages stay on the Mac, the MCP server agents call is public, and no request ever reaches a Mac. Whoever installs Maxwell gets the same, each with their own Mac.
 
 ## The design
 
@@ -43,11 +43,58 @@ flowchart LR
 Android lets no app but Google Messages read RCS chats: they are not in the phone's telephony provider. Google's RCS archival API, which does put them there, works only on fully managed devices. So Maxwell joins the way the Messages website does, as a paired device.
 
 - **The helper** is a Go program inside Maxwell.app that runs [libgm](https://github.com/mautrix/gmessages). It talks to the app over stdin and stdout, one JSON object a line.
-- **Pairing**, once: the owner signs in to Google in a web view in Maxwell, which also runs the check Google asks of a browser, and taps the matching emoji on the Pixel. The Google session that results stays in the Keychain, and never leaves the Mac.
+- **Pairing**, once: the owner signs in to Google in a web view in Maxwell, which also runs the check Google asks of a browser, and taps the matching emoji on the Pixel. The sign-in takes the account's password, not a passkey ([why](#security-and-failure-modes)). The Google session that results stays in the Keychain, and never leaves the Mac.
 - **What it carries**: the history, new messages, receipts and reactions, for SMS, MMS and RCS; sending; and marking read or unread, archiving, muting, blocking, reporting spam and deleting. Each change happens on the Pixel too.
 - **Where the Pixel is** doesn't matter. It needs internet, not the Mac's Wi-Fi, and Maxwell's agent on the Pixel plays no part.
 - **The store** is `~/Library/Application Support/Maxwell/messages.sqlite`, with attachments beside it, protected by FileVault. A gap in the connection is filled from the phone's history when it returns.
 - **Contacts** come from Google Messages too, through the helper, which copies them into the store when it connects and once a day. The contacts that calls read over adb play no part, so names work wherever the Pixel is.
+
+### On the Mac
+
+The helper alone opens the store. The app asks it for everything it shows, so the window, the banner and later the agent gate read one copy, through one set of rules.
+
+```mermaid
+flowchart TB
+  subgraph app["Maxwell.app, Swift"]
+    views["maxwell<br/>window, banner, Google sign-in, Keychain"]
+    models["MaxwellMessages<br/>what the window shows"]
+  end
+  subgraph helper["maxwell-messages, Go"]
+    server["server<br/>JSON lines"]
+    messaging["messaging<br/>copy, send, change"]
+    gmessages["gmessages<br/>libgm"]
+    store["store<br/>SQLite + FTS5"]
+  end
+  phone["Google Messages<br/>on the Pixel"]
+  views --> models
+  models <-->|"requests, answers, events<br/>stdin and stdout"| server
+  server --> messaging
+  messaging --> store
+  messaging --> gmessages
+  gmessages <-->|"Google's servers"| phone
+```
+
+| Part | In the repository | Tested by |
+| --- | --- | --- |
+| The helper | `messages/` | Job `messages`: the domain against a phone made of code, the store against real SQLite files, the libgm part against answers made by hand |
+| What the window shows | `mac/Sources/MaxwellMessages/` | Jobs `wire` and `mac`: against a helper made of code |
+| The window itself | `mac/Sources/maxwell/Messages/` | The owner |
+
+- **The copy** starts with the newest page of every conversation, then goes back through each one's history, latest conversation first. After a lost connection only what changed is copied, and once a day everything is listed again. A copy that was cut short goes on where it stopped.
+- **Sending** goes through a line in the store, so the window never waits. A message whose sending was cut short shows as "unknown" and isn't sent again by itself: the owner looks, and sends it again if it isn't there.
+- **The phone serves one browser at a time.** If the Messages website takes it over, Maxwell asks for it back, at first after seconds and later after up to half an hour, so that the two don't fight.
+- **Files from others** are marked as downloads and looked at with Quick Look, which runs nothing. Links and phone numbers can be clicked, but not in spam or in blocked conversations.
+- **While its window is open Maxwell is an app like others**, with a Dock icon and a place in the app switcher. ⌘Q closes the window and leaves Maxwell running, since quitting would stop calls and copying.
+- **The banner** shows for eight seconds, under the banner of a call if there is one. It makes no sound: the Pixel makes its own.
+- **Disconnecting the Pixel**, in the menu, ends the pairing and deletes the Mac's copy and its session. A pairing that Google or the Pixel ended keeps both: the window says why, and connecting again goes on from there.
+
+What libgm doesn't give:
+
+| Missing | What Maxwell does |
+| --- | --- |
+| Whether a conversation is muted on the Pixel | "Hide Banners" on a conversation is the Mac's own choice |
+| News of a message that was deleted while the Mac was away | The Mac keeps the message |
+| Reactions made of a picture | They don't show |
 
 ### From agents to the Mac
 
@@ -105,7 +152,7 @@ A filter's fields all have to match; a field that takes a list matches any of it
 | Conversation filter | Message filter |
 | --- | --- |
 | Folder: inbox, archived, spam and blocked | Text, by full-text search |
-| Unread, muted, group, SMS or RCS | Sent by the owner or by the other side |
+| Unread, group, SMS or RCS | Sent by the owner or by the other side |
 | Contacts or numbers taking part | Sender |
 | Sender's kind: contact, unknown number, short code, a name such as a bank's | Time range |
 | Whether the owner ever answered | Has a link, has an attachment |
@@ -116,7 +163,8 @@ A filter's fields all have to match; a field that takes a list matches any of it
 
 - **Pages.** A read answers at most 80 KB, with a cursor for the rest, so a large answer never fills an agent's context at once.
 - **Each item has its own result.** One that fails doesn't stop the others.
-- **Long batches go on.** The phone takes changes one at a time. After 20 seconds the call answers with what is done and a batch ID, the Mac carries on, and `get_batch` returns the rest. The store keeps each item's result for a day. A batch that Maxwell's end cut short doesn't go on by itself: `get_batch` then says which items were done, which were not, and which one it can't tell.
+- **Several at a time.** The Mac makes five changes at once, which the owner's Pixel took nine times as fast as one after another. Marking a conversation read takes up to four seconds to show on the phone, which gives no answer to it, so the Mac asks until it does.
+- **Long batches go on.** After 20 seconds the call answers with what is done and a batch ID, the Mac carries on, and `get_batch` returns the rest. The store keeps each item's result for a day. A batch that Maxwell's end cut short doesn't go on by itself: `get_batch` then says which items were done, which were not, and which ones it can't tell.
 - **A retry never sends twice.** Each message to send carries a UUID the agent makes for it. The Mac writes it to the store with the message, and only then sends. The same UUID again returns the first result, or an error if the recipient or text differs. If Maxwell ends between the writing and the sending, the result is "unknown" and the Mac doesn't send it again: the agent looks at the conversation, and sends with a new UUID if the message isn't there. A message lost and reported does less harm than one sent twice. The store keeps the UUIDs for 30 days.
 - **Changes take IDs, never a filter.** A filter run again at the time of the change could catch a conversation that arrived since the agent looked.
 - **Read state belongs to a conversation.** Google Messages keeps no unread mark on a single message, so `update_conversations` marks whole conversations, read or unread, on the Mac and the Pixel alike.
@@ -142,6 +190,7 @@ The agent gate stands between the store and every tool, so what it leaves out is
 | Decision | Why | Rejected |
 | --- | --- | --- |
 | libgm alone | The owner's choice. One route sees everything, and needs no merging of two copies | Reading SMS on the phone as a second route: it keeps SMS alive while libgm is broken, but sees no RCS history |
+| The helper owns the store | One program writes and reads it, so neither the window nor the agent gate needs SQL or can see half a copy | The app reading the database file beside the helper: two owners of one schema |
 | Agents send without asking on the Mac | The owner's choice: agents have guardrails of their own, and a second one in the way of each send only repeats them | A banner to approve each send |
 | Agents read everything but what the owner hides | The owner's choice. Sorting an inbox needs the inbox | A list of allowed conversations |
 | One-time codes are masked, unless the owner turns that off | A code read by an agent is a second factor given away. Only the code is masked: its message and sender stay visible, as spam comes from short codes too | Hiding all short codes |
@@ -155,11 +204,13 @@ The agent gate stands between the store and every tool, so what it leaves out is
 - **Agents sign in** through the relay's OAuth 2.1 flow, with Google as the identity provider, asked only who the person is. Access tokens last an hour, and the Agent activity window signs an agent out.
 - **The Mac joins** once: "Connect agents" in the menu signs the owner in in the browser, the Mac makes a key pair that stays in its Keychain, and the relay keeps the public key. Every pull and every answer is signed with it, over the method, path, request ID, time and body hash. The relay accepts an answer only from the Mac its request was queued for, once, and only while the agent still waits.
 - **A message can talk to the agent.** A text may hold instructions meant for whoever reads it. Tools return texts marked as untrusted data, but with free sending the agent's own guardrails are what stops it from obeying one. The owner accepts this.
-- **A stolen agent token** reads and sends as the owner until he signs it out.
+- **A stolen agent token** reads and sends as the owner until they sign it out.
 - **Off switch:** a menu bar switch stops the pulls at once.
 - **Google breaks libgm.** It changed the protocol in August and on 11 December 2026. Until a Maxwell release carries the fix, new messages don't reach the Mac and nothing can be sent from it. The Pixel is not affected, the store still answers reads, and the helper fills the gap afterwards. Maxwell has no updater, so each user installs that release.
 - **The Mac asleep or offline, or the relay down:** agents get an error saying so, within 40 seconds at the latest; nothing queues for later.
 - **One account's flood** doesn't slow the others: each account has at most 20 requests waiting.
+- **libgm goes against Google's terms.** It uses an API that Google documents for nobody. [Google's API terms](https://developers.google.com/terms) allow access "by the means described in the documentation of that API" only, and its [user data policy](https://developers.google.com/terms/api-services-user-data-policy) says "Do not use undocumented APIs without express permission". The last request of the pairing carries [a sentence that says so](https://github.com/mautrix/gmessages/blob/v0.2612.0/pkg/libgm/pair_google.go#L650). No report of an account suspended for it was found, which doesn't rule one out. Maxwell says this before it pairs, so that each user decides for their own account.
+- **Passkeys don't work in the sign-in.** macOS offers them in a web view only to an app with [an entitlement for web browsers](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.web-browser.public-key-credential), which Apple gives to organizations whose app opens any address. It makes no difference which app keeps the passkey, and a password manager's browser extension doesn't run there. The owner chooses "Try another way" and types the password. An account that takes nothing but a passkey can't connect: the other way to pair, by a QR code, [was discontinued by Google](https://github.com/mautrix/gmessages/blob/v0.2612.0/CHANGELOG.md).
 - **The licence** is no obstacle: libgm and Maxwell are both under the AGPL-3.0.
 
 ## Rollout
@@ -169,11 +220,10 @@ Two batches, each one branch, tested once by the owner:
 | Batch | Owner's test | Complexity |
 | --- | --- | --- |
 | A · Messages on the Mac, [KFIRS-882](https://cobranch.app/kfirs/issues/KFIRS-882): helper and pairing, store, native window with search, pictures, reply and spam folder, new-message banner | A week of texting from the Mac | High |
-| B · Agents through MCP, [KFIRS-883](https://cobranch.app/kfirs/issues/KFIRS-883): relay and its delivery, sign-in, tunnel client, agent gate with its hide control, the batch tools, Agent activity window | Claude sorts out his spam and answers a conversation | High |
+| B · Agents through MCP, [KFIRS-883](https://cobranch.app/kfirs/issues/KFIRS-883): relay and its delivery, sign-in, tunnel client, agent gate with its hide control, the batch tools, Agent activity window | Claude sorts out their spam and answers a conversation | High |
 
-Batch A starts with a probe of what nobody has tried on the owner's account: pairing from a web view, and how fast the phone takes a hundred changes. Batch B also needs, in `kfirs/infra`, the address `mcp.getmaxwell.app`, a database and a Google sign-in client.
+Batch A started with [a test on the owner's account](https://cobranch.app/kfirs/maxwell/blob/main/spikes/messages-pairing/README.md). Pairing from a web view works, and leaves the Messages website signed in elsewhere. A hundred changes in a row took 57 seconds, and neither the Pixel nor Google refused one. Batch B also needs, in `kfirs/infra`, the address `mcp.getmaxwell.app`, a database and a Google sign-in client.
 
 ## Open questions
 
-- Does pairing sign out other sessions of the Messages website?
-- How fast does the phone take changes in a row, and does Google limit them?
+- Why did the Pixel not show one conversation as read within 10 seconds, in the test's first run, when the second run's took four at most? Until that is known, Maxwell says so when it happens.
