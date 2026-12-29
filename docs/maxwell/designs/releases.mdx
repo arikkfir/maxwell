@@ -1,0 +1,93 @@
+---
+title: Maxwell's jobs and releases
+description: How every branch of Maxwell is built and tested, and how every merge into main publishes a disk image anyone can download.
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge text="As of 29 Dec 2026" variant="note" /> · [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850), [KFIRS-876](https://cobranch.app/kfirs/issues/KFIRS-876)
+
+**Decision**: three jobs build and test every branch, and the third rents a Mac from [NoMac](https://nomac.app) for the minutes the Mac app needs. A merge into `main` publishes that Mac's disk image to a public bucket, where [getmaxwell.app](https://getmaxwell.app) will find it, once `kfirs/website` reads the bucket's list. Cobranch needs no change.
+
+## Context and goal
+
+Maxwell is public, and its owner wants every merge to give potential users something to download and install. Cobranch runs jobs in Linux pods, and the Mac app (AppKit, `codesign`, `hdiutil`) builds only on a Mac. Until now the Mac app was built and tested by hand, on the owner's Mac.
+
+## The design
+
+```mermaid
+flowchart LR
+  P[Push to a branch] --> A[Job agent<br/>Linux pod]
+  P --> W[Job wire<br/>Linux pod]
+  A -->|artifact pixel:<br/>jar and companion app| M[Job mac<br/>Linux pod]
+  M -->|nomac run| N[A fresh Mac at NoMac<br/>test, build, sign, package]
+  N -->|artifact image:<br/>disk image and release.json| M
+  M --> Q[Merge queue<br/>same three jobs on the candidate]
+  Q -->|main moves| D[Delivery to production]
+  D -->|bucket root downloads| B[(gs://arikkfir-maxwell)]
+  B --> S[getmaxwell.app<br/>and anyone's browser]
+```
+
+| Job | Runs on | Does | Keeps |
+| --- | --- | --- | --- |
+| `agent` | Linux pod, Android SDK | Builds the Pixel's agent and the companion app | Artifact `pixel` |
+| `wire` | Linux pod, Swift | Tests the wire protocol on Linux | Nothing |
+| `mac` | Linux pod, which starts a Mac at NoMac | Takes `pixel`, runs every Swift test, builds and signs `Maxwell.app`, packages it | Artifact `image` |
+
+`main` requires all three. Job `mac` runs one command, `nomac run`: it starts a fresh Mac, uploads the checkout and `pixel`, runs `mac/ci.sh` there, brings back folder `image` and deletes the Mac, whatever the result. `--max-cost 1` ends a run that would cost more than a dollar.
+
+### What a merge publishes
+
+| Address under `https://storage.googleapis.com/arikkfir-maxwell/` | Holds | Cached |
+| --- | --- | --- |
+| `releases/<commit>/Maxwell.dmg` | That commit's disk image, kept for good | A year |
+| `releases/<commit>/release.json` | What describes it: `version`, `commit`, `builtAt`, `imagePath`, `imageSHA256`, `imageByteCount` | A year |
+| `latest/Maxwell.dmg`, `latest/release.json` | A copy of the newest release's two files | Never |
+
+There is no file that lists the releases: the list is the bucket's own, which anyone may read at `https://storage.googleapis.com/storage/v1/b/arikkfir-maxwell/o?prefix=releases/&matchGlob=**/release.json`, each with the time it was published. The merge queue builds the commit that becomes `main`, so the image a delivery publishes is the image that was tested.
+
+The bucket, its public reading and the grant that lets this repository's delivery write it are made by `kfirs/infra` ([its buckets](https://cobranch.app/kfirs/infra/blob/main/docs/terraform/gcp.mdx)).
+
+## Keys
+
+A release is signed with the keys the owner's own installation already uses, so his Mac keeps the permissions he gave Maxwell and his Pixel takes each new companion app as an update.
+
+| Key | Signs | Kept | Read by |
+| --- | --- | --- | --- |
+| NoMac API key | Nothing: it starts and stops Macs on the account | Cobranch secret `NOMAC_API_KEY` | Job `mac` |
+| Mac identity `Maxwell Local Signing` | `Maxwell.app` | NoMac account secrets `MAXWELL_SIGNING_IDENTITY` and `MAXWELL_SIGNING_PASSWORD` | Every Mac the account starts |
+| Companion keystore | The Pixel's companion app | Cobranch secret `COMPANION_KEYSTORE` | Job `agent` |
+
+## Decisions
+
+| Decision | Why | Rejected |
+| --- | --- | --- |
+| Rent a Mac by the minute | A run needs about five minutes of a Mac. Nothing to own, patch or keep online | A Mac runner inside Cobranch: weeks of work for one repository. A Mac of our own: a machine to keep alive |
+| NoMac holds the Mac identity | The key is needed on the Mac, and the Mac exists for minutes. The owner agreed to it | Uploading it from the job on each run: the same exposure, and one more copy |
+| The owner's existing keys | His installation updates in place | New keys: he would grant every permission again and reinstall the companion app |
+| The identity is self-signed | A free Apple account can't notarize | Apple's paid programme: the way to end the warning below, when it is wanted |
+| Every merge is a release | The house rule for an application. The commit names the release; `version` is the app's own, from `Info.plist`, and changes only when someone raises it | Version tags: nobody to push them |
+| No list of releases in a file | A job builds its artifact before its commit merges, so a list it copied and extended would drop a release whose delivery hadn't finished. A release writes only files of its own | `releases.json`, read from the bucket and extended by each run |
+| A bucket, not the website's own files | A disk image is large, and the website is delivered from another repository | Publishing through `kfirs/website`: two repositories for one release |
+
+## Security and failure modes
+
+- **Who reaches the keys.** A job is read from the tip of the branch it runs on, so anyone who can push a branch to this repository can change a job and read its secrets. Only the organization's members can push; a visitor to the public repository can't start a run. The NoMac key opens the whole account, the signing identity included.
+- **What a stolen key does.** With the Mac identity, someone can sign an app that the owner's Mac takes for Maxwell. With the companion keystore, an app his Pixel takes as an update. With the NoMac key, Macs at the account's expense: auto top-up stays off, so the loss stops at the balance.
+- **Gatekeeper warns every downloader**, because the image isn't notarized. The website says how to open it.
+- **NoMac is down or out of credit.** Job `mac` fails, and nothing merges until it passes. Nothing is published half-way: the delivery runs only after the queue's jobs passed.
+- **A job fails after the Mac started.** NoMac deletes the Mac when the command ends, and `--max-cost` and the job's 45 minutes bound one that hangs.
+- **Two merges close together.** Each writes its own folder, so neither can lose the other. `latest/` holds whichever was delivered last, which is the newer unless an older delivery is run again by hand.
+
+## Rollout and manual steps
+
+1. `kfirs/infra` delivers the bucket and its grants.
+2. The owner creates the NoMac account and its API key, stores the Mac identity in NoMac, and stores the companion keystore in Cobranch.
+3. This branch merges. Its own merge publishes the first release.
+
+To roll back, revert the branch: published images stay, and nothing new is published.
+
+## Open questions
+
+- Notarizing, once the warning costs users.
+- Version numbers people can name, beyond a commit.
