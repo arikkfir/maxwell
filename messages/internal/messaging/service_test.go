@@ -28,13 +28,19 @@ type fakePhone struct {
 	sendErr       error
 	// failingIDs are of the conversations whose messages it won't list.
 	failingIDs map[string]bool
+	// interruptions are what happens on the Mac while the phone answers a request, by the request's name.
+	interruptions map[string]func()
 	// requests names every request, in order.
 	requests []string
 }
 
 func (p *fakePhone) begin(format string, arguments ...any) func() {
+	request := fmt.Sprintf(format, arguments...)
+	if interrupt := p.interruptions[request]; interrupt != nil {
+		interrupt()
+	}
 	p.mutex.Lock()
-	p.requests = append(p.requests, fmt.Sprintf(format, arguments...))
+	p.requests = append(p.requests, request)
 	return p.mutex.Unlock
 }
 
@@ -594,6 +600,58 @@ func TestAnotherPhoneBeginsAnew(t *testing.T) {
 		b.checkMessageCount(t, "old", 0)
 		b.checkMessageCount(t, "new", 2)
 	})
+}
+
+func TestAnEmptiedStoreStaysEmpty(t *testing.T) {
+	copyAll := func(ctx context.Context, b *bench) error { return b.copyAll(ctx) }
+	resets := map[string]func(ctx context.Context, b *bench) error{
+		"unpaired":      func(ctx context.Context, b *bench) error { return b.Forget(ctx) },
+		"another phone": func(ctx context.Context, b *bench) error { return b.HandlePhone(ctx, "another") },
+	}
+	for request, do := range map[string]func(ctx context.Context, b *bench) error{
+		"listConversations inbox": copyAll,
+		"listContacts":            copyAll,
+		"listMessages a":          copyAll,
+		"startConversation [1]": func(ctx context.Context, b *bench) error {
+			_, err := b.StartConversation(ctx, []string{"1"})
+			return err
+		},
+		"getConversation b": func(ctx context.Context, b *bench) error {
+			return b.HandleMessage(ctx, testMessage("b-1", "b", 0), false)
+		},
+		"fetchAttachment p": func(ctx context.Context, b *bench) error {
+			_, err := b.FetchAttachment(ctx, "m", "p")
+			return err
+		},
+	} {
+		for name, reset := range resets {
+			t.Run(request+" "+name, func(t *testing.T) {
+				b := newBench(t)
+				b.phone.addMessages("a", 2, 5)
+				b.phone.addMessages("b", 2, 5)
+				b.phone.contacts = []store.Contact{{ID: "c", Name: "Dana", Number: "+972500000000"}}
+				check(t, b.HandlePhone(t.Context(), "pixel"))
+				check(t, b.HandleConversation(t.Context(), testConversation("a", 5)))
+				message := testMessage("m", "a", 0)
+				message.Attachments = []store.Attachment{{PartID: "p", MediaID: "large"}}
+				check(t, b.HandleMessage(t.Context(), message, false))
+				b.phone.interruptions = map[string]func(){request: func() { check(t, reset(t.Context(), b)) }}
+				if err := do(t.Context(), b); !errors.Is(err, store.ErrPhoneChanged) {
+					t.Errorf("got error %v", err)
+				}
+				_, conversationCount, err := b.ListConversations(t.Context(), store.ConversationFilter{}, 10)
+				check(t, err)
+				contacts, err := b.ListContacts(t.Context(), "", 10)
+				check(t, err)
+				if conversationCount+len(contacts) != 0 {
+					t.Errorf("the store holds %d conversations and %d contacts", conversationCount, len(contacts))
+				}
+				if _, err := os.Stat(b.store.AttachmentPath(message.Attachments[0])); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("the attachment's file: %v", err)
+				}
+			})
+		}
+	}
 }
 
 func TestABatchGoesOnPastAFailure(t *testing.T) {

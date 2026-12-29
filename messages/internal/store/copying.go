@@ -25,7 +25,7 @@ func (s *Store) SetPhone(ctx context.Context, phoneID string) (isEmptied bool, e
 			return fmt.Errorf("read the phone's ID: %w", err)
 		}
 		if isEmptied = heldPhoneID != "" && heldPhoneID != phoneID; isEmptied {
-			if err := empty(ctx, tx); err != nil {
+			if err := s.empty(ctx, tx); err != nil {
 				return err
 			}
 		}
@@ -42,13 +42,14 @@ func (s *Store) SetPhone(ctx context.Context, phoneID string) (isEmptied bool, e
 
 // Clear empties the store.
 func (s *Store) Clear(ctx context.Context) error {
-	if err := s.write(ctx, func(tx *sql.Tx) error { return empty(ctx, tx) }); err != nil {
+	if err := s.write(ctx, func(tx *sql.Tx) error { return s.empty(ctx, tx) }); err != nil {
 		return err
 	}
 	return s.removeAllAttachmentFiles()
 }
 
-func empty(ctx context.Context, tx *sql.Tx) error {
+func (s *Store) empty(ctx context.Context, tx *sql.Tx) error {
+	s.generation.Add(1)
 	for _, statement := range []string{
 		"DELETE FROM conversation", "DELETE FROM contact", "DELETE FROM deleted_request", "UPDATE phone SET id = '', contacts_time_us = 0",
 	} {

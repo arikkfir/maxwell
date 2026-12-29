@@ -339,7 +339,7 @@ func TestNoFileOutlivesItsMessage(t *testing.T) {
 		t.Helper()
 		message.Attachments = []Attachment{attachment}
 		saveTestMessages(t, store, message)
-		_, err := store.SaveAttachmentFile(attachment, []byte("picture"))
+		_, err := store.SaveAttachmentFile(t.Context(), "m1", attachment, []byte("picture"))
 		check(t, err)
 	}
 	saveAndFetch(Attachment{Name: "picture.jpg", ThumbnailID: "small"})
@@ -349,6 +349,10 @@ func TestNoFileOutlivesItsMessage(t *testing.T) {
 	checkFileCount("after another upload", 2)
 	check(t, store.RemoveMessages(t.Context(), []string{"m1"}))
 	checkFileCount("after the message is deleted", 0)
+	if _, err := store.SaveAttachmentFile(t.Context(), "m1", message.Attachments[0], []byte("late")); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a file fetched too late: %v", err)
+	}
+	checkFileCount("after a file that was fetched too late", 0)
 }
 
 func TestRemovingTakesTheFilesToo(t *testing.T) {
@@ -359,7 +363,7 @@ func TestRemovingTakesTheFilesToo(t *testing.T) {
 		message := testMessage(id, "10", "a secret of "+id, 1)
 		message.Attachments = []Attachment{{Name: "picture.jpg", MediaID: "media of " + id}, {Name: "not uploaded"}}
 		saveTestMessages(t, store, message)
-		path, err := store.SaveAttachmentFile(message.Attachments[0], []byte("picture"))
+		path, err := store.SaveAttachmentFile(t.Context(), message.ID, message.Attachments[0], []byte("picture"))
 		check(t, err)
 		paths = append(paths, path)
 	}
@@ -447,7 +451,7 @@ func TestClearLeavesNothing(t *testing.T) {
 	message := testMessage("m", "10", "the secret", 0)
 	message.Attachments = []Attachment{{PartID: "p", MediaID: "media", MediaType: "image/png"}}
 	saveTestMessages(t, store, message)
-	path, err := store.SaveAttachmentFile(message.Attachments[0], []byte("picture"))
+	path, err := store.SaveAttachmentFile(t.Context(), message.ID, message.Attachments[0], []byte("picture"))
 	check(t, err)
 	check(t, store.Clear(t.Context()))
 	if found, err := store.SearchMessages(t.Context(), "secret", "", 10); err != nil || len(found) != 0 {

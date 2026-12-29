@@ -42,8 +42,9 @@ func (a Attachment) fileNames() []string {
 	return names
 }
 
-// SaveAttachmentFile writes an attachment's file, whole or not at all, and answers its path.
-func (s *Store) SaveAttachmentFile(attachment Attachment, content []byte) (string, error) {
+// SaveAttachmentFile writes the file of a message's attachment, whole or not at all, and answers its path. It answers
+// ErrNotFound for a message that was deleted meanwhile, whose files are gone too.
+func (s *Store) SaveAttachmentFile(ctx context.Context, messageID string, attachment Attachment, content []byte) (string, error) {
 	path := s.AttachmentPath(attachment)
 	if path == "" {
 		return "", fmt.Errorf("attachment %q has no media: %w", attachment.PartID, ErrNotFound)
@@ -54,12 +55,24 @@ func (s *Store) SaveAttachmentFile(attachment Attachment, content []byte) (strin
 	}
 	_, err = file.Write(content)
 	if err = errors.Join(err, file.Close()); err == nil {
-		err = os.Rename(file.Name(), path)
+		err = s.write(ctx, func(tx *sql.Tx) error { return placeAttachmentFile(ctx, tx, messageID, file.Name(), path) })
 	}
 	if err != nil {
 		return "", errors.Join(fmt.Errorf("write an attachment: %w", err), os.Remove(file.Name()))
 	}
 	return path, nil
+}
+
+// placeAttachmentFile gives a file its name while no other transaction can delete its message.
+func placeAttachmentFile(ctx context.Context, tx *sql.Tx, messageID, writtenPath, path string) error {
+	var isHeld bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM message WHERE id = ?)", messageID).Scan(&isHeld); err != nil {
+		return fmt.Errorf("look for message %s: %w", messageID, err)
+	}
+	if !isHeld {
+		return fmt.Errorf("message %s: %w", messageID, ErrNotFound)
+	}
+	return os.Rename(writtenPath, path)
 }
 
 // queryAttachmentFileNames names the files that the attachments of the messages that match may have.

@@ -50,6 +50,11 @@ func (s *Service) runCopying(ctx context.Context) {
 		if err == nil || ctx.Err() != nil {
 			continue
 		}
+		if errors.Is(err, store.ErrPhoneChanged) {
+			// The copy of the next phone comes with a request of its own.
+			slog.InfoContext(ctx, "The phone changed during a copy")
+			continue
+		}
 		slog.ErrorContext(ctx, "Could not copy the phone's messages", "retryIn", retryInterval, "err", err)
 		retryTimes = time.After(retryInterval)
 		retryInterval = min(2*retryInterval, maxCopyRetryInterval)
@@ -57,6 +62,7 @@ func (s *Service) runCopying(ctx context.Context) {
 }
 
 func (s *Service) copyAll(ctx context.Context) error {
+	ctx = s.store.ForPhone(ctx)
 	contactsTime, err := s.store.ContactsTime(ctx)
 	if err != nil {
 		return err
@@ -180,6 +186,7 @@ func (s *Service) removeUnlisted(ctx context.Context, listedIDs map[string]bool)
 // CopyConversation copies a conversation's newest messages if the store lacks them, ahead of Run, for the window that
 // opened it.
 func (s *Service) CopyConversation(ctx context.Context, conversationID string) error {
+	ctx = s.store.ForPhone(ctx)
 	progress, err := s.store.GetCopyProgress(ctx, conversationID)
 	if err != nil {
 		return err

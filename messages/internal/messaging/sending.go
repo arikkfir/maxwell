@@ -20,6 +20,7 @@ var errTooManyWaiting = errors.New("too many messages wait to be sent")
 
 // StartConversation answers the conversation with these numbers, and has the phone start one if there is none.
 func (s *Service) StartConversation(ctx context.Context, numbers []string) (store.Conversation, error) {
+	ctx = s.store.ForPhone(ctx)
 	conversation, err := s.phone.StartConversation(ctx, numbers)
 	if err != nil {
 		return store.Conversation{}, fmt.Errorf("start a conversation with %d numbers: %w", len(numbers), err)
@@ -121,6 +122,7 @@ func (s *Service) notifyOfMessage(ctx context.Context, conversationID string) {
 // FetchAttachment answers the path of an attachment's file, which it fetches the first time. While the phone has
 // uploaded only the thumbnail, that is what it answers, and the message arrives again once there is more.
 func (s *Service) FetchAttachment(ctx context.Context, messageID, partID string) (string, error) {
+	ctx = s.store.ForPhone(ctx)
 	message, err := s.store.GetMessage(ctx, messageID)
 	if err != nil {
 		return "", err
@@ -151,7 +153,7 @@ func (s *Service) fetchAttachment(ctx context.Context, messageID string, attachm
 	if err != nil {
 		return "", fmt.Errorf("fetch attachment %q of message %s: %w", attachment.PartID, messageID, err)
 	}
-	return s.store.SaveAttachmentFile(attachment, content)
+	return s.store.SaveAttachmentFile(ctx, messageID, attachment, content)
 }
 
 type attachmentKey struct{ messageID, partID string }

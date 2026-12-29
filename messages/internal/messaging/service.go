@@ -134,6 +134,7 @@ func (s *Service) forEachID(ctx context.Context, ids []string, do func(ctx conte
 
 // changeConversation has the phone make a change, and then makes it in the store.
 func (s *Service) changeConversation(ctx context.Context, conversationID string, change Change) error {
+	ctx = s.store.ForPhone(ctx)
 	conversation, err := s.store.GetConversation(ctx, conversationID)
 	if err != nil {
 		return err
@@ -165,6 +166,7 @@ func (s *Service) changeConversation(ctx context.Context, conversationID string,
 // deleteMessage deletes a message on the phone and in the store. One that the phone hasn't copied back is only in the
 // store, and withoutDeleted deletes the copy if it still comes.
 func (s *Service) deleteMessage(ctx context.Context, messageID string) error {
+	ctx = s.store.ForPhone(ctx)
 	message, err := s.store.GetMessage(ctx, messageID)
 	if err != nil {
 		return err
@@ -182,6 +184,7 @@ func (s *Service) Forget(ctx context.Context) error {
 	if err := s.store.Clear(ctx); err != nil {
 		return err
 	}
+	s.requestedAttachments.Clear()
 	s.notify(ctx, Event{Kind: EventConversationsChanged})
 	return nil
 }
@@ -194,6 +197,7 @@ func (s *Service) HandlePhone(ctx context.Context, phoneID string) error {
 	}
 	if isEmptied {
 		slog.InfoContext(ctx, "Another phone is paired, so the store begins anew")
+		s.requestedAttachments.Clear()
 		s.notify(ctx, Event{Kind: EventConversationsChanged})
 		s.RequestCopy()
 	}
@@ -220,6 +224,7 @@ func (s *Service) HandleConversationRemoved(ctx context.Context, conversationID 
 
 // HandleMessage takes a message that arrived or changed on the phone. isOld tells that the phone repeats it.
 func (s *Service) HandleMessage(ctx context.Context, message store.Message, isOld bool) error {
+	ctx = s.store.ForPhone(ctx)
 	kept, err := s.withoutDeleted(ctx, []store.Message{message})
 	if err != nil || len(kept) == 0 {
 		return err

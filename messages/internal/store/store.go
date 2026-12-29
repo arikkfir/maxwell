@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 
 	// Registers the driver "sqlite", which needs no C compiler.
 	_ "modernc.org/sqlite"
@@ -26,9 +27,14 @@ const (
 //go:embed schema
 var schemaFiles embed.FS
 
+// ErrPhoneChanged is returned by a write of what another phone said, or of what a phone said that is no longer paired.
+var ErrPhoneChanged = errors.New("the store was emptied for another phone")
+
 // Store is an open store.
 type Store struct {
 	database *sql.DB
+	// generation counts how often the store was emptied. It changes only in a transaction that writes.
+	generation atomic.Int64
 	// attachmentDirectoryPath holds the files that were fetched, named after their media ID.
 	attachmentDirectoryPath string
 }
@@ -115,9 +121,26 @@ func (s *Store) migrate(ctx context.Context) error {
 	})
 }
 
+type generationKey struct{}
+
+// ForPhone ties what is written with the context to the phone that the store is a copy of now: once the store is
+// emptied, such a write is refused with ErrPhoneChanged. Take it before asking the phone for what is to be written. A
+// context that is tied already stays as it is.
+func (s *Store) ForPhone(ctx context.Context) context.Context {
+	if ctx.Value(generationKey{}) != nil {
+		return ctx
+	}
+	return context.WithValue(ctx, generationKey{}, s.generation.Load())
+}
+
 // write runs a change in a transaction, which it commits only if the change succeeds.
 func (s *Store) write(ctx context.Context, change func(tx *sql.Tx) error) error {
-	return s.transact(ctx, nil, change)
+	return s.transact(ctx, nil, func(tx *sql.Tx) error {
+		if generation, isTied := ctx.Value(generationKey{}).(int64); isTied && generation != s.generation.Load() {
+			return ErrPhoneChanged
+		}
+		return change(tx)
+	})
 }
 
 // read runs queries that see one state of the store.
