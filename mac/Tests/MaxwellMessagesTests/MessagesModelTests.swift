@@ -117,6 +117,10 @@ final class MessagesModelTests: XCTestCase {
         await eventually("names are found") { model.list.conversations.map(\.id) == ["1", "3"] }
         model.list.searchText = "text of m"
         await eventually("messages are found") { model.list.foundMessages.map(\.conversation.id) == ["3"] }
+        model.list.searchText = "Conversation"
+        model.list.folder = .archive
+        await eventually("the archive is searched alone") { model.list.conversations.map(\.id) == ["3"] }
+        model.list.folder = .inbox
         model.list.searchText = ""
         await eventually("the inbox is back") { model.list.conversations.map(\.id) == ["1"] && model.list.foundMessages.isEmpty }
     }
@@ -179,6 +183,25 @@ final class MessagesModelTests: XCTestCase {
         XCTAssertEqual(messageIDs(of: model.openConversation).first, "m90")
         model.openConversation?.loadOlderMessages()
         await eventually("all show") { messageIDs(of: model.openConversation).count == 500 }
+    }
+
+    func testTheOldestOfThousandsIsReachedInAFewLoads() async {
+        client.conversations = (0..<3000).map { makeConversation("\($0)") }
+        client.messages = (0..<3000).map { makeMessage("m\($0)", minute: Double($0)) }
+        model.reload()
+        await eventually("some conversations are listed") { model.list.hasMoreConversations }
+        for count in [400, 800, 1600, 3000] {
+            model.list.loadMore()
+            await eventually("\(count) conversations are listed") { model.list.conversations.count == count }
+        }
+        XCTAssertFalse(model.list.hasMoreConversations)
+        model.open(client.conversations[7])
+        await eventually("the newest messages show") { model.openConversation?.hasOlderMessages == true }
+        for count in [200, 400, 800, 1600, 3000] {
+            model.openConversation?.loadOlderMessages()
+            await eventually("\(count) messages show") { messageIDs(of: model.openConversation).count == count }
+        }
+        XCTAssertEqual(model.openConversation?.hasOlderMessages, false)
     }
 
     func testADraftWaitsInItsConversationAndComesBackWhenItIsNotSent() async {

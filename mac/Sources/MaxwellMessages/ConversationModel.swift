@@ -59,9 +59,10 @@ public final class ConversationModel: Identifiable {
         reloader.request { [weak self] in await self?.load() }
     }
 
+    /// Shows twice as many messages, so that the first of thousands takes few loads.
     public func loadOlderMessages() {
         guard hasOlderMessages else { return }
-        limit += Self.pageMessageCount
+        limit *= 2
         reload()
     }
 

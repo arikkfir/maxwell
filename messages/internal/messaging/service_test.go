@@ -931,6 +931,26 @@ func TestSearchAnswersTheConversationsToo(t *testing.T) {
 	}
 }
 
+// The window lists as far as the owner scrolls, so a limit of the helper's own would hide the rest.
+func TestAListIsAsLongAsItIsAskedToBe(t *testing.T) {
+	const itemCount = 1200
+	b := newBench(t)
+	savedConversations, savedMessages := []store.Conversation{}, []store.Message{}
+	for i := range itemCount {
+		savedConversations = append(savedConversations, testConversation(strconv.Itoa(i), i))
+		savedMessages = append(savedMessages, testMessage(fmt.Sprintf("m-%d", i), "0", i))
+	}
+	check(t, b.store.SaveConversations(t.Context(), savedConversations))
+	check(t, b.store.SaveOlderMessages(t.Context(), "0", savedMessages, store.HistoryPosition{}))
+	conversations, _, err := b.ListConversations(t.Context(), store.ConversationFilter{}, itemCount)
+	check(t, err)
+	messages, err := b.ListMessages(t.Context(), "0", itemCount, "")
+	check(t, err)
+	if len(conversations) != itemCount || len(messages) != itemCount {
+		t.Errorf("got %d conversations and %d messages", len(conversations), len(messages))
+	}
+}
+
 func TestANegativeLimitAnswersNothing(t *testing.T) {
 	b := newBench(t)
 	b.phone.addMessages("a", 2, 5)

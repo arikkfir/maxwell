@@ -47,10 +47,10 @@ public final class ConversationListModel {
         reloader.request { [weak self] in await self?.load() }
     }
 
-    /// Lists further, once the owner reached the end.
+    /// Lists further, once the owner reached the end: twice as far, so that the last of thousands takes few loads.
     public func loadMore() {
         guard hasMoreConversations else { return }
-        limit += Self.pageConversationCount
+        limit *= 2
         reload()
     }
 
@@ -63,8 +63,8 @@ public final class ConversationListModel {
 
     private func load() async {
         let (folder, searchWords) = (folder, searchWords)
-        // A search from the inbox finds what is archived too, and one from spam finds spam alone.
-        let searchedFolder: MessageFolder? = folder == .inbox || folder == .archive ? nil : folder
+        // A search from the inbox finds what is archived too, and one from another folder finds that folder's alone.
+        let searchedFolder: MessageFolder? = folder == .inbox ? nil : folder
         do {
             let page = try await client.listConversations(folder: searchWords.isEmpty ? folder : searchedFolder, text: searchWords, limit: limit)
             let found = searchWords.isEmpty ? FoundMessages(messages: [], conversations: [])
