@@ -1,0 +1,117 @@
+---
+title: Messages, for the owner and for agents
+description: How SMS and RCS reach a store on the Mac, and how agents such as Claude read and answer them through a public MCP relay that the Mac pulls from.
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge text="Proposed, awaiting the owner's answers" variant="caution" /> · [KFIRS-870](https://cobranch.app/kfirs/issues/KFIRS-870) · [visual preview](https://claude.ai/artifact/J1u3EeUR3szDkDYiucQgya)
+
+## Context and goal
+
+The owner wants his SMS and RCS conversations in a native Mac window, never the Google Messages website, and wants agents such as Claude to read and answer them through MCP. His conditions: the messages stay on the Mac, the MCP server agents call is public, and no request ever reaches a Mac. The Mac opens no port and pulls each request instead, the way ngrok's client holds an outbound connection.
+
+## The design
+
+```mermaid
+flowchart LR
+  subgraph pixel["Pixel"]
+    gm["Google Messages<br/>default SMS app"]
+    agent["Maxwell agent<br/>and companion app"]
+  end
+  google["Google's servers<br/>Messages for web protocol"]
+  subgraph mac["Mac: no open ports"]
+    helper["libgm helper"]
+    store["Message store<br/>SQLite + FTS5"]
+    window["Messages window"]
+    gate["Agent gate<br/>owner's rules, approvals"]
+    tunnel["Tunnel client"]
+  end
+  relay["Maxwell relay<br/>public MCP server, kfirs cluster"]
+  agents["Claude and other agents"]
+  gm <--> google
+  google <-->|"route 1: history, live, send"| helper
+  agent <-->|"route 2: SMS over adb"| store
+  helper --> store
+  store <--> window
+  store <--> gate
+  gate <--> tunnel
+  tunnel -->|"pulls requests, posts answers<br/>outbound HTTPS"| relay
+  agents -->|"MCP over HTTPS, OAuth"| relay
+```
+
+### From the Pixel to the Mac
+
+Android lets no app but Google Messages read RCS chats: they are not in the phone's telephony provider. Google's RCS archival API, which does put them there, works only on fully managed devices. So Maxwell takes two routes into one store, which drops duplicates by conversation, time and text.
+
+| | Route 1: libgm | Route 2: phone agent |
+| --- | --- | --- |
+| How | A Go helper in Maxwell.app runs [libgm](https://github.com/mautrix/gmessages), paired once with the owner's Google account, as Messages for web is | The companion app holds `READ_SMS`, `SEND_SMS` and `RECEIVE_SMS`, granted once over adb; the agent reads `content://sms` and `content://mms`, watches them, and sends with `SmsManager` |
+| SMS and MMS | ✅ history and new | ✅ history and new |
+| RCS | ✅ history, new, send, receipts, reactions | 🟡 new messages and replies through the notification listener, once notifications exist; no history |
+| Pixel away from the Mac | ✅ the phone needs only internet | ❌ same Wi-Fi |
+| Breaks when | Google changes the protocol (August and 11 December 2026, both fixed upstream within days, the latter in v0.2612.0) | Android withdraws the grant; never seen |
+
+The helper talks to the app over stdin and stdout, one JSON object a line, as the agent's wire does. Its Google session lives in the Keychain. The store is `~/Library/Application Support/Maxwell/messages.sqlite`, with attachments beside it, protected by FileVault.
+
+### From agents to the Mac
+
+One request, start to end:
+
+1. The agent calls an MCP tool on the relay (Streamable HTTP), with the OAuth token it got when the owner signed in.
+2. The relay checks the token, finds the owner's Mac, and queues the request for it in memory. A Mac that has not pulled for 60 seconds is offline, and the agent is told so at once.
+3. The Mac's waiting `POST /v1/tunnel/next`, held open for up to 25 seconds, returns the request.
+4. The agent gate applies the owner's rules and, for a send, asks him on a banner. Then it reads or writes the store.
+5. The Mac posts `POST /v1/tunnel/answers/{requestID}` and records the request in its Agent activity window.
+6. The relay returns the answer to the agent and forgets it.
+
+| Tool | Does | Needs the owner |
+| --- | --- | --- |
+| `list_conversations` | Recent conversations, with last message and unread count | No |
+| `read_conversation` | One conversation's messages, by time range | No |
+| `search_messages` | Full-text search | No |
+| `find_contact` | A contact's numbers | No |
+| `send_message` | Sends text to a conversation or a number | Yes, Send or Deny on a banner |
+| `mark_read` | Marks a conversation read | No |
+
+The relay is a Go service under `relay/`, following the hub's service conventions, delivered by Cobranch to the kfirs cluster on the domain the website work picks. It keeps no message on disk or in logs; spans name only the tool, the account and the outcome.
+
+## Decisions
+
+| Decision | Why | Rejected |
+| --- | --- | --- |
+| Both routes, libgm first | Only libgm sees RCS; the agent keeps SMS working through a libgm outage | libgm alone (SMS stops with it), the agent alone (no RCS history) |
+| The Mac long-polls the relay | Outbound HTTPS only, works behind any router or proxy, and the relay never connects to a Mac | ngrok, Cloudflare Tunnel, Tailscale Funnel: each forwards outside traffic to a server on the Mac |
+| The relay terminates TLS and sees answers in passing | The Mac stays a client; the relay alone speaks MCP and OAuth | TLS passed through to the Mac: hides the text from the relay, but the Mac must hold a public certificate and serve MCP and OAuth itself |
+| Sends need the owner's approval | An agent's mistake reaches a person and cannot be undone | Free sends |
+| One-time codes and short-code senders are hidden from agents by default | A code read by an agent is a second factor given away | Everything visible |
+| Each account reaches only its own Mac | Maxwell is to be published for other users | A single-owner relay |
+
+## Security and failure modes
+
+- **Agents sign in** through the relay's OAuth 2.1 flow, which Claude's custom connectors expect, with Google as the identity provider (proposed; open question 4).
+- **The Mac joins** once: "Connect agents" in the menu signs the owner in in the browser, the Mac makes a key pair that stays in its Keychain, and the relay keeps the public key. Every pull is signed with it.
+- **Off switch:** a menu bar switch stops the pulls at once.
+- **The Mac asleep, or the relay down:** agents get an error saying so; nothing queues for later.
+- **A stolen agent token** reads what the owner's rules allow until he signs it out in the Agent activity window, and can send nothing without his banner.
+- **libgm's licence** is AGPL: fine for personal use, and publishing Maxwell means publishing its code under a compatible licence.
+
+## Rollout
+
+Two batches, each one branch tested once by the owner:
+
+| Batch | Owner's test | Complexity |
+| --- | --- | --- |
+| A · Messages on the Mac: store, libgm helper and pairing, SMS route through the agent, native window, new-message banner | A week of texting from the Mac | High |
+| B · Agents through MCP: relay and its delivery, sign-in, tunnel client, agent gate, approval banner, Agent activity window | Claude reads a conversation and sends a reply he approves | Medium |
+
+Batch A starts with a five-minute probe that the SMS grants work over adb on Android 17. Batch B needs the build and delivery jobs of [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850) and a domain.
+
+## Open questions
+
+1. Where messages come from: both routes (proposed), libgm only, or the agent only?
+2. Sending by agents: ask each time (proposed), free in trusted conversations, or read only?
+3. What agents may read: everything but hidden conversations and codes (proposed), or only allowed conversations?
+4. How agents sign in: Google sign-in through the relay (proposed), the kfirs hub's sign-in, or a secret key in the address?
+5. Who the relay serves: every Maxwell user, each reaching their own Mac (proposed), or the owner alone for now?
+6. Unverified: whether pairing libgm signs out messages.google.com sessions, and whether `pm grant` of the SMS permissions works on Android 17.
