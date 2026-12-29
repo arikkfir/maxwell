@@ -16,7 +16,7 @@ import (
 
 const (
 	maxPageItemCount = 1000
-	// The phone took fifty changes nine times as fast this way as one after another.
+	// The phone took changes over four times as fast this way as one after another.
 	maxParallelChangeCount = 5
 	// A message older than this, even by a phone's clock that is behind, was not waited for: it is one the Mac missed.
 	maxArrivalAge = maxClockDifference + 5*time.Minute
