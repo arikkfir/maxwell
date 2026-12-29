@@ -3,7 +3,7 @@
 Makes a Google Pixel and a Mac work together: SMS and RCS in a native Mac app, filtered phone
 notifications, a shared clipboard, and phone calls on the Mac.
 
-The plan: https://claude.ai/artifact/K3xSJZYxGVmtjRjwRDixZ6
+The plan, and what works so far: [docs/maxwell/designs/plan.mdx](docs/maxwell/designs/plan.mdx).
 
 ## Hard rule
 
@@ -35,3 +35,8 @@ goes into the call. Call… in its menu dials a contact of the Pixel's, or a num
 macOS asks once to let Maxwell use the microphone, and once to let it control the Mac
 (Device Control and Data Access, or Accessibility before macOS 27), which it needs to pause what plays for a call. `./run.sh` runs the same program in
 a terminal instead, with its log on screen, for development.
+
+## Licence
+
+Maxwell is free software under the [GNU Affero General Public License, version 3](LICENSE): whoever ships a changed
+Maxwell, or lets others use one over a network, shares its source under the same licence.
