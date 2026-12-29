@@ -187,6 +187,7 @@ final class MenuBar: NSObject {
         if ringsDuringCall, let ringPanel {
             // Under the call's banner, which keeps its place and its buttons.
             callBanner.showBelow(ringPanel)
+            dismissAudioStartFailure(coveredBy: ringPanel)
         }
         ringPanel?.orderFrontRegardless()
         // A second call does not ring over the call in progress, and the Pixel only beeps for it.
@@ -243,6 +244,7 @@ final class MenuBar: NSObject {
             let heldCallPanel = makeHeldCallPanel(heldCall)
             if callBanner.showBelow(heldCallPanel) {
                 self.heldCallPanel = heldCallPanel
+                dismissAudioStartFailure(coveredBy: heldCallPanel)
             }
         }
     }
@@ -299,7 +301,10 @@ final class MenuBar: NSObject {
             detailLabel: NSTextField(labelWithString: "The call is on the Pixel. Check the output in Sound settings."),
             buttons: [Banner.makeRoundButton(symbolName: "xmark", color: .systemGray, label: "Dismiss", target: self, action: #selector(dismissAudioStartFailure))]))
         audioStartFailurePanel = panel
-        if !callBanner.showBelow(panel) {
+        // Under a held or a second call's banner when one shows, so that neither covers the other.
+        if let lowerPanel = heldCallPanel ?? (ringsDuringCall ? ringPanel : nil) {
+            Banner.show(panel, below: lowerPanel)
+        } else if !callBanner.showBelow(panel) {
             panel.orderFrontRegardless()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.audioStartFailureNoticeSeconds) { [weak self, weak panel] in
@@ -312,6 +317,13 @@ final class MenuBar: NSObject {
     @objc private func dismissAudioStartFailure() {
         audioStartFailurePanel?.close()
         audioStartFailurePanel = nil
+    }
+
+    // A banner that shows under the call's banner after the notice takes the notice's place.
+    private func dismissAudioStartFailure(coveredBy lowerPanel: NSPanel) {
+        if let audioStartFailurePanel, audioStartFailurePanel.frame.intersects(lowerPanel.frame) {
+            dismissAudioStartFailure()
+        }
     }
 
     private func makeMissedCallPanel(_ missedCall: CallRecord) -> NSPanel {

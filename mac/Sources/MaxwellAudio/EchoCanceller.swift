@@ -54,13 +54,16 @@ public final class EchoCanceller {
     }
 
     /// Returns the microphone's frame without the far end's echo. A frame of another length passes as it is.
-    public func cancel(_ microphoneFrame: [Int16]) -> [Int16] {
+    /// measured says whether the frame counts in the report: one that is not sent, as while muted, does not.
+    public func cancel(_ microphoneFrame: [Int16], measured: Bool = true) -> [Int16] {
         guard microphoneFrame.count == frameSampleCount else { return microphoneFrame }
         let playedFrame = takePlayedFrame()
         var outputFrame = [Int16](repeating: 0, count: frameSampleCount)
         speex_echo_cancellation(echoState, microphoneFrame, playedFrame, &outputFrame)
         speex_preprocess_run(preprocessState, &outputFrame)
-        meter.add(played: playedFrame, microphone: microphoneFrame, sent: outputFrame)
+        if measured {
+            meter.add(played: playedFrame, microphone: microphoneFrame, sent: outputFrame)
+        }
         return outputFrame
     }
 

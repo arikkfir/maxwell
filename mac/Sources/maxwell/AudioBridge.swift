@@ -279,7 +279,7 @@ final class AudioBridge {
         }
         // Every frame goes through the canceller, muted or not: one it missed would leave what it
         // learned out of step with what the speakers played, and the echo would return at each unmute.
-        let sentSamples = echoCanceller.cancel(microphoneSamples).map { $0.littleEndian }
+        let sentSamples = echoCanceller.cancel(microphoneSamples, measured: !microphoneMuted).map { $0.littleEndian }
         onUplinkFrame(microphoneMuted ? Data(count: frame.count) : sentSamples.withUnsafeBufferPointer { Data(buffer: $0) })
         sentFrameCount += 1
         // How much of the far end goes back into the call, every five seconds of it.
