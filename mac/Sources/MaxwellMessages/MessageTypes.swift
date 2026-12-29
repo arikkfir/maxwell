@@ -121,7 +121,7 @@ public struct MessageContact: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
-/// PhoneConnection says whether messages come and go, and why a pairing ended, if it did by itself.
+/// PhoneConnection says whether messages come and go, and why they don't, if there is more to say than the state.
 public struct PhoneConnection: Codable, Equatable, Sendable {
     public enum State: String, Codable, Sendable {
         case unpaired, connecting, connected

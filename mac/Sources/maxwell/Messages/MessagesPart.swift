@@ -5,7 +5,8 @@ import MaxwellMessages
 /// Messages window and a banner for each message that arrives. main makes one, if the helper is there.
 @MainActor
 final class MessagesPart: NSObject {
-    private static let restartDelaySeconds = 5.0
+    private static let minRestartDelaySeconds = 5.0
+    private static let maxRestartDelaySeconds = 600.0
     private static let helperPath = "Contents/Helpers/maxwell-messages"
 
     /// Opens the window, and shows how many conversations are unread. The menu bar holds it.
@@ -15,6 +16,9 @@ final class MessagesPart: NSObject {
     private let pairingFlow: PairingFlow
     private lazy var window = MessagesWindow(model: model, pairingFlow: pairingFlow)
     private lazy var banner = MessageBanner { [weak self] in self?.open($0) }
+    private var startTime = Date.distantPast
+    private var restartDelaySeconds = minRestartDelaySeconds
+    private var lastLogLine = ""
 
     /// Answers nil in a Maxwell that carries no helper, as one that was started from a terminal without it.
     init?(helperPath: String?) {
@@ -26,7 +30,10 @@ final class MessagesPart: NSObject {
         super.init()
         menuItem.target = self
         helper.onEvent = { [weak self] in self?.handle($0) }
-        helper.onLogLine = { log("[messages] \($0)") }
+        helper.onLogLine = { [weak self] in
+            log("[messages] \($0)")
+            self?.lastLogLine = $0
+        }
         helper.onEnd = { [weak self] in self?.startAgain() }
         pairingFlow.onSession = { [weak self] in self?.use($0) }
         model.onMessageArrived = { [weak self] in self?.banner.show($0, in: $1) }
@@ -35,6 +42,7 @@ final class MessagesPart: NSObject {
     }
 
     func start() {
+        (startTime, lastLogLine) = (Date.now, "")
         do {
             try helper.start()
         } catch {
@@ -47,8 +55,12 @@ final class MessagesPart: NSObject {
     }
 
     private func startAgain() {
-        log("Messages ended. Starting it again in \(Int(Self.restartDelaySeconds)) seconds.")
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.restartDelaySeconds) { [weak self] in self?.start() }
+        // One that can't run, as when it can't read its store, ends each time it starts.
+        let ranLong = Date.now.timeIntervalSince(startTime) > Self.maxRestartDelaySeconds
+        restartDelaySeconds = ranLong ? Self.minRestartDelaySeconds : min(2 * restartDelaySeconds, Self.maxRestartDelaySeconds)
+        log("Messages ended. Starting it again in \(Int(restartDelaySeconds)) seconds.")
+        model.handle(.connectionChanged(PhoneConnection(state: .connecting, reason: "Messages ended, and starts again soon. Its log says: \(lastLogLine)")))
+        DispatchQueue.main.asyncAfter(deadline: .now() + restartDelaySeconds) { [weak self] in self?.start() }
     }
 
     private func handle(_ event: MessagesEvent) {

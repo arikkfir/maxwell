@@ -73,6 +73,23 @@ final class MessagesHelperTests: XCTestCase {
         }
     }
 
+    func testAProgramsLastWordsComeBeforeItsEnd() async throws {
+        let helper = try makeHelper(script: """
+            exec >&-
+            sleep 0.2
+            echo "why it ended" >&2
+            """)
+        var logLines = [String]()
+        let ended = expectation(description: "the program ends")
+        helper.onLogLine = { logLines.append($0) }
+        helper.onEnd = {
+            XCTAssertEqual(logLines, ["why it ended"])
+            ended.fulfill()
+        }
+        try helper.start()
+        await fulfillment(of: [ended], timeout: 10)
+    }
+
     func testLinesAreWholeHoweverTheyArrive() {
         var lineBuffer = LineBuffer()
         XCTAssertEqual(lineBuffer.append(Data("on".utf8)), [])

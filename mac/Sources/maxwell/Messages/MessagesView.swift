@@ -125,7 +125,7 @@ private struct ConnectionView: View {
         case .unpaired:
             line(connection.reason ?? "Not connected to the Pixel.") { Button("Connect…", action: onConnect) }
         case .connecting:
-            line("Connecting to the Pixel…") { ProgressView().controlSize(.small) }
+            line(connection.reason ?? "Connecting to the Pixel…") { ProgressView().controlSize(.small) }
         case .offline:
             line("This Mac can't reach Google.") { Image(systemName: "wifi.slash") }
         case .phoneOffline:

@@ -15,7 +15,7 @@ public final class MessagesHelper: MessagesClient {
     public var onEvent: ((MessagesEvent) -> Void)?
     /// Called with each line of the program's log.
     public var onLogLine: ((String) -> Void)?
-    /// Called once the program has ended.
+    /// Called once the program has ended, after the last line of its log.
     public var onEnd: (() -> Void)?
 
     /// The program keeps the messages in the directory, which it makes.
@@ -39,18 +39,20 @@ public final class MessagesHelper: MessagesClient {
         requestHandle = requests.fileHandleForWriting
         let answerBytes = Self.bytes(of: answers.fileHandleForReading)
         let logBytes = Self.bytes(of: logLines.fileHandleForReading)
+        let logReading = Task {
+            var lineBuffer = LineBuffer()
+            for await bytes in logBytes {
+                lineBuffer.append(bytes).forEach { onLogLine?(String(decoding: $0, as: UTF8.self)) }
+            }
+        }
         Task {
             var lineBuffer = LineBuffer()
             for await bytes in answerBytes {
                 lineBuffer.append(bytes).forEach(receive)
             }
+            // Its last words may say why it ended.
+            await logReading.value
             end()
-        }
-        Task {
-            var lineBuffer = LineBuffer()
-            for await bytes in logBytes {
-                lineBuffer.append(bytes).forEach { onLogLine?(String(decoding: $0, as: UTF8.self)) }
-            }
         }
     }
 
