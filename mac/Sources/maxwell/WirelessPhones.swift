@@ -14,12 +14,14 @@ final class WirelessPhones {
         case none
         /// The looking began too recently to say.
         case notYetKnown
-        /// macOS keeps Maxwell from looking, or the Mac is on no network.
+        /// macOS keeps Maxwell from looking.
         case refused
     }
 
     // A phone on the network answers a browse within a second or two, and a sleeping one a little later.
     private static let settleSeconds = 10.0
+    // kDNSServiceErr_PolicyDenied, which the browse answers when macOS keeps the app off the local network.
+    private static let policyDeniedCode: Int32 = -65570
     private static let lastAddressKey = "lastWirelessPhoneAddress"
     // Enough for a phone on the same network to answer, and short beside the wait it saves.
     private static let resolveTimeoutSeconds = 5.0
@@ -71,8 +73,14 @@ final class WirelessPhones {
         browser.stateUpdateHandler = { [weak self] state in
             switch state {
             case .waiting(let error), .failed(let error):
-                self?.lookingRefused = true
-                log("Maxwell may not look for the Pixel on the local network (\(error)). Allow it under Privacy & Security, Local Network.")
+                // A Mac on no network waits too, and that is no refusal: only this answer is one.
+                if case .dns(let code) = error, code == Self.policyDeniedCode {
+                    self?.lookingRefused = true
+                    log("Maxwell may not look for the Pixel on the local network. Allow it under Privacy & Security, Local Network.")
+                } else {
+                    self?.lookingRefused = false
+                    log("Maxwell cannot look for the Pixel on the network now: \(error)")
+                }
             case .ready:
                 self?.lookingRefused = false
             default:
