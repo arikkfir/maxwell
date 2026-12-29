@@ -17,7 +17,7 @@ enum Banner {
             guard let droppedTopRight = UserDefaults.standard.string(forKey: droppedTopRightKey).map(NSPointFromString) else { return nil }
             // A point just inside the corner, since a banner dropped at a screen's edge has its corner on the edge itself.
             let pointInBanner = NSPoint(x: droppedTopRight.x - screenMargin, y: droppedTopRight.y - screenMargin)
-            return NSScreen.screens.contains(where: { $0.visibleFrame.contains(pointInBanner) }) ? droppedTopRight : nil
+            return NSScreen.screens.contains(where: { $0.frame.contains(pointInBanner) }) ? droppedTopRight : nil
         }
         set { UserDefaults.standard.set(newValue.map(NSStringFromPoint), forKey: droppedTopRightKey) }
     }
@@ -64,6 +64,7 @@ enum Banner {
     static func show(_ lowerPanel: NSPanel, below panel: NSPanel) {
         lowerPanel.setFrameTopLeftPoint(NSPoint(x: panel.frame.maxX - lowerPanel.frame.width, y: panel.frame.minY - 8))
         panel.addChildWindow(lowerPanel, ordered: .above)
+        lowerPanel.orderFrontRegardless()
     }
 
     /// A banner's content: two lines of text at the left, which take the spare width, and round buttons at the right.
@@ -127,6 +128,17 @@ private final class BannerPanel: NSPanel {
 /// borderless panel has no title bar to drag it by. Clicks on the banner's buttons never reach it.
 private final class DraggedBackground: NSVisualEffectView {
     private var grabPointInWindow: NSPoint?
+
+    // The banner's text and the gaps around it drag the banner; only a button takes its own click.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hitView = super.hitTest(point)
+        return hitView == nil || hitView is NSButton ? hitView : self
+    }
+
+    // The banner never becomes the key window, so every drag starts with a first click.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
 
     override func mouseDown(with event: NSEvent) {
         grabPointInWindow = event.locationInWindow
