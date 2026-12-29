@@ -9,6 +9,13 @@ enum Banner {
     private static let buttonDiameter: CGFloat = 34
     private static let screenMargin: CGFloat = 12
     private static let droppedTopRightKey = "bannerDroppedTopRight"
+    // The banners that somebody still holds, shown or not.
+    private static let panels = NSHashTable<NSPanel>.weakObjects()
+
+    /// The lowest banner on screen, for another to show under it.
+    static var lowestVisiblePanel: NSPanel? {
+        panels.allObjects.filter(\.isVisible).min { $0.frame.minY < $1.frame.minY }
+    }
 
     /// The top right corner of the banner the owner last dropped, which the next banner takes.
     /// It is nil until a banner is dragged, and while that corner is on no connected screen.
@@ -53,6 +60,7 @@ enum Banner {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
+        panels.add(panel)
         let cornerTopRight = NSScreen.main.map { NSPoint(x: $0.visibleFrame.maxX - screenMargin, y: $0.visibleFrame.maxY - screenMargin) }
         if let topRight = droppedTopRight ?? cornerTopRight {
             panel.setFrameTopLeftPoint(NSPoint(x: topRight.x - panel.frame.width, y: topRight.y))
@@ -86,6 +94,8 @@ enum Banner {
         content.spacing = 10
         content.setCustomSpacing(24, after: labels)
         content.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 14)
+        // A stack view gives up its insets for views that are taller than the others, such as a text of three lines.
+        content.heightAnchor.constraint(greaterThanOrEqualTo: labels.heightAnchor, constant: 28).isActive = true
         return content
     }
 

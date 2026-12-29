@@ -30,6 +30,7 @@ private let opensAtLoginOfferedKey = "opensAtLoginOffered"
 private struct Options {
     var agentJarPath: String?
     var serial: String?
+    var messagesHelperPath: String?
 }
 
 private func parseOptions() -> Options {
@@ -42,8 +43,10 @@ private func parseOptions() -> Options {
             options.agentJarPath = arguments.removeFirst()
         case "--serial" where !arguments.isEmpty:
             options.serial = arguments.removeFirst()
+        case "--messages-helper" where !arguments.isEmpty:
+            options.messagesHelperPath = arguments.removeFirst()
         default:
-            print("Usage: maxwell [--agent <path to maxwell-agent.jar>] [--serial <adb serial of the phone>]")
+            print("Usage: maxwell [--agent <path to maxwell-agent.jar>] [--serial <adb serial of the phone>] [--messages-helper <path to maxwell-messages>]")
             exit(2)
         }
     }
@@ -660,11 +663,20 @@ private func run() throws {
         dialWindow.show(number: number)
     })
     phoneLinks.register()
+    let messagesPart = MainActor.assumeIsolated { MessagesPart(helperPath: options.messagesHelperPath) }
+    if let messagesPart {
+        MainActor.assumeIsolated {
+            menuBar.addMessages(messagesPart.menuItem)
+            messagesPart.start()
+        }
+    } else {
+        log("No Messages: this Maxwell carries no maxwell-messages.")
+    }
     offerOpensAtLoginOnce()
     MediaPause.requestKeyAccess()
     queue.async { phone.connect() }
     // Held to the end of the run: the Apple event manager does not retain its handler.
-    withExtendedLifetime((phoneLinks, stopSources, clipboardShare)) {
+    withExtendedLifetime((phoneLinks, stopSources, clipboardShare, messagesPart)) {
         application.run()
     }
 }

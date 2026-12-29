@@ -16,7 +16,7 @@ var targets: [Target] = [
 // The app needs AppKit, so only a Mac builds it. The repository's test job runs on Linux, where the package is what needs no Mac.
 #if os(macOS)
 targets.append(.target(name: "MaxwellExceptions", path: "Sources/MaxwellExceptions"))
-targets.append(.executableTarget(name: "maxwell", dependencies: ["MaxwellWire", "MaxwellAudio", "MaxwellExceptions"], path: "Sources/maxwell"))
+targets.append(.executableTarget(name: "maxwell", dependencies: ["MaxwellWire", "MaxwellAudio", "MaxwellMessages", "MaxwellExceptions"], path: "Sources/maxwell"))
 #endif
 
 let package = Package(
