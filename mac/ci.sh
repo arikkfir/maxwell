@@ -1,8 +1,9 @@
 #!/bin/sh
 # Tests and builds the Mac app on the Mac that job mac borrows for one run, and leaves in image/ what a release
 # publishes: the disk image and a file that describes it, under the commit's name and under latest/.
-# The Pixel's side comes from job agent, in pixel/. The Mac is new and is deleted after, so this installs what it
-# needs each time. docs/maxwell/designs/releases.mdx says who holds the keys.
+# The Pixel's side comes from job agent, in pixel/, and the messages helper from job messages, in helper/. The Mac is new
+# and is deleted after, so this installs what it needs each time. docs/maxwell/designs/releases.mdx says who holds the
+# keys.
 # Usage: mac/ci.sh <commit>
 set -eu
 cd "$(dirname "$0")/.."
@@ -54,8 +55,8 @@ curl -fsSL -o "$work_path/platform-tools.zip" "$platform_tools_url"
 echo "$platform_tools_sha256  $work_path/platform-tools.zip" | shasum -a 256 -c -
 unzip -q "$work_path/platform-tools.zip" platform-tools/adb -d "$work_path"
 
-MAXWELL_PIXEL_PATH=pixel MAXWELL_ADB_PATH="$work_path/platform-tools/adb" MAXWELL_COMMIT="$commit" \
-  MAXWELL_SIGNING_IDENTITY_NAME="$identity_name" ./package.sh
+MAXWELL_PIXEL_PATH=pixel MAXWELL_MESSAGES_PATH=helper MAXWELL_ADB_PATH="$work_path/platform-tools/adb" \
+  MAXWELL_COMMIT="$commit" MAXWELL_SIGNING_IDENTITY_NAME="$identity_name" ./package.sh
 
 # Apple's notary checks the image and the app in it, and its ticket is stapled to the image, so that a Mac
 # opens it without asking Apple first.

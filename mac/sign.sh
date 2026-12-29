@@ -36,7 +36,9 @@ case "$identity_name" in
   "Developer ID Application:"*) timestamp_option="--timestamp" ;;
   *) timestamp_option="--timestamp=none" ;;
 esac
-# adb first: the app's signature covers it, and the notary wants every program in the app signed as the app is.
-codesign --force --options runtime "$timestamp_option" --sign "$identity_name" "$app_path/Contents/Resources/adb"
+# The programs in the app first: its signature covers them, and the notary wants each signed as the app is.
+for program_path in "$app_path/Contents/Resources/adb" "$app_path/Contents/Helpers/maxwell-messages"; do
+  codesign --force --options runtime "$timestamp_option" --sign "$identity_name" "$program_path"
+done
 # The hardened runtime gives the microphone only to an app that asks for it in its entitlements.
 codesign --force --options runtime "$timestamp_option" --entitlements "$entitlements_path" --sign "$identity_name" "$app_path"
