@@ -2,10 +2,11 @@ import AppKit
 import CoreAudio
 
 /// MediaPause stops the Mac's music or video for a call and starts it again afterwards, so its
-/// owner need not reach for the player before answering. It asks CoreAudio whether another
-/// program plays sound, and presses the keyboard's play/pause key as a person would, because
-/// macOS gives an app no other way to pause a player it does not know. The app's start-up code
-/// tells it on the main thread when a call begins and ends.
+/// owner need not reach for the player before answering. It asks macOS whether a player plays,
+/// and presses the keyboard's play/pause key as a person would, because macOS gives an app no
+/// other way to pause a player it does not know. The key is a toggle, so it is pressed only
+/// when macOS says that something plays: unsure, MediaPause leaves the player alone. The app's
+/// start-up code tells it on the main thread when a call begins and ends.
 final class MediaPause {
     // The key's code in a system-defined event, NX_KEYTYPE_PLAY.
     private static let playPauseKeyCode = 16
@@ -43,7 +44,8 @@ final class MediaPause {
             log("Could not ask the Mac whether something plays: leaving it alone for this call.")
             return
         }
-        guard !playingProcessIDs.isEmpty else { return }
+        // A browser keeps its output running under a paused video, so sound alone is no proof.
+        guard !playingProcessIDs.isEmpty, Self.playerPlays() == true else { return }
         guard CGPreflightPostEventAccess() else {
             log("Something plays on the Mac, but Maxwell may not press keys: it plays on under the call.")
             return
@@ -57,8 +59,8 @@ final class MediaPause {
     private func resumeIfPaused() {
         guard pausedForCall else { return }
         pausedForCall = false
-        // Sound from another program means the owner started it again by hand: a second press would stop it.
-        guard Self.playingProcessIDs()?.isEmpty == true, CGPreflightPostEventAccess() else {
+        // A player that plays was started again by hand: a second press would stop it.
+        guard Self.playerPlays() == false, CGPreflightPostEventAccess() else {
             log("Left the Mac's player alone after the call: something plays already, or the Mac would not say.")
             return
         }
@@ -69,6 +71,31 @@ final class MediaPause {
         }
         Self.pressPlayPauseKey()
         log("Resumed what Maxwell paused for the call.")
+    }
+
+    // Prints true or false, and fails when macOS no longer has the class.
+    private static let playerPlaysScript = #"$.NSBundle.bundleWithPath("/System/Library/PrivateFrameworks/MediaRemote.framework").load;var c=$.NSClassFromString("MRNowPlayingRequest");if(c.isNil())throw 1;ObjC.unwrap(c.localIsPlaying)"#
+    // The answer takes 40 ms on the owner's Mac, and the main thread waits for it.
+    private static let playerPlaysTimeoutSeconds = 1.0
+
+    /// Whether the player that macOS shows as Now Playing plays, or nil when macOS will not say.
+    /// macOS has no public call for this, and answers only its own programs, so osascript asks.
+    private static func playerPlays() -> Bool? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-l", "JavaScript", "-e", playerPlaysScript]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        let timeout = DispatchWorkItem { process.terminate() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + playerPlaysTimeoutSeconds, execute: timeout)
+        defer { timeout.cancel() }
+        let answer = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { return nil }
+        return ["true": true, "false": false][answer]
     }
 
     /// The programs other than Maxwell that send sound to an output now, or nil when CoreAudio will not say.
