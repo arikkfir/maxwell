@@ -10,6 +10,9 @@ jobs:
       # Not main: the merge queue already built the commit main moves to.
       push:
         branches: ["**", "!main"]
+    secrets:
+      # The one key every release's companion app is signed with, so a Pixel takes each as an update.
+      MAXWELL_COMPANION_KEYSTORE_BASE64: 01a2c209-b32b-7f17-b9b1-27dde9ffff6c
     pod:
       containers:
         - name: build
@@ -63,6 +66,8 @@ jobs:
           # Node and OpenSSH, which NoMac's command needs.
           image: docker.io/library/node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f
           workingDir: /workspace
+          # OpenSSH refuses to run as a user the image doesn't name, as the default one is.
+          securityContext: {runAsUser: 0}
           # NoMac's command doesn't send a directory named build, so the Pixel's side travels as pixel/. exec, so that
           # a cancelled run's signal reaches the command, which then stops the Mac. A run may spend a dollar at most.
           command:
