@@ -2,23 +2,31 @@
 # Builds Maxwell.app into mac/.build: the Mac program, the phone's agent and its companion app,
 # and adb, so that the Mac it runs on needs none of the tools that built it. install.sh and
 # package.sh both start here.
+# A Mac that can't build the Pixel's side, such as the one a job borrows, names what it was given:
+#   MAXWELL_PIXEL_PATH  a directory with maxwell-agent.jar and maxwell-companion.apk; unset, agent/build.sh builds them
+#   MAXWELL_ADB_PATH    the adb to carry; unset, the one on PATH
+#   MAXWELL_COMMIT      the commit the app is built from; unset, the checkout's
 set -eu
 cd "$(dirname "$0")/.."
-agent/build.sh
+if [ -z "${MAXWELL_PIXEL_PATH:-}" ]; then
+  agent/build.sh
+fi
+pixel_path="${MAXWELL_PIXEL_PATH:-agent/build}"
+adb_path="${MAXWELL_ADB_PATH:-$(command -v adb)}"
+commit="${MAXWELL_COMMIT:-$(git rev-parse HEAD)}"
 swift build -c release --package-path mac
 products_path=$(swift build -c release --package-path mac --show-bin-path)
-adb_path=$(command -v adb)
 app_path="mac/.build/Maxwell.app"
 
 rm -rf "$app_path"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
 cp "$products_path/maxwell" "$app_path/Contents/MacOS/maxwell"
-cp agent/build/maxwell-agent.jar "$app_path/Contents/Resources/maxwell-agent.jar"
-cp agent/build/maxwell-companion.apk "$app_path/Contents/Resources/maxwell-companion.apk"
+cp "$pixel_path/maxwell-agent.jar" "$app_path/Contents/Resources/maxwell-agent.jar"
+cp "$pixel_path/maxwell-companion.apk" "$app_path/Contents/Resources/maxwell-companion.apk"
 # -L: Homebrew's adb is a link into its own directories.
 cp -L "$adb_path" "$app_path/Contents/Resources/adb"
 cp mac/Info.plist "$app_path/Contents/Info.plist"
-# The About window names the commit the app was built from.
-/usr/libexec/PlistBuddy -c "Add :MaxwellCommit string $(git rev-parse --short HEAD)" "$app_path/Contents/Info.plist"
+# The About window names the commit the app was built from, by its first seven characters, as Git abbreviates it.
+/usr/libexec/PlistBuddy -c "Add :MaxwellCommit string $(printf '%s' "$commit" | cut -c1-7)" "$app_path/Contents/Info.plist"
 mac/sign.sh "$app_path"
 echo "Built $app_path"

@@ -9,9 +9,15 @@ android_jar_path="$ANDROID_HOME/platforms/android-36/android.jar"
 build_tools_path="$ANDROID_HOME/build-tools/36.0.0"
 d8_path="$build_tools_path/d8"
 # The app's signing key, made once and kept: Android updates an app only with the key it was installed with.
-# It guards nothing, so its password is the one Android's own debug keys use.
+# Its password is the one Android's own debug keys use: the key is guarded where it is stored, not by the password.
 keystore_path="$HOME/.maxwell/companion.keystore"
 keystore_password=android
+# A job that builds a release gets the key that every release is signed with, in base64, since a job's secret is text.
+if [ -n "${MAXWELL_COMPANION_KEYSTORE_BASE64:-}" ]; then
+  keystore_path=$(mktemp)
+  trap 'rm -f "$keystore_path"' EXIT
+  printf '%s' "$MAXWELL_COMPANION_KEYSTORE_BASE64" | base64 -d > "$keystore_path"
+fi
 rm -rf build
 mkdir -p build/classes
 javac -source 11 -target 11 -Xlint:-options -classpath "$android_jar_path" -d build/classes \

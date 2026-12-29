@@ -1,15 +1,18 @@
 branches:
   main:
     requires:
-      annotations: [agent, wire]
+      annotations: [agent, wire, mac]
 jobs:
   # Builds what runs on the Pixel, the agent and the companion app, in an image that holds the JDK and the Android SDK
-  # agent/build.sh asks for. The app is signed with a key made for the run, so it is a check, not a release.
+  # agent/build.sh asks for, and keeps them as artifact pixel, which job mac puts in the app.
   agent:
     on:
       # Not main: the merge queue already built the commit main moves to.
       push:
         branches: ["**", "!main"]
+    secrets:
+      # The one key every release's companion app is signed with, so a Pixel takes each as an update.
+      MAXWELL_COMPANION_KEYSTORE_BASE64: 01a2c209-b32b-7f17-b9b1-27dde9ffff6c
     pod:
       containers:
         - name: build
@@ -23,9 +26,12 @@ jobs:
           resources:
             requests: {cpu: "1", memory: 1Gi}
             limits: {memory: 2Gi}
+    artifacts:
+      - source: /workspace/agent/build
+        name: pixel
     timeout: 10m
-  # Tests the wire protocol's Swift package, the only part of the Mac's code that builds on Linux: the app itself
-  # needs Apple's SDK, which no job here has (KFIRS-850).
+  # Tests the wire protocol's Swift package on Linux, where a run costs nothing and a failure shows in a minute. Job
+  # mac runs the same tests again with the app's own.
   wire:
     on:
       # Not main: the merge queue already tested the commit main moves to.
@@ -44,3 +50,68 @@ jobs:
             requests: {cpu: "2", memory: 2Gi}
             limits: {memory: 4Gi}
     timeout: 15m
+  # Tests and builds the Mac app, which needs Apple's SDK, on a Mac that NoMac lends for the run: nomac run starts
+  # it, sends the checkout with pixel/, runs mac/ci.sh there, brings image/ back and deletes the Mac. The run keeps
+  # image/ as an artifact, which main's delivery publishes (docs/maxwell/designs/releases.mdx).
+  mac:
+    on:
+      # Not main: the merge queue already built the commit main moves to.
+      push:
+        branches: ["**", "!main"]
+    secrets:
+      NOMAC_API_KEY: 01a2c207-dd7d-79a6-b96d-e09e3dd6802a
+    pod:
+      containers:
+        - name: run
+          # Node and OpenSSH, which NoMac's command needs.
+          image: docker.io/library/node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f
+          workingDir: /workspace
+          # OpenSSH refuses to run as a user the image doesn't name, as the default one is.
+          securityContext: {runAsUser: 0, runAsNonRoot: false}
+          # NoMac's command doesn't send a directory named build, so the Pixel's side travels as pixel/. exec, so that
+          # a cancelled run's signal reaches the command, which then stops the Mac. A run may spend a dollar at most.
+          command:
+            - sh
+            - -euc
+            - |
+              cp -R /pixel pixel
+              exec npx -y @nomac/cli@0.39.2 run --max-cost 1 --pull image -- sh mac/ci.sh "$COBRANCH_SHA"
+          env:
+            # npm and NoMac's command keep their files under the home directory.
+            - {name: HOME, value: /tmp}
+            # The version above is the one that runs.
+            - {name: NOMAC_NO_AUTO_UPDATE, value: "1"}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {memory: 1Gi}
+    artifacts:
+      - artifactName: pixel
+        target: /pixel
+      - source: /workspace/image
+    timeout: 45m
+delivery:
+  roots:
+    bucket:
+      # Each release's disk image and the file that describes it. Nothing is deleted: every release stays at its own
+      # address.
+      downloads:
+        source: {artifact: image}
+        bucket: downloads
+        deleteAbsent: false
+        headers:
+          "**": {Cache-Control: "public, max-age=31536000, immutable"}
+          "**/*.dmg": {Content-Type: application/x-apple-diskimage}
+          # The newest release, which changes with every one.
+          "latest/**": {Cache-Control: no-cache}
+  environments:
+    production:
+      branches: [main]
+      buckets:
+        downloads:
+          url: gs://arikkfir-maxwell
+          credentials:
+            idToken:
+              audience: //iam.googleapis.com/projects/8909046976/locations/global/workloadIdentityPools/cobranch-kfirs/providers/cobranch
+              exchange:
+                url: https://sts.googleapis.com/v1/token
+                scope: https://www.googleapis.com/auth/devstorage.read_write
