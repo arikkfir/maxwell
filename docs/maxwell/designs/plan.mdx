@@ -26,7 +26,7 @@ Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feat
 | Calls: carrying WhatsApp and Meet calls, the half second of delay | 🔴 Open, [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836), [KFIRS-837](https://cobranch.app/kfirs/issues/KFIRS-837) |
 | Copy and paste | 🟢 Works in the owner's first try, [design](./clipboard.mdx), [KFIRS-853](https://cobranch.app/kfirs/issues/KFIRS-853) |
 | Notifications | ⚪ Not started |
-| SMS and RCS, also for agents through MCP | ⚪ Not started, to be designed with the owner |
+| SMS and RCS, also for agents through MCP | 🟡 Design proposed, awaiting the owner's answers, [design](./messages.mdx) |
 
 ## How it works today
 
@@ -136,7 +136,7 @@ None of this is built or tried on the owner's devices yet.
 | Feature | Approach | Main risk | Way around it |
 |---------|----------|-----------|---------------|
 | SMS and RCS | libgm, the open-source library that speaks the Google Messages protocol, behind a native window | The protocol is unofficial and Google may change it | The helper updates by itself; SMS falls back to Android's own APIs |
-| Messages for agents | The owner's idea: messages stay on the Mac, a public MCP server relays each request to Maxwell through a tunnel the Mac opens | The relay sits on the internet: who may connect, what they may read or send, and what the relay sees are all undecided | Designed with the owner before any code |
+| Messages for agents | The owner's idea: messages stay on the Mac, a public MCP server relays each request to Maxwell through a tunnel the Mac opens | The relay sits on the internet: who may connect, what they may read or send, and what the relay sees | Proposed in [Messages](./messages.mdx), its open questions answered by the owner before any code |
 | Notifications | A notification listener in the small app on the Pixel, and a rule engine on the Mac that decides what shows | One-time codes are hidden from listeners since Android 15 | One grant over adb, unverified on Android 17 |
 
 ## Decisions that stand
@@ -155,6 +155,6 @@ None of this is built or tried on the owner's devices yet.
 
 ## Open questions
 
-- How are messages served to agents: where the MCP server runs, how it reaches the Mac, who may connect and what they may do?
+- How are messages served to agents: where the MCP server runs, how it reaches the Mac, who may connect and what they may do? Proposed in [Messages](./messages.mdx), awaiting the owner's answers.
 - Does the hub have a Mac that can build and test a branch?
 - Can WhatsApp calls be carried the same way as cellular ones?

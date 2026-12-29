@@ -52,7 +52,7 @@ Android lets no app but Google Messages read RCS chats: they are not in the phon
 | Pixel away from the Mac | ✅ the phone needs only internet | ❌ same Wi-Fi |
 | Breaks when | Google changes the protocol (August and 11 December 2026, both fixed upstream within days, the latter in v0.2612.0) | Android withdraws the grant; never seen |
 
-The helper talks to the app over stdin and stdout, one JSON object a line, as the agent's wire does. Its Google session lives in the Keychain. The store is `~/Library/Application Support/Maxwell/messages.sqlite`, with attachments beside it, protected by FileVault.
+The helper talks to the app over stdin and stdout with a new protocol, one JSON object a line. Its Google session lives in the Keychain. The store is `~/Library/Application Support/Maxwell/messages.sqlite`, with attachments beside it, protected by FileVault.
 
 ### From agents to the Mac
 
@@ -85,12 +85,12 @@ The relay is a Go service under `relay/`, following the hub's service convention
 | The relay terminates TLS and sees answers in passing | The Mac stays a client; the relay alone speaks MCP and OAuth | TLS passed through to the Mac: hides the text from the relay, but the Mac must hold a public certificate and serve MCP and OAuth itself |
 | Sends need the owner's approval | An agent's mistake reaches a person and cannot be undone | Free sends |
 | One-time codes and short-code senders are hidden from agents by default | A code read by an agent is a second factor given away | Everything visible |
-| Each account reaches only its own Mac | Maxwell is to be published for other users | A single-owner relay |
+| Each account reaches only its own Mac | The owner asked on 29 December to publish Maxwell's builds for other users; open question 5 settles whether the relay serves them | A single-owner relay |
 
 ## Security and failure modes
 
 - **Agents sign in** through the relay's OAuth 2.1 flow, which Claude's custom connectors expect, with Google as the identity provider (proposed; open question 4).
-- **The Mac joins** once: "Connect agents" in the menu signs the owner in in the browser, the Mac makes a key pair that stays in its Keychain, and the relay keeps the public key. Every pull is signed with it.
+- **The Mac joins** once: "Connect agents" in the menu signs the owner in in the browser, the Mac makes a key pair that stays in its Keychain, and the relay keeps the public key. Every pull and every answer is signed with it, over the method, path, request ID, time and body hash; the relay accepts an answer only from the Mac its request was queued for, once, and only while the agent still waits.
 - **Off switch:** a menu bar switch stops the pulls at once.
 - **The Mac asleep, or the relay down:** agents get an error saying so; nothing queues for later.
 - **A stolen agent token** reads what the owner's rules allow until he signs it out in the Agent activity window, and can send nothing without his banner.
@@ -105,7 +105,7 @@ Two batches, each one branch tested once by the owner:
 | A · Messages on the Mac: store, libgm helper and pairing, SMS route through the agent, native window, new-message banner | A week of texting from the Mac | High |
 | B · Agents through MCP: relay and its delivery, sign-in, tunnel client, agent gate, approval banner, Agent activity window | Claude reads a conversation and sends a reply he approves | Medium |
 
-Batch A starts with a five-minute probe that the SMS grants work over adb on Android 17. Batch B needs the build and delivery jobs of [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850) and a domain.
+Batch A starts with a five-minute probe that the SMS grants work over adb on Android 17. Batch B needs the build and test jobs of [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850), a delivery of the relay to the kfirs cluster (to be filed with batch B, in `cobranch.yaml` here and in `kfirs/infra`), and the domain the website work picks.
 
 ## Open questions
 
