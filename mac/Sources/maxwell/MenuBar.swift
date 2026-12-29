@@ -237,6 +237,10 @@ final class MenuBar: NSObject {
             let party = frontCall?.isConference == true ? "Conference call" : contactBook.name(forNumber: frontNumber) ?? frontNumber
             callBanner.show(party: party.isEmpty ? "Call" : party, callOnMac: callOnMac)
         }
+        // A notice under the held call's banner would stay behind, let go, when that banner closes.
+        if let heldCallPanel, audioStartFailurePanel?.parent === heldCallPanel {
+            dismissAudioStartFailure()
+        }
         heldCallPanel?.close()
         heldCallPanel = nil
         // A banner under the call's banner shows after the keypad, so the keypad gives way only for a held call.

@@ -7,7 +7,7 @@ import { Badge } from '@astrojs/starlight/components';
 
 <Badge text="As of 29 Dec 2026" variant="note" /> · [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850), [KFIRS-876](https://cobranch.app/kfirs/issues/KFIRS-876), [KFIRS-879](https://cobranch.app/kfirs/issues/KFIRS-879)
 
-**Decision**: three jobs build and test every branch, and the third rents a Mac from [NoMac](https://nomac.app) for the minutes the Mac app needs. A merge into `main` publishes that Mac's disk image, signed with the owner's Developer ID and notarized by Apple, to a public bucket, where [getmaxwell.app](https://getmaxwell.app) will find it, once `kfirs/website` reads the bucket's list. Cobranch needs no change.
+**Decision**: three jobs build and test every branch, and the third rents a Mac from [NoMac](https://nomac.app) for the minutes the Mac app needs. A merge into `main` publishes that Mac's disk image, signed with the owner's Developer ID and notarized by Apple, to a public bucket, where [getmaxwell.app](https://getmaxwell.app) finds it. Cobranch needs no change.
 
 ## Context and goal
 
