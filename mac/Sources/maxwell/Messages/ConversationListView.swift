@@ -114,12 +114,11 @@ private struct PreviewText: View {
     let isOutgoing: Bool
 
     var body: some View {
-        let shownText = (isOutgoing ? "You: " : "") + text
-        Text(shownText)
+        Text((isOutgoing ? "You: " : "") + text)
             .font(.callout)
             .foregroundStyle(.secondary)
-            .multilineTextAlignment(shownText.isRightToLeft ? .trailing : .leading)
-            .frame(maxWidth: .infinity, alignment: shownText.isRightToLeft ? .trailing : .leading)
+            .multilineTextAlignment(text.isRightToLeft ? .trailing : .leading)
+            .frame(maxWidth: .infinity, alignment: text.isRightToLeft ? .trailing : .leading)
     }
 }
 

@@ -18,7 +18,8 @@ struct AttachmentView: View {
 
     var body: some View {
         Button(action: look) {
-            if attachment.isImage && problemText == nil {
+            // One that is on its way to the phone can't be fetched, and may never be.
+            if attachment.isImage && !attachment.partID.isEmpty && problemText == nil {
                 picture
             } else {
                 file
@@ -107,11 +108,9 @@ struct AttachmentView: View {
         panel.nameFieldStringValue = attachment.name.isEmpty ? fileURL.lastPathComponent : attachment.name
         guard await panel.begin() == .OK, let savedURL = panel.url else { return }
         do {
-            // The panel has asked before it replaces a file.
-            if FileManager.default.fileExists(atPath: savedURL.path) {
-                try FileManager.default.removeItem(at: savedURL)
-            }
-            try FileManager.default.copyItem(at: fileURL, to: savedURL)
+            // The panel has asked before it replaces a file, which stays if this fails.
+            try Data(contentsOf: fileURL, options: .mappedIfSafe).write(to: savedURL, options: .atomic)
+            try Self.quarantine(savedURL)
         } catch {
             problemText = error.localizedDescription
         }
