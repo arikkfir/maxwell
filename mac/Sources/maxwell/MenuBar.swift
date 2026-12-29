@@ -187,7 +187,7 @@ final class MenuBar: NSObject {
         if ringsDuringCall, let ringPanel {
             // Under the call's banner, which keeps its place and its buttons.
             callBanner.showBelow(ringPanel)
-            dismissAudioStartFailure(coveredBy: ringPanel)
+            dismissAudioStartFailureIfCovered(by: ringPanel)
         }
         ringPanel?.orderFrontRegardless()
         // A second call does not ring over the call in progress, and the Pixel only beeps for it.
@@ -244,7 +244,7 @@ final class MenuBar: NSObject {
             let heldCallPanel = makeHeldCallPanel(heldCall)
             if callBanner.showBelow(heldCallPanel) {
                 self.heldCallPanel = heldCallPanel
-                dismissAudioStartFailure(coveredBy: heldCallPanel)
+                dismissAudioStartFailureIfCovered(by: heldCallPanel)
             }
         }
     }
@@ -320,7 +320,7 @@ final class MenuBar: NSObject {
     }
 
     // A banner that shows under the call's banner after the notice takes the notice's place.
-    private func dismissAudioStartFailure(coveredBy lowerPanel: NSPanel) {
+    private func dismissAudioStartFailureIfCovered(by lowerPanel: NSPanel) {
         if let audioStartFailurePanel, audioStartFailurePanel.frame.intersects(lowerPanel.frame) {
             dismissAudioStartFailure()
         }
