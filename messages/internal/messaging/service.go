@@ -16,6 +16,8 @@ import (
 
 const (
 	maxPageItemCount = 1000
+	// The phone took fifty changes nine times as fast this way as one after another.
+	maxParallelChangeCount = 5
 	// A message older than this, even by a phone's clock that is behind, was not waited for: it is one the Mac missed.
 	maxArrivalAge = maxClockDifference + 5*time.Minute
 )
@@ -57,10 +59,15 @@ func (s *Service) Run(ctx context.Context) {
 	runs.Wait()
 }
 
+// pageItemCount is how many items to answer when this many are asked for. SQLite takes a negative limit for none.
+func pageItemCount(limit int) int {
+	return max(0, min(limit, maxPageItemCount))
+}
+
 // ListConversations answers the first conversations of a folder, or of all of them, that match the text, and how many
 // match in all.
 func (s *Service) ListConversations(ctx context.Context, filter store.ConversationFilter, limit int) ([]store.Conversation, int, error) {
-	return s.store.ListConversations(ctx, filter, min(limit, maxPageItemCount))
+	return s.store.ListConversations(ctx, filter, pageItemCount(limit))
 }
 
 // GetConversation answers one conversation, or store.ErrNotFound.
@@ -71,14 +78,14 @@ func (s *Service) GetConversation(ctx context.Context, conversationID string) (s
 // ListMessages answers a conversation's newest messages, oldest first, and at least those since throughID, if it isn't
 // empty.
 func (s *Service) ListMessages(ctx context.Context, conversationID string, limit int, throughID string) ([]store.Message, error) {
-	return s.store.ListMessages(ctx, conversationID, min(limit, maxPageItemCount), throughID)
+	return s.store.ListMessages(ctx, conversationID, pageItemCount(limit), throughID)
 }
 
 // SearchMessages answers the newest messages that hold every word of the text, and the conversations they are in.
 func (s *Service) SearchMessages(
 	ctx context.Context, text string, folder store.Folder, limit int,
 ) ([]store.Message, []store.Conversation, error) {
-	messages, err := s.store.SearchMessages(ctx, text, folder, min(limit, maxPageItemCount))
+	messages, err := s.store.SearchMessages(ctx, text, folder, pageItemCount(limit))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -100,7 +107,7 @@ func (s *Service) SearchMessages(
 
 // ListContacts answers the first contacts whose name or number holds the text.
 func (s *Service) ListContacts(ctx context.Context, text string, limit int) ([]store.Contact, error) {
-	return s.store.ListContacts(ctx, text, min(limit, maxPageItemCount))
+	return s.store.ListContacts(ctx, text, pageItemCount(limit))
 }
 
 // Failure is an item of a batch that failed, and why.
@@ -121,12 +128,28 @@ func (s *Service) DeleteMessages(ctx context.Context, messageIDs []string) []Fai
 	return s.forEachID(ctx, messageIDs, s.deleteMessage)
 }
 
+// forEachID works on several items at a time, in no order.
 func (s *Service) forEachID(ctx context.Context, ids []string, do func(ctx context.Context, id string) error) []Failure {
+	errs := make([]error, len(ids))
+	indexes := make(chan int)
+	var workers sync.WaitGroup
+	for range min(len(ids), maxParallelChangeCount) {
+		workers.Go(func() {
+			for index := range indexes {
+				errs[index] = do(ctx, ids[index])
+			}
+		})
+	}
+	for index := range ids {
+		indexes <- index
+	}
+	close(indexes)
+	workers.Wait()
 	failures := []Failure{}
-	for _, id := range ids {
-		if err := do(ctx, id); err != nil {
+	for index, err := range errs {
+		if err != nil {
 			slog.ErrorContext(ctx, "An item of a batch failed", "err", err)
-			failures = append(failures, Failure{ID: id, Reason: s.phone.Explain(err)})
+			failures = append(failures, Failure{ID: ids[index], Reason: s.phone.Explain(err)})
 		}
 	}
 	return failures
@@ -139,12 +162,39 @@ func (s *Service) changeConversation(ctx context.Context, conversationID string,
 	if err != nil {
 		return err
 	}
-	if err := s.phone.ChangeConversation(ctx, conversation, change); err != nil {
-		return fmt.Errorf("have the phone %s conversation %s: %w", change, conversationID, err)
+	if change == ChangeMarkRead {
+		return s.markRead(ctx, conversation)
+	}
+	if err := s.askForChange(ctx, conversation, change); err != nil {
+		return err
 	}
 	if change == ChangeDelete {
 		return s.HandleConversationRemoved(s.store.ForPhone(ctx), conversationID)
 	}
+	return s.applyChange(ctx, conversationID, change)
+}
+
+// markRead marks a conversation read in the store before the phone confirms it, which takes seconds: the owner is
+// looking at it.
+func (s *Service) markRead(ctx context.Context, conversation store.Conversation) error {
+	if err := s.applyChange(ctx, conversation.ID, ChangeMarkRead); err != nil {
+		return err
+	}
+	err := s.askForChange(ctx, conversation, ChangeMarkRead)
+	if err != nil && conversation.IsUnread {
+		err = errors.Join(err, s.applyChange(ctx, conversation.ID, ChangeMarkUnread))
+	}
+	return err
+}
+
+func (s *Service) askForChange(ctx context.Context, conversation store.Conversation, change Change) error {
+	if err := s.phone.ChangeConversation(ctx, conversation, change); err != nil {
+		return fmt.Errorf("have the phone %s conversation %s: %w", change, conversation.ID, err)
+	}
+	return nil
+}
+
+func (s *Service) applyChange(ctx context.Context, conversationID string, change Change) error {
 	if err := s.store.ChangeConversation(ctx, conversationID, change.apply); err != nil {
 		return err
 	}
@@ -186,18 +236,17 @@ func (s *Service) deleteMessage(ctx context.Context, messageID string) error {
 
 // Forget empties the store, once the phone is no longer paired.
 func (s *Service) Forget(ctx context.Context) error {
-	if err := s.store.Clear(ctx); err != nil {
-		return err
-	}
+	err := s.store.Clear(ctx)
+	// It may have failed after it emptied the store.
 	s.requestedAttachments.Clear()
 	s.notify(ctx, Event{Kind: EventConversationsChanged})
-	return nil
+	return err
 }
 
 // ForPhone gives the context that a handler takes. A connection takes one when it starts, which ties it to the phone that
-// is paired then: once that phone is forgotten or replaced, the handlers refuse it with store.ErrPhoneChanged. Of that one
-// it takes another for each thing the phone tells, as soon as it comes, before it waits for its turn: then a handler
-// doesn't bring back what was deleted meanwhile.
+// is paired then: once that phone is forgotten or replaced, the handlers refuse it with store.ErrPhoneChanged. What the
+// phone tells may have to wait for its handler, which gets the context as of the moment that it came (store.AsOf): then
+// it doesn't bring back what was deleted meanwhile.
 func (s *Service) ForPhone(ctx context.Context) context.Context {
 	return s.store.ForPhone(ctx)
 }
@@ -206,16 +255,13 @@ func (s *Service) ForPhone(ctx context.Context) context.Context {
 // the connection that names it is tied from then on.
 func (s *Service) HandlePhone(ctx context.Context, phoneID string) error {
 	isEmptied, err := s.store.SetPhone(ctx, phoneID)
-	if err != nil {
-		return err
-	}
 	if isEmptied {
 		slog.InfoContext(ctx, "Another phone is paired, so the store begins anew")
 		s.requestedAttachments.Clear()
 		s.notify(ctx, Event{Kind: EventConversationsChanged})
 		s.RequestCopy()
 	}
-	return nil
+	return err
 }
 
 // HandleConversation takes a conversation that changed on the phone.

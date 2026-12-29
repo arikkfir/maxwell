@@ -19,13 +19,14 @@ type Phone interface {
 	GetConversation(ctx context.Context, conversationID string) (store.Conversation, error)
 	// StartConversation answers the conversation with these numbers, a new one if there is none.
 	StartConversation(ctx context.Context, numbers []string) (store.Conversation, error)
-	// ChangeConversation makes one change to a conversation.
+	// ChangeConversation makes one change to a conversation. Several may run at a time.
 	ChangeConversation(ctx context.Context, conversation store.Conversation, change Change) error
 	// ListMessages answers a page of a conversation, newest first, from before the position, or from the newest message
 	// if the position's message ID is empty. It also answers where the next page starts.
 	ListMessages(ctx context.Context, conversationID string, before store.HistoryPosition) ([]store.Message, store.HistoryPosition, error)
 	// SendMessage has the phone send a message. The phone's copy of it then arrives with its request ID.
 	SendMessage(ctx context.Context, message OutgoingMessage) error
+	// DeleteMessage deletes a message. Several may run at a time.
 	DeleteMessage(ctx context.Context, messageID string) error
 	// FetchAttachment answers an attachment's content, or that of its thumbnail while the phone has uploaded no more.
 	FetchAttachment(ctx context.Context, attachment store.Attachment) ([]byte, error)

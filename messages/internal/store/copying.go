@@ -18,7 +18,8 @@ type CopyProgress struct {
 }
 
 // SetPhone names the phone the store is a copy of. Its IDs mean nothing on another phone, so naming another one empties
-// the store, which it then answers. The context's own tie moves on to the phone it names.
+// the store, which it then answers, even if deleting its files fails. The context's own tie moves on to the phone it
+// names.
 func (s *Store) SetPhone(ctx context.Context, phoneID string) (isEmptied bool, err error) {
 	s.writeLock.Lock()
 	defer s.writeLock.Unlock()

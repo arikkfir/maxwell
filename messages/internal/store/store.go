@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 
 	// Registers the driver "sqlite", which needs no C compiler.
 	_ "modernc.org/sqlite"
@@ -39,11 +40,9 @@ type Store struct {
 	writeLock sync.Mutex
 	// generation counts how often the store was emptied.
 	generation int64
-	// lastMoment is the latest one that ForPhone gave out.
-	lastMoment moment
 	// These hold, by ID, the moment of the latest word on each that this run changed or removed. The messages of a page
 	// aren't among them, and give way to those that are.
-	conversationMoments, messageMoments map[string]moment
+	conversationMoments, messageMoments map[string]Moment
 }
 
 // Open opens the store in the directory, and makes both when they aren't there yet. Only the owner's account can read
@@ -68,7 +67,7 @@ func Open(ctx context.Context, directoryPath string) (*Store, error) {
 	}
 	store := &Store{
 		database: database, attachmentDirectoryPath: attachmentDirectoryPath,
-		conversationMoments: map[string]moment{}, messageMoments: map[string]moment{},
+		conversationMoments: map[string]Moment{}, messageMoments: map[string]Moment{},
 	}
 	if err := store.migrate(ctx); err != nil {
 		return nil, errors.Join(err, database.Close())
@@ -133,14 +132,19 @@ func (s *Store) migrate(ctx context.Context) error {
 
 type phoneTieKey struct{}
 
-// moment orders what the phone was asked and what it told: a later one is higher.
-type moment int64
+// Moment orders what the phone was asked and what it told: a later one is higher.
+type Moment int64
+
+var lastMoment atomic.Int64
+
+// Now answers this moment, which is later than any it answered before. It never blocks.
+func Now() Moment { return Moment(lastMoment.Add(1)) }
 
 // phoneTie names a phone by the generation of the store that is its copy, and the moment of its word.
 type phoneTie struct {
 	// generation is shared with every context that comes of this one.
 	generation *int64
-	moment     moment
+	moment     Moment
 }
 
 // ForPhone marks the moment at which the phone is asked for something, or tells of something by itself. What is then
@@ -148,26 +152,33 @@ type phoneTie struct {
 // phone that the store is a copy of now: once the store is emptied, the write is refused with ErrPhoneChanged. A
 // context that is tied already keeps its phone, and gets a new moment.
 func (s *Store) ForPhone(ctx context.Context) context.Context {
+	if _, isTied := ctx.Value(phoneTieKey{}).(phoneTie); isTied {
+		return AsOf(ctx, Now())
+	}
 	s.writeLock.Lock()
 	defer s.writeLock.Unlock()
 	generation := s.generation
-	tie := phoneTie{generation: &generation}
-	if earlier, isTied := ctx.Value(phoneTieKey{}).(phoneTie); isTied {
-		tie = earlier
+	return context.WithValue(ctx, phoneTieKey{}, phoneTie{&generation, Now()})
+}
+
+// AsOf gives a context that ForPhone tied the moment at which the phone told of something, for what waited since.
+func AsOf(ctx context.Context, moment Moment) context.Context {
+	tie, isTied := ctx.Value(phoneTieKey{}).(phoneTie)
+	if !isTied {
+		return ctx
 	}
-	s.lastMoment++
-	tie.moment = s.lastMoment
+	tie.moment = moment
 	return context.WithValue(ctx, phoneTieKey{}, tie)
 }
 
 // isOutdated tells whether a later word on the ID than the context's was written.
-func isOutdated(ctx context.Context, moments map[string]moment, id string) bool {
+func isOutdated(ctx context.Context, moments map[string]Moment, id string) bool {
 	tie, isTied := ctx.Value(phoneTieKey{}).(phoneTie)
 	return isTied && tie.moment < moments[id]
 }
 
 // keepMoment keeps the context's moment for an ID that was written, unless a later one is known.
-func keepMoment(ctx context.Context, moments map[string]moment, id string) {
+func keepMoment(ctx context.Context, moments map[string]Moment, id string) {
 	if tie, isTied := ctx.Value(phoneTieKey{}).(phoneTie); isTied {
 		moments[id] = max(moments[id], tie.moment)
 	}
@@ -189,7 +200,7 @@ func (s *Store) writeLocked(ctx context.Context, change func(tx *sql.Tx) error) 
 
 // remove deletes conversations or messages, whose moments it keeps, with their files and what the log holds of them.
 func (s *Store) remove(
-	ctx context.Context, moments map[string]moment, ids []string,
+	ctx context.Context, moments map[string]Moment, ids []string,
 	removeOne func(tx *sql.Tx, id string) (unusedFileNames []string, err error),
 ) error {
 	s.writeLock.Lock()

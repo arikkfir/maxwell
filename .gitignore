@@ -1,6 +1,8 @@
 spikes/hfp-probe/hfp-probe
 .DS_Store
 spikes/call-audio-probe/build/
+spikes/messages-pairing/build/
 agent/build/
+messages/build/
 mac/.build/
 hack/
