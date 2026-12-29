@@ -64,7 +64,7 @@ public final class MessagesHelper: MessagesClient {
     }
 
     public func send(_ kind: String, _ parameters: some Encodable & Sendable) async throws -> Data {
-        guard let requestHandle else { throw MessagesError("Messages isn't running.") }
+        guard let requestHandle else { throw NoHelperError("Messages isn't running.") }
         lastRequestID += 1
         let id = lastRequestID
         let line = try MessagesLines.request(id: id, kind: kind, parameters: parameters)
@@ -73,7 +73,8 @@ public final class MessagesHelper: MessagesClient {
             do {
                 try requestHandle.write(contentsOf: line)
             } catch {
-                waitingRequests.removeValue(forKey: id)?.resume(throwing: error)
+                // The program closed its end of the pipe, as it does when it ends.
+                waitingRequests.removeValue(forKey: id)?.resume(throwing: NoHelperError("Messages isn't running."))
             }
         }
     }
@@ -99,7 +100,7 @@ public final class MessagesHelper: MessagesClient {
         process = nil
         let continuations = waitingRequests.values
         waitingRequests = [:]
-        continuations.forEach { $0.resume(throwing: MessagesError("Messages stopped before it answered.")) }
+        continuations.forEach { $0.resume(throwing: NoHelperError("Messages stopped before it answered.")) }
         onEnd?()
     }
 

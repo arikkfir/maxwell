@@ -18,6 +18,15 @@ public struct MessagesError: LocalizedError, Equatable {
     public var errorDescription: String? { message }
 }
 
+/// NoHelperError is why a request got no answer: no helper runs, or it ended first.
+public struct NoHelperError: LocalizedError {
+    public let errorDescription: String?
+
+    init(_ message: String) {
+        errorDescription = message
+    }
+}
+
 /// PairingAnswer holds either the script of a browser check that Google asks for, or the session.
 public struct PairingAnswer: Decodable, Sendable {
     public var browserCheckScript: String?

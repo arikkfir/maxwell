@@ -78,6 +78,8 @@ public final class ConversationListModel {
             foundMessages = found.messages.compactMap { message in
                 conversationsByID[message.conversationID].map { FoundMessage(message: message, conversation: $0) }
             }
+        } catch is NoHelperError {
+            // The window says how the connection is, and lists again once a helper runs.
         } catch {
             onProblem(error)
         }

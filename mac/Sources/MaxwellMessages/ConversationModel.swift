@@ -89,6 +89,8 @@ public final class ConversationModel: Identifiable {
                 self.awaitedMessageID = nil
             }
             markRead()
+        } catch is NoHelperError {
+            // The window says how the connection is, and reads again once a helper runs.
         } catch {
             onProblem(error)
         }

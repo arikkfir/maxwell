@@ -6,7 +6,7 @@ import XCTest
 private final class FakeClient: MessagesClient {
     var conversations = [Conversation]()
     var messages = [Message]()
-    var error: MessagesError?
+    var error: Error?
     private(set) var changes = [String]()
     private(set) var listCount = 0
 
@@ -170,6 +170,17 @@ final class MessagesModelTests: XCTestCase {
         // Another phone gives its conversations the same IDs.
         model.open(client.conversations[0])
         XCTAssertEqual(model.openConversation?.draftText, "")
+    }
+
+    func testAHelperThatEndedIsAProblemOnlyForWhatTheOwnerDoes() async {
+        client.error = NoHelperError("Messages isn't running.")
+        model.open(makeConversation("7"))
+        model.reload()
+        for _ in 1...100 { await Task.yield() }
+        XCTAssertNil(model.problemText)
+        model.openConversation?.draftText = "hello"
+        await model.openConversation?.send()
+        XCTAssertEqual(model.problemText, "Messages isn't running.")
     }
 
     func testASoughtMessageShowsHoweverOld() async {
