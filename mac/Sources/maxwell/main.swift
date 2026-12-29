@@ -546,6 +546,8 @@ private func run() throws {
     let application = NSApplication.shared
     // A menu bar item only: no Dock icon, and it never takes the keyboard from the app in front.
     application.setActivationPolicy(.accessory)
+    let startupPermissions = StartupPermissions()
+    startupPermissions.ask()
     // Set once the menu bar exists, which is made after the dial window it opens.
     var onDialled: (String) -> Void = { _ in }
     let dialWindow = DialWindow(onDial: { number in
@@ -673,10 +675,9 @@ private func run() throws {
         log("No Messages: this Maxwell carries no maxwell-messages.")
     }
     offerOpensAtLoginOnce()
-    MediaPause.requestKeyAccess()
     queue.async { phone.connect() }
     // Held to the end of the run: the Apple event manager does not retain its handler.
-    withExtendedLifetime((phoneLinks, stopSources, clipboardShare, messagesPart)) {
+    withExtendedLifetime((phoneLinks, stopSources, clipboardShare, messagesPart, startupPermissions)) {
         application.run()
     }
 }

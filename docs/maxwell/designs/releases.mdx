@@ -92,6 +92,7 @@ A build made outside a release, by `install.sh`, is signed the same way with the
 | The companion app keeps its key | The owner's Pixel takes each release as an update | A new key: he would reinstall the companion app |
 | Every merge is a release | The house rule for an application. The commit names the release; `version` is the app's own, from `Info.plist`, and changes only when someone raises it | Version tags: nobody to push them |
 | No list of releases in a file | A job builds its artifact before its commit merges, so a list it copied and extended would drop a release whose delivery hadn't finished. A release writes only files of its own | `releases.json`, read from the bucket and extended by each run |
+| Job `mac` installs `nomac` and `exec`s it | Only then does a cancelled run's SIGTERM reach the command that stops the Mac | `npx`, whose `sh -c` drops the signal |
 | A bucket, not the website's own files | A disk image is large, and the website is delivered from another repository | Publishing through `kfirs/website`: two repositories for one release |
 
 ## Security and failure modes
@@ -103,6 +104,7 @@ A build made outside a release, by `install.sh`, is signed the same way with the
 - **The Developer ID expires on 28 Jan 2028.** Job `mac` then finds no valid identity and fails. Releases signed before stay valid, by their timestamps. The owner makes a new certificate and replaces the two NoMac secrets.
 - **NoMac is down or out of credit.** Job `mac` fails, and nothing merges until it passes. Nothing is published half-way: the delivery runs only after the queue's jobs passed.
 - **A job fails after the Mac started.** NoMac deletes the Mac when the command ends, and `--max-cost` and the job's 45 minutes bound one that hangs.
+- **A run is cancelled**, by a newer push or by hand. Cobranch deletes its pod at its next sweep, up to five minutes later, which sends `nomac run` SIGTERM, and it stops the Mac, or the start still waiting in line. So job `mac` installs the command and `exec`s it, making it the container's first process: `npx` would run it under `sh -c`, which dies of the signal without passing it on, and the Mac would run on, billed, holding one of the account's two places until NoMac's own limit.
 - **Two merges close together.** Each writes its own folder, so neither can lose the other. `latest/` holds whichever was delivered last, which is the newer unless an older delivery is run again by hand.
 
 ## Rollout and manual steps
