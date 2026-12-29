@@ -141,7 +141,8 @@ private final class DraggedBackground: NSVisualEffectView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        grabPointInWindow = event.locationInWindow
+        // A panel under another follows that one, and would leave its place under it if dragged alone.
+        grabPointInWindow = window?.parent == nil ? event.locationInWindow : nil
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -153,9 +154,6 @@ private final class DraggedBackground: NSVisualEffectView {
     override func mouseUp(with event: NSEvent) {
         guard let window, grabPointInWindow != nil else { return }
         grabPointInWindow = nil
-        // A panel under another follows that one, so only the upper one's place is worth keeping.
-        if window.parent == nil {
-            Banner.droppedTopRight = NSPoint(x: window.frame.maxX, y: window.frame.maxY)
-        }
+        Banner.droppedTopRight = NSPoint(x: window.frame.maxX, y: window.frame.maxY)
     }
 }
