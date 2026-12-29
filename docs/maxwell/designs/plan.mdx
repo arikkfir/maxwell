@@ -92,7 +92,7 @@ Also in place: `./install.sh` rebuilds both halves and installs an app that open
 
 | Gap | State | Where |
 |-----|-------|-------|
-| Every branch is built and tested before it merges, the Mac app on a rented Mac, and every merge publishes a disk image ([design](./releases.mdx)). The image isn't notarized, so Gatekeeper warns whoever downloads it | 🟢 Closed, but for the warning | [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850), [KFIRS-876](https://cobranch.app/kfirs/issues/KFIRS-876) |
+| Every branch is built and tested before it merges, the Mac app on a rented Mac, and every merge publishes a disk image ([design](./releases.mdx)). The image is signed with the owner's Developer ID and notarized by Apple, so a Mac opens it without a warning | 🟢 Closed | [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850), [KFIRS-876](https://cobranch.app/kfirs/issues/KFIRS-876), [KFIRS-879](https://cobranch.app/kfirs/issues/KFIRS-879) |
 | The far end arrives about half a second late, in both directions | 🔴 Accepted for now | [KFIRS-837](https://cobranch.app/kfirs/issues/KFIRS-837) |
 | WhatsApp and Meet calls are left alone: they stay on the Pixel, and Maxwell does not carry them | 🔴 Set aside | [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836) |
 | Wireless debugging turns off when the Pixel restarts, until one visit to the cable | 🟡 By design | [Calls on the Mac](./calls.mdx) |

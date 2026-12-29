@@ -1,8 +1,8 @@
 #!/bin/sh
 # Builds Maxwell.dmg, a disk image with Maxwell.app and a shortcut to Applications to drag it
-# onto, for a Mac that has neither this repository nor the tools that build it. The app is
-# not notarized, which takes a paid Apple account: a Mac that downloaded the image must allow
-# Maxwell once, under System Settings, Privacy & Security.
+# onto, for a Mac that has neither this repository nor the tools that build it. Only a release's
+# image is notarized (mac/ci.sh): a Mac that downloaded one built here must allow Maxwell once,
+# under System Settings, Privacy & Security.
 set -eu
 cd "$(dirname "$0")"
 mac/build-app.sh
