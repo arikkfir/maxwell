@@ -3,6 +3,11 @@
 Makes a Google Pixel and a Mac work together: SMS and RCS in a native Mac app, filtered phone
 notifications, a shared clipboard, and phone calls on the Mac.
 
+**[Get Maxwell at getmaxwell.app](https://getmaxwell.app)**: a disk image for a Mac with Apple silicon and macOS 14.4 or
+later, signed and notarized, with the steps to connect the Pixel. It was tested on a Pixel 11 Pro XL with Android 17 and
+a MacBook Pro with macOS 27. Calls and the clipboard work today; notifications haven't been started. To build it
+yourself, see [Building from source](#building-from-source).
+
 The plan, and what works so far: [docs/maxwell/designs/plan.mdx](docs/maxwell/designs/plan.mdx).
 
 ## Hard rule
@@ -23,6 +28,8 @@ tests included. Anything that takes over the Mac's built-in Bluetooth radio is r
 `maxwell` sits in the Mac's menu bar. When the Pixel rings it shows the caller, with Answer and
 Decline. A call that is active on the Pixel plays on the Mac's speakers, and the Mac's microphone
 goes into the call. Call… in its menu dials a contact of the Pixel's, or a number.
+
+## Building from source
 
 1. On the Pixel, turn on Developer options and USB debugging (or Wireless debugging, paired with
    the Mac), and check that `adb devices` lists it as `device`.
