@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreAudio
+import MaxwellAudio
 import MaxwellWire
 
 struct AudioBridgeError: Error, CustomStringConvertible {
@@ -8,8 +9,9 @@ struct AudioBridgeError: Error, CustomStringConvertible {
 
 /// AudioBridge is one call's audio on the Mac: it plays the far end's frames on the speakers
 /// and turns the microphone into frames for the call. It runs both through Apple's voice
-/// processing, so the far end does not hear itself echoed from the speakers. main creates one
-/// per call, which keeps the microphone off between calls.
+/// processing, and the microphone then through Maxwell's own echo canceller, so the far end does
+/// not hear itself echoed from the speakers. main creates one per call, which keeps the
+/// microphone off between calls.
 final class AudioBridge {
     // Frames waiting to play are delay the far end's voice arrives with, so the queue is kept
     // short, yet long enough for the bursts that Wi-Fi delivers them in: 160 ms.
@@ -33,8 +35,11 @@ final class AudioBridge {
     private var microphoneBufferReported = false
     private var playerAttached = false
     private let captureQueue = DispatchQueue(label: "maxwell.capture")
+    // Set before the engine starts, nil while echo cancelling is off.
+    private var echoCanceller: EchoCanceller?
     // Read and written on the capture queue.
     private var microphoneMuted = false
+    private var sentFrameCount = 0
 
     init(sampleRate: Double, frameMillis: Int, onUplinkFrame: @escaping (Data) -> Void) throws {
         guard let wireFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: true),
@@ -55,6 +60,8 @@ final class AudioBridge {
             try startEngine(voiceProcessing: false)
             return
         }
+        // Apple's canceller leaves an echo when the output adds delay it does not report, as speakers behind a monitor do.
+        echoCanceller = EchoCanceller(sampleRate: Int(wireFormat.sampleRate), frameSampleCount: frameByteCount / 2)
         do {
             try startEngine(voiceProcessing: true)
         } catch {
@@ -181,15 +188,17 @@ final class AudioBridge {
         if queueFull {
             return
         }
-        frame.withUnsafeBytes { bytes in
-            let wireSamples = bytes.bindMemory(to: Int16.self)
-            for index in 0..<sampleCount {
-                samples[index] = Float(Int16(littleEndian: wireSamples[index])) / 32768
-            }
+        let wireSamples = frame.withUnsafeBytes { bytes in
+            bytes.bindMemory(to: Int16.self).map { Int16(littleEndian: $0) }
+        }
+        for index in 0..<sampleCount {
+            samples[index] = Float(wireSamples[index]) / 32768
         }
         buffer.frameLength = AVAudioFrameCount(sampleCount)
         player.scheduleBuffer(buffer) { [weak self] in
             guard let self else { return }
+            // The canceller learns the frame as it plays, which the output's clock paces, as it does the microphone.
+            self.echoCanceller?.notePlayed(wireSamples)
             self.lock.lock()
             self.queuedBufferCount -= 1
             self.lock.unlock()
@@ -229,8 +238,34 @@ final class AudioBridge {
         guard conversionError == nil, wireBuffer.frameLength > 0, let samples = wireBuffer.int16ChannelData?[0] else { return }
         pendingUplinkBytes.append(UnsafeBufferPointer(start: samples, count: Int(wireBuffer.frameLength)))
         while pendingUplinkBytes.count >= frameByteCount {
-            onUplinkFrame(pendingUplinkBytes.prefix(frameByteCount))
+            sendUplinkFrame(pendingUplinkBytes.prefix(frameByteCount))
             pendingUplinkBytes.removeFirst(frameByteCount)
+        }
+    }
+
+    // Runs on the capture queue: takes the echo out of one frame and sends it.
+    private func sendUplinkFrame(_ frame: Data) {
+        guard let echoCanceller else {
+            onUplinkFrame(frame)
+            return
+        }
+        if microphoneMuted {
+            echoCanceller.skip()
+            onUplinkFrame(frame)
+        } else {
+            let microphoneSamples = frame.withUnsafeBytes { bytes in
+                bytes.bindMemory(to: Int16.self).map { Int16(littleEndian: $0) }
+            }
+            let sentSamples = echoCanceller.cancel(microphoneSamples).map { $0.littleEndian }
+            onUplinkFrame(sentSamples.withUnsafeBufferPointer { Data(buffer: $0) })
+        }
+        sentFrameCount += 1
+        // How much of the far end goes back into the call, every five seconds of it.
+        if sentFrameCount == Self.reportedFrameCount {
+            sentFrameCount = 0
+            if let report = echoCanceller.report() {
+                log(report)
+            }
         }
     }
 }
