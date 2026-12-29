@@ -30,8 +30,9 @@ public final class EchoCanceller {
         speex_echo_ctl(echoState, SPEEX_ECHO_SET_SAMPLING_RATE, &rate)
         preprocessState = speex_preprocess_state_init(Int32(frameSampleCount), Int32(sampleRate))
         // Apple's voice processing already removes noise; this stage only suppresses the echo the filter leaves.
+        // Its denoiser stays on with no noise to take away: turned off, it would switch the echo suppression off too.
         var off: Int32 = 0
-        speex_preprocess_ctl(preprocessState, SPEEX_PREPROCESS_SET_DENOISE, &off)
+        speex_preprocess_ctl(preprocessState, SPEEX_PREPROCESS_SET_NOISE_SUPPRESS, &off)
         speex_preprocess_ctl(preprocessState, SPEEX_PREPROCESS_SET_AGC, &off)
         speex_preprocess_ctl(preprocessState, SPEEX_PREPROCESS_SET_DEREVERB, &off)
         speex_preprocess_ctl(preprocessState, SPEEX_PREPROCESS_SET_ECHO_STATE, UnsafeMutableRawPointer(echoState))

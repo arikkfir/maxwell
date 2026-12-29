@@ -295,6 +295,8 @@ final class MenuBar: NSObject {
     /// Tells the owner that a call went back to the phone because the Mac's sound would not start,
     /// which nothing else on screen explains. The notice goes when the call ends or reaches the Mac. Call it on the main thread.
     func noteAudioStartFailed() {
+        // The call may have ended as its audio gave up.
+        guard callState != .idle else { return }
         audioStartFailurePanel?.close()
         let panel = Banner.makePanel(content: Banner.makeContent(
             titleLabel: NSTextField(labelWithString: "The Mac's sound would not start"),
