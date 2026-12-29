@@ -12,8 +12,8 @@ final class MediaPause {
     private static let playPauseKeyCode = 16
 
     private var pausedForCall = false
-    // The programs that played when Maxwell pressed the key for the call.
-    private var pausedProcessIDs: Set<pid_t> = []
+    // The bundle ID of the player that played when Maxwell pressed the key for the call.
+    private var pausedPlayerID = ""
 
     /// When Maxwell last pressed the key. macOS counts that press as input, so whoever asks how
     /// long ago the owner touched the Mac must leave it out. Read on the main thread.
@@ -46,61 +46,67 @@ final class MediaPause {
         }
         // A browser keeps its output running under a paused video, so sound alone is no proof.
         guard !playingProcessIDs.isEmpty else { return }
-        guard let playerPlays = Self.playerPlays() else {
+        guard let nowPlaying = Self.nowPlaying() else {
             log("The Mac would not say whether a player plays: leaving it alone for this call.")
             return
         }
-        guard playerPlays else { return }
+        guard nowPlaying.plays else { return }
         guard CGPreflightPostEventAccess() else {
             log("Something plays on the Mac, but Maxwell may not press keys: it plays on under the call.")
             return
         }
         Self.pressPlayPauseKey()
         pausedForCall = true
-        pausedProcessIDs = playingProcessIDs
+        pausedPlayerID = nowPlaying.playerID
         log("Paused what played on the Mac for the call.")
     }
 
     private func resumeIfPaused() {
         guard pausedForCall else { return }
         pausedForCall = false
-        // A player that plays was started again by hand: a second press would stop it.
-        guard Self.playerPlays() == false, CGPreflightPostEventAccess() else {
-            log("Left the Mac's player alone after the call: something plays already, or the Mac would not say.")
+        guard let nowPlaying = Self.nowPlaying(), CGPreflightPostEventAccess() else {
+            log("Left the Mac's player alone after the call: the Mac would not say whether it plays.")
             return
         }
-        // With the paused player gone, the key would start whichever player macOS turns to next.
-        guard pausedProcessIDs.contains(where: { kill($0, 0) == 0 }) else {
-            log("Left the Mac's player alone after the call: what Maxwell paused has quit.")
+        // The key goes to the player macOS shows now: another one would be started, not resumed.
+        guard nowPlaying.playerID == pausedPlayerID else {
+            log("Left the Mac's player alone after the call: what Maxwell paused is no longer the Mac's player.")
+            return
+        }
+        // A player that plays was started again by hand: a second press would stop it.
+        guard !nowPlaying.plays else {
+            log("Left the Mac's player alone after the call: it plays already.")
             return
         }
         Self.pressPlayPauseKey()
         log("Resumed what Maxwell paused for the call.")
     }
 
-    // Prints true or false, and fails when macOS no longer has the class.
-    private static let playerPlaysScript = #"$.NSBundle.bundleWithPath("/System/Library/PrivateFrameworks/MediaRemote.framework").load;var c=$.NSClassFromString("MRNowPlayingRequest");if(c.isNil())throw 1;ObjC.unwrap(c.localIsPlaying)"#
+    // Prints true or false, a space, and the player's bundle ID, which is empty when macOS shows
+    // no player. Fails when macOS no longer has the class.
+    private static let nowPlayingScript = #"$.NSBundle.bundleWithPath("/System/Library/PrivateFrameworks/MediaRemote.framework").load;var c=$.NSClassFromString("MRNowPlayingRequest");if(c.isNil())throw 1;var p=c.localNowPlayingPlayerPath,k=p.isNil()?p:p.client,b=k.isNil()?"":ObjC.unwrap(k.bundleIdentifier)||"";(b?ObjC.unwrap(c.localIsPlaying):false)+" "+b"#
     // The answer takes 40 ms on the owner's Mac, and the main thread waits for it.
-    private static let playerPlaysTimeoutSeconds = 1.0
+    private static let nowPlayingTimeoutSeconds = 1.0
 
-    /// Whether the player that macOS shows as Now Playing plays, or nil when macOS will not say.
-    /// macOS has no public call for this, and answers only its own programs, so osascript asks.
-    private static func playerPlays() -> Bool? {
+    /// The player that macOS shows as Now Playing and whether it plays, or nil when macOS will
+    /// not say. macOS has no public call for this, and answers only its own programs, so osascript asks.
+    private static func nowPlaying() -> (plays: Bool, playerID: String)? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-l", "JavaScript", "-e", playerPlaysScript]
+        process.arguments = ["-l", "JavaScript", "-e", nowPlayingScript]
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         guard (try? process.run()) != nil else { return nil }
         let timeout = DispatchWorkItem { process.terminate() }
-        DispatchQueue.global().asyncAfter(deadline: .now() + playerPlaysTimeoutSeconds, execute: timeout)
+        DispatchQueue.global().asyncAfter(deadline: .now() + nowPlayingTimeoutSeconds, execute: timeout)
         defer { timeout.cancel() }
         let answer = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: .newlines)
         process.waitUntilExit()
-        guard process.terminationStatus == 0 else { return nil }
-        return ["true": true, "false": false][answer]
+        let answerParts = answer.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
+        guard process.terminationStatus == 0, answerParts.count == 2, let plays = Bool(String(answerParts[0])) else { return nil }
+        return (plays, String(answerParts[1]))
     }
 
     /// The programs other than Maxwell that send sound to an output now, or nil when CoreAudio will not say.
