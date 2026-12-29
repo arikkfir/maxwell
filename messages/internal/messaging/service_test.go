@@ -26,6 +26,9 @@ type fakePhone struct {
 	contacts      []store.Contact
 	contactsErr   error
 	sendErr       error
+	changeErr     error
+	// changeInterval is how long a change to a conversation takes.
+	changeInterval time.Duration
 	// failingIDs are of the conversations whose messages it won't list.
 	failingIDs map[string]bool
 	// interruptions are what happens on the Mac while the phone answers a request, by the request's name.
@@ -90,8 +93,9 @@ func (p *fakePhone) StartConversation(_ context.Context, numbers []string) (stor
 }
 
 func (p *fakePhone) ChangeConversation(_ context.Context, conversation store.Conversation, change Change) error {
+	time.Sleep(p.changeInterval)
 	defer p.begin("%s %s", change, conversation.ID)()
-	return nil
+	return p.changeErr
 }
 
 func (p *fakePhone) ListMessages(
@@ -603,6 +607,26 @@ func TestAnotherPhoneBeginsAnew(t *testing.T) {
 	})
 }
 
+func TestAnEmptiedStoreIsToldOfWhateverFailsAfter(t *testing.T) {
+	for name, reset := range map[string]func(b *bench) error{
+		"unpaired":      func(b *bench) error { return b.Forget(t.Context()) },
+		"another phone": func(b *bench) error { return b.HandlePhone(t.Context(), "another") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			check(t, b.HandlePhone(t.Context(), "pixel"))
+			// The open database goes on in a directory that moved, while the attachments' directory can't be made again.
+			directoryPath := filepath.Dir(filepath.Dir(b.store.AttachmentPath(store.Attachment{MediaID: "m"})))
+			check(t, os.Rename(directoryPath, directoryPath+"-moved"))
+			resetErr := reset(b)
+			check(t, os.Rename(directoryPath+"-moved", directoryPath))
+			if !errors.Is(resetErr, os.ErrNotExist) || len(b.events) != 1 {
+				t.Errorf("got error %v, and events %v", resetErr, b.events)
+			}
+		})
+	}
+}
+
 func TestAnEmptiedStoreStaysEmpty(t *testing.T) {
 	copyAll := func(ctx context.Context, b *bench) error { return b.copyAll(ctx) }
 	resets := map[string]func(ctx context.Context, b *bench) error{
@@ -835,6 +859,57 @@ func TestAnAttachmentThatWasReplacedMeanwhileIsNotKept(t *testing.T) {
 	}
 }
 
+func TestABatchMakesSeveralChangesAtATime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		b.phone.changeInterval = time.Second
+		ids := []string{}
+		for index := range 2*maxParallelChangeCount + 1 {
+			ids = append(ids, strconv.Itoa(index))
+			check(t, b.HandleConversation(t.Context(), testConversation(ids[index], 5)))
+		}
+		startTime := time.Now()
+		checkNoFailures(t, b.ChangeConversations(t.Context(), ids, ChangeArchive))
+		if duration := time.Since(startTime); duration != 3*time.Second {
+			t.Errorf("took %s", duration)
+		}
+		_, archivedCount, err := b.ListConversations(t.Context(), store.ConversationFilter{Folder: store.FolderArchive}, 100)
+		check(t, err)
+		if archivedCount != len(ids) {
+			t.Errorf("archived %d of %d", archivedCount, len(ids))
+		}
+	})
+}
+
+func TestReadingShowsBeforeThePhoneConfirmsIt(t *testing.T) {
+	for name, test := range map[string]struct {
+		changeErr error
+		isUnread  bool
+	}{
+		"confirmed": {nil, false},
+		"refused":   {errors.New("still unread"), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			unread := testConversation("a", 5)
+			unread.IsUnread = true
+			check(t, b.HandleConversation(t.Context(), unread))
+			b.phone.changeErr = test.changeErr
+			b.phone.interruptions = map[string]func(){"markRead a": func() {
+				if conversation, err := b.GetConversation(t.Context(), "a"); err != nil || conversation.IsUnread {
+					t.Errorf("while the phone is asked: %+v, %v", conversation, err)
+				}
+			}}
+			failures := b.ChangeConversations(t.Context(), []string{"a"}, ChangeMarkRead)
+			conversation, err := b.GetConversation(t.Context(), "a")
+			check(t, err)
+			if (len(failures) > 0) != (test.changeErr != nil) || conversation.IsUnread != test.isUnread {
+				t.Errorf("got failures %v, and the conversation %+v", failures, conversation)
+			}
+		})
+	}
+}
+
 func TestABatchGoesOnPastAFailure(t *testing.T) {
 	b := newBench(t)
 	check(t, b.HandleConversation(t.Context(), testConversation("a", 5)))
@@ -853,5 +928,23 @@ func TestSearchAnswersTheConversationsToo(t *testing.T) {
 	check(t, err)
 	if len(messages) != 3 || len(conversations) != 2 {
 		t.Errorf("got %d messages of %d conversations", len(messages), len(conversations))
+	}
+}
+
+func TestANegativeLimitAnswersNothing(t *testing.T) {
+	b := newBench(t)
+	b.phone.addMessages("a", 2, 5)
+	b.phone.contacts = []store.Contact{{ID: "c", Name: "Dana", Number: "+972500000000"}}
+	check(t, b.copyAll(t.Context()))
+	conversations, _, err := b.ListConversations(t.Context(), store.ConversationFilter{}, -1)
+	check(t, err)
+	messages, err := b.ListMessages(t.Context(), "a", -1, "")
+	check(t, err)
+	foundMessages, _, err := b.SearchMessages(t.Context(), "text", "", -1)
+	check(t, err)
+	contacts, err := b.ListContacts(t.Context(), "", -1)
+	check(t, err)
+	if count := len(conversations) + len(messages) + len(foundMessages) + len(contacts); count != 0 {
+		t.Errorf("got %d items", count)
 	}
 }
