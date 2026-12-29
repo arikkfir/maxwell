@@ -42,7 +42,7 @@ flowchart LR
 
 ### From the Pixel to the Mac
 
-Android lets no app but Google Messages read RCS chats: they are not in the phone's telephony provider. Google's RCS archival API, which does put them there, works only on fully managed devices. So Maxwell takes two routes into one store. Route 1 is authoritative: a message from route 2 is dropped when route 1 holds one in the same conversation with the same text within 120 seconds, since the two routes stamp time on different clocks, and route 2 fills only what route 1 missed.
+Android lets no app but Google Messages read RCS chats: they are not in the phone's telephony provider. Google's RCS archival API, which does put them there, works only on fully managed devices. So Maxwell takes two routes into one store. The two routes stamp time on different clocks, so the store pairs copies one to one: a message from either route pairs with at most one still unpaired message of the other route, in the same conversation and direction, with the same text, within 120 seconds, nearest first. A pair becomes one message with route 1's fields, whichever copy came first; an unpaired message stays, so a repeated "ok" that route 1 missed is kept.
 
 | | Route 1: libgm | Route 2: phone agent |
 | --- | --- | --- |
