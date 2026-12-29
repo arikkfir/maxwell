@@ -7,7 +7,8 @@ var targets: [Target] = [
 ]
 // The app needs AppKit, so only a Mac builds it. The repository's test job runs on Linux, where the package is the wire protocol alone.
 #if os(macOS)
-targets.append(.executableTarget(name: "maxwell", dependencies: ["MaxwellWire"], path: "Sources/maxwell"))
+targets.append(.target(name: "MaxwellExceptions", path: "Sources/MaxwellExceptions"))
+targets.append(.executableTarget(name: "maxwell", dependencies: ["MaxwellWire", "MaxwellExceptions"], path: "Sources/maxwell"))
 #endif
 
 let package = Package(
