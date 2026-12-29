@@ -29,6 +29,19 @@ enum Banner {
         set { UserDefaults.standard.set(newValue.map(NSStringFromPoint), forKey: droppedTopRightKey) }
     }
 
+    /// The banner's shape, as an image that stretches between its corners to any size.
+    private static let roundedMaskImage: NSImage = {
+        let edgeLength = cornerRadius * 2 + 1
+        let image = NSImage(size: NSSize(width: edgeLength, height: edgeLength), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: cornerRadius, yRadius: cornerRadius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: cornerRadius, left: cornerRadius, bottom: cornerRadius, right: cornerRadius)
+        image.resizingMode = .stretch
+        return image
+    }()
+
     /// A panel that shows content, drawn after the banner macOS shows for a call on an iPhone:
     /// translucent and rounded, and at least minimumWidth wide. It shows where the owner last
     /// dropped a banner, or at the top right of the main screen, and can be dragged from there.
@@ -38,9 +51,9 @@ enum Banner {
         background.material = .hudWindow
         background.blendingMode = .behindWindow
         background.state = .active
-        background.wantsLayer = true
-        background.layer?.cornerRadius = cornerRadius
-        background.layer?.masksToBounds = true
+        // A mask image, not the layer's corner radius: that one leaves the blur and the
+        // shadow behind the window square, which shows as a pale edge around each corner.
+        background.maskImage = roundedMaskImage
         background.addSubview(content)
         NSLayoutConstraint.activate([
             content.leadingAnchor.constraint(equalTo: background.leadingAnchor),

@@ -290,19 +290,19 @@ What plays on the Mac pauses when the phone rings or a call starts, and plays ag
 
 ```mermaid
 flowchart TD
-  start["The phone rings, or a call starts"] --> plays{"Another program<br/>plays sound?"}
-  plays -->|no| nothing["Nothing is done, now or at the end"]
+  start["The phone rings, or a call starts"] --> plays{"A player plays,<br/>macOS says?"}
+  plays -->|no, or no answer| nothing["Nothing is done, now or at the end"]
   plays -->|yes| pause["Press play/pause, remember it"]
   pause --> finish["The phone is idle again"]
-  finish --> still{"Another program<br/>plays sound?"}
-  still -->|no| resume["Press play/pause"]
-  still -->|yes| alone["Left alone: the owner resumed by hand"]
+  finish --> still{"The paused player is still<br/>macOS's player, and plays?"}
+  still -->|still it, paused| resume["Press play/pause"]
+  still -->|plays, another player, or no answer| alone["Left alone"]
 ```
 
-- **What plays**: `MediaPause` asks CoreAudio for the programs that send sound to an output now, and leaves out `maxwell` itself, whose ring and call audio must not count.
+- **What plays**: `MediaPause` asks CoreAudio for the programs that send sound to an output now, and leaves out `maxwell` itself, whose ring and call audio must not count. That alone is no proof: a browser keeps its output running under a paused video. So it also asks macOS whether the Now Playing player plays, and presses the key only on a yes. On no answer it does nothing, since the key is a toggle and a press on a paused player starts it.
 - **Pausing**: it presses the keyboard's play/pause key, as an event, which macOS hands to the player that last played. macOS asks its owner once to allow `maxwell` under Accessibility. Without that, calls go on over what plays, and the log says so.
 - **The owner's presence**: the pressed key counts as input to macOS. The check of slice 8 runs before the key is pressed for the same call, and when nothing came after an earlier press it takes the owner as away, so the Pixel keeps its ring.
-- **Limits**: the key is a toggle, so `maxwell` presses it only when it heard sound, and presses it again only for what it paused. A page that ignores the media keys plays on. After the call it presses the key only while a program it paused still runs, since the key would otherwise start another player. Two cases stay wrong, because macOS tells an app only that a program holds an output open, not whether it is a player or audible: a paused player that keeps its output open, and a program that is no player and makes sound as the call starts, each make the key start the last player. macOS ties the Accessibility grant to the app's signature, which `mac/sign.sh` keeps the same from build to build.
+- **Limits**: the key is a toggle, so `maxwell` presses it only when a program sends sound and macOS says that a player plays, and presses it again after the call only when the player it paused is still the one macOS shows as Now Playing, and does not play. A page that ignores the media keys plays on, and so does a player that macOS does not show as Now Playing. The key reaches whichever player macOS shows, so after a player quit or another took its place, a press would start the wrong one, and is left out. When macOS gives no answer, nothing is paused and nothing is started, and the log says so. macOS ties the Accessibility grant to the app's signature, which `mac/sign.sh` keeps the same from build to build.
 
 ## Design of slice 10
 
@@ -385,6 +385,7 @@ sequenceDiagram
 | The agent runs as the shell user under `app_process`, started over adb | The shell user holds `CALL_AUDIO_INTERCEPTION`. The Mac already needs adb for the clipboard, so nothing else was installed on the Pixel until the keypad needed the companion app | Shizuku, a second app to install and to start by hand after each restart. Root |
 | The Pixel is silenced for one call at a time, and only with the owner at the Mac | A call must never be missed because the Mac was on. Telecom's own silencing leaves every setting as it was | Lowering the ring volume or turning Do Not Disturb on while Maxwell is connected, which silences the phone for an owner who walked away and stays wrong after a crash |
 | The Mac keeps no call history of its own | The phone's log is complete, also for calls the Mac never saw, and there is one list to trust | A history file on the Mac, which misses every call from while it slept and would disagree with the phone |
+| Whether a player plays is asked through `osascript` | macOS answers the Now Playing question only to its own programs, and has no public call for it. `osascript` is one, answers in 40 ms, and asks no permission. Should a later macOS stop answering, `MediaPause` gets no answer and leaves players alone | CoreAudio's running output alone, which started a paused video in the owner's browser ([KFIRS-895](https://cobranch.app/kfirs/issues/KFIRS-895)); tapping other programs' sound to measure it, which asks the owner for one more permission |
 | Playback is paused with the play/pause key | It reaches any player, in a browser too, and needs one permission | The system's now-playing service, which macOS 15.4 closed to apps without Apple's entitlement, and scripting each player, which asks permission for each one and leaves browsers out |
 | Keys are sent by a companion app with an in-call service | It is the one way Android offers to send a key on a call, and the same service can hold, swap and merge calls later. The agent installs and enables it, so the owner taps nothing | Tones in the call's audio, which a call center's menu ignored in a real call. Typing on the Pixel's call screen with `input`, which the phone app accepted without sending anything. Tapping that screen's buttons by their position, which breaks with every update of the phone app |
 | Audio travels inside adb | adb's wireless debugging is paired, authenticated and encrypted, and the Pixel opens no port of its own | A socket of our own on the network, which needs its own pairing and encryption |
