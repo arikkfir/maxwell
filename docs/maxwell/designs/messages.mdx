@@ -42,11 +42,11 @@ flowchart LR
 
 ### From the Pixel to the Mac
 
-Android lets no app but Google Messages read RCS chats: they are not in the phone's telephony provider. Google's RCS archival API, which does put them there, works only on fully managed devices. So Maxwell takes two routes into one store. The two routes stamp time on different clocks, so the store pairs copies one to one: a message from either route pairs with at most one still unpaired message of the other route, in the same conversation and direction, with the same text, within 120 seconds, nearest first. A pair becomes one message with route 1's fields, whichever copy came first; an unpaired message stays, so a repeated "ok" that route 1 missed is kept.
+Android lets no app but Google Messages read RCS chats: they are not in the phone's telephony provider. Google's RCS archival API, which does put them there, works only on fully managed devices. So Maxwell takes two routes into one store. The two routes stamp time on different clocks, so the store measures the offset between them from messages whose text appears once in their conversation that day, and pairs copies one to one: a message from either route pairs with at most one still unpaired message of the other route, in the same conversation and direction, with the same text, within 5 seconds of the measured offset. A pair becomes one message with route 1's fields, whichever copy came first; an unpaired copy stays. Two identical texts sent less than 5 seconds apart can still collapse into one.
 
 | | Route 1: libgm | Route 2: phone agent |
 | --- | --- | --- |
-| How | A Go helper in Maxwell.app runs [libgm](https://github.com/mautrix/gmessages), paired once with the owner's Google account, as Messages for web is | The companion app holds `READ_SMS`, `SEND_SMS` and `RECEIVE_SMS`, granted to it once over adb. It reads `content://sms` and `content://mms`, watches them with a `ContentObserver` and sends with `SmsManager`, and hands messages to the agent and takes sends from it as it already does for calls and the clipboard |
+| How | A Go helper in Maxwell.app runs [libgm](https://github.com/mautrix/gmessages), paired once with the owner's Google account, as Messages for web is | The companion app holds `READ_SMS`, `SEND_SMS` and `RECEIVE_SMS`, granted to it once over adb. It reads `content://sms` and `content://mms`, watches them with a `ContentObserver` and sends with `SmsManager`, and hands messages to the agent and takes sends from it as it already does for calls and the clipboard. It returns each message it sends, so the store records it even if Android leaves it out of `content://sms` |
 | SMS and MMS | ✅ history and new | ✅ history and new |
 | RCS | ✅ history, new, send, receipts, reactions | 🟡 new messages and replies through the notification listener, once notifications exist; no history |
 | Pixel away from the Mac | ✅ the phone needs only internet | ❌ same Wi-Fi |
@@ -114,4 +114,4 @@ Batch A starts with a five-minute probe that the SMS grants work over adb on And
 3. What agents may read: everything but hidden conversations and codes (proposed), or only allowed conversations?
 4. How agents sign in: Google sign-in through the relay (proposed), the kfirs hub's sign-in, or a secret key in the address?
 5. Who the relay serves: every Maxwell user, each reaching their own Mac (proposed), or the owner alone for now?
-6. Unverified: whether pairing libgm signs out messages.google.com sessions, and whether `pm grant` of the SMS permissions to the companion app works on Android 17.
+6. Unverified: whether pairing libgm signs out messages.google.com sessions, whether `pm grant` of the SMS permissions to the companion app works on Android 17, and whether Android writes the companion app's sent SMS to `content://sms` while Google Messages is the default SMS app.
