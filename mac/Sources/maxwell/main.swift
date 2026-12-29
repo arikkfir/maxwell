@@ -543,6 +543,8 @@ private func run() throws {
     let application = NSApplication.shared
     // A menu bar item only: no Dock icon, and it never takes the keyboard from the app in front.
     application.setActivationPolicy(.accessory)
+    let localNetworkAsk = LocalNetworkAsk()
+    localNetworkAsk.start()
     // Set once the menu bar exists, which is made after the dial window it opens.
     var onDialled: (String) -> Void = { _ in }
     let dialWindow = DialWindow(onDial: { number in
