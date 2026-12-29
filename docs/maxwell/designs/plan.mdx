@@ -91,7 +91,7 @@ Also in place: `./install.sh` rebuilds both halves and installs an app that open
 
 | Gap | State | Where |
 |-----|-------|-------|
-| Nothing builds or tests a branch before it merges: the repository has no job, and a failing test reached `main` once | 🔴 Open | [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850) |
+| Nothing builds or tests the Mac app before a branch merges: the jobs in `/cobranch.yaml` run on Linux, where they build the Pixel's side and test the wire protocol, and the app needs a Mac | 🟡 Partly | [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850) |
 | The far end arrives about half a second late, in both directions | 🔴 Accepted for now | [KFIRS-837](https://cobranch.app/kfirs/issues/KFIRS-837) |
 | WhatsApp and Meet calls are left alone: they stay on the Pixel, and Maxwell does not carry them | 🔴 Set aside | [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836) |
 | Wireless debugging turns off when the Pixel restarts, until one visit to the cable | 🟡 By design | [Calls on the Mac](./calls.mdx) |
@@ -119,7 +119,7 @@ flowchart LR
 |---|---------|-------|------------|-----------|-------|
 | 1 | Calls | 🟢 In `main` | High | A day of calls with the Pixel in a pocket | [KFIRS-816](https://cobranch.app/kfirs/issues/KFIRS-816) |
 | 2 | Copy and paste | 🟢 In `main` | Medium | Copy on one, paste on the other, text and pictures, both ways | [KFIRS-853](https://cobranch.app/kfirs/issues/KFIRS-853) |
-| 3 | Build and test every branch before it merges | ⚪ Not started | Low, if the hub has a Mac to run on | A failing test cannot reach `main` | [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850) |
+| 3 | Build and test every branch before it merges | 🟡 The Pixel's side and the wire protocol; the Mac app waits for a Mac to run on | Low, once a Mac runs jobs | A failing test cannot reach `main` | [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850) |
 | 4a | Messages: the design, with the owner | ⚪ Next | Medium | The owner agrees how messages are stored, served and protected | To be filed |
 | 4b | Messages: SMS and RCS in a native window | ⚪ Not started | High | A week without the Google Messages website | To be filed |
 | 4c | Messages: reachable by agents through MCP | ⚪ Not started | High | Claude reads and answers a conversation the owner points it at, with the messages kept on the Mac | To be filed |

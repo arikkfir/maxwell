@@ -1,0 +1,46 @@
+branches:
+  main:
+    requires:
+      annotations: [agent, wire]
+jobs:
+  # Builds what runs on the Pixel, the agent and the companion app, in an image that holds the JDK and the Android SDK
+  # agent/build.sh asks for. The app is signed with a key made for the run, so it is a check, not a release.
+  agent:
+    on:
+      # Not main: the merge queue already built the commit main moves to.
+      push:
+        branches: ["**", "!main"]
+    pod:
+      containers:
+        - name: build
+          # Tag 36: platforms;android-36 and build-tools;36.0.0.
+          image: ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31
+          workingDir: /workspace
+          command: [sh, agent/build.sh]
+          env:
+            # build.sh keeps the signing key under the home directory.
+            - {name: HOME, value: /tmp}
+          resources:
+            requests: {cpu: "1", memory: 1Gi}
+            limits: {memory: 2Gi}
+    timeout: 10m
+  # Tests the wire protocol's Swift package, the only part of the Mac's code that builds on Linux: the app itself
+  # needs Apple's SDK, which no job here has (KFIRS-850).
+  wire:
+    on:
+      # Not main: the merge queue already tested the commit main moves to.
+      push:
+        branches: ["**", "!main"]
+    pod:
+      containers:
+        - name: test
+          image: docker.io/library/swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+          workingDir: /workspace/mac
+          command: [swift, test]
+          env:
+            # SwiftPM keeps its caches under the home directory.
+            - {name: HOME, value: /tmp}
+          resources:
+            requests: {cpu: "2", memory: 2Gi}
+            limits: {memory: 4Gi}
+    timeout: 15m
