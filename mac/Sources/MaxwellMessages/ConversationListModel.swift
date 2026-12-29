@@ -28,6 +28,10 @@ public final class ConversationListModel {
         didSet { if unreadCount != oldValue { onUnreadCountChanged?(unreadCount) } }
     }
     public private(set) var hasMoreConversations = false
+    /// Whether nothing is listed, whatever the Mac holds.
+    @ObservationIgnored var isHidden = false {
+        didSet { if isHidden != oldValue { reload() } }
+    }
 
     @ObservationIgnored public var onUnreadCountChanged: ((Int) -> Void)?
 
@@ -62,6 +66,10 @@ public final class ConversationListModel {
     }
 
     private func load() async {
+        guard !isHidden else {
+            (conversations, foundMessages, unreadCount, hasMoreConversations) = ([], [], 0, false)
+            return
+        }
         let (folder, searchWords) = (folder, searchWords)
         // A search from the inbox finds what is archived too, and one from another folder finds that folder's alone.
         let searchedFolder: MessageFolder? = folder == .inbox ? nil : folder

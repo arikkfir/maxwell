@@ -58,7 +58,7 @@ final class MessagesHelperTests: XCTestCase {
             helper.onEnd = { ended.fulfill() }
             try helper.start()
             do {
-                try await helper.unpair()
+                _ = try await helper.unpair()
                 XCTFail("a request that nobody answered succeeded")
             } catch {
                 XCTAssertEqual(error.localizedDescription, "Messages stopped before it answered.")
@@ -66,7 +66,7 @@ final class MessagesHelperTests: XCTestCase {
             await fulfillment(of: [ended], timeout: 10)
         }
         do {
-            try await helper.unpair()
+            _ = try await helper.unpair()
             XCTFail("a request succeeded without a program")
         } catch {
             XCTAssertEqual(error.localizedDescription, "Messages isn't running.")

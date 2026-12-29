@@ -126,6 +126,16 @@ func TestEachRequestGetsItsAnswer(t *testing.T) {
 	}
 }
 
+func TestUnpairingWithoutAPhoneEmptiesTheStore(t *testing.T) {
+	lines := serve(t, `{"id":1,"kind":"unpair"}`)
+	if got := answerTo(t, lines, 1); got.Error != "" || string(got.Result) != "{}" {
+		t.Errorf("got answer %+v", got)
+	}
+	if lines[0].Event.Kind != "storeEmptied" {
+		t.Errorf("got lines %+v", lines)
+	}
+}
+
 func TestEventsAreLinesOfTheirOwn(t *testing.T) {
 	lines := serve(t, `{"id":1,"kind":"sendMessage","parameters":{"requestID":"00000000-0000-4000-8000-000000000001","conversationID":"7","text":"hi"}}
 		{"id":2,"kind":"listMessages","parameters":{"conversationID":"7","limit":10}}`)

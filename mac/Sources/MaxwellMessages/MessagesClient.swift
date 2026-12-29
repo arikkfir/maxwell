@@ -58,6 +58,7 @@ public struct OutgoingMessage: Codable, Equatable, Sendable {
 
 // A generic function, as each of a protocol's extension is, can't hold these.
 private struct ResultLine<Result: Decodable>: Decodable { var result: Result }
+private struct UnpairingAnswer: Decodable { var phoneProblem: String? }
 private struct ConversationAnswer: Decodable { var conversation: Conversation? }
 private struct MessagesAnswer: Decodable { var messages: [Message] }
 private struct ContactsAnswer: Decodable { var contacts: [MessageContact] }
@@ -87,9 +88,11 @@ extension MessagesClient {
         try await tell("connect", ["session": .string(session)] as Parameters)
     }
 
-    /// Ends the pairing, and deletes the Mac's copy of the messages.
-    public func unpair() async throws {
-        try await tell("unpair", Parameters())
+    /// Ends the pairing, and deletes the Mac's copy of the messages. It throws if that may be left, and answers why the
+    /// phone couldn't be told, or nil.
+    public func unpair() async throws -> String? {
+        let answer: UnpairingAnswer = try await ask("unpair", Parameters())
+        return answer.phoneProblem
     }
 
     /// Lists conversations of a folder, or of all of them, that match the text.

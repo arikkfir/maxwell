@@ -73,12 +73,12 @@ final class MessagesPart: NSObject {
 
     // MARK: Connecting
 
-    /// Connects with the session of an earlier pairing, if there was one.
+    /// Connects with the session of an earlier pairing, if there was one: also to end that pairing, if the owner did.
     private func connectAgain() async {
         do {
             // Apart from the main thread, which macOS would hold while it asks the owner to allow it.
             if let session = try await Task.detached(operation: { try MessagesSession.read() }).value {
-                connect(session)
+                await connect(session)
             } else {
                 model.handle(.connectionChanged(PhoneConnection(state: .unpaired)))
             }
@@ -86,11 +86,16 @@ final class MessagesPart: NSObject {
             log("Could not read the session of Messages: \(error.localizedDescription)")
             model.handle(.connectionChanged(PhoneConnection(state: .unpaired, reason: error.localizedDescription)))
         }
+        if model.isDisconnecting {
+            await model.finishDisconnecting(deleteSession: MessagesSession.delete)
+        }
     }
 
     private func use(_ session: String) {
+        // Whatever was left of an earlier disconnecting would end this pairing.
+        model.isDisconnecting = false
         save(session)
-        connect(session)
+        Task { await connect(session) }
     }
 
     private func save(_ session: String) {
@@ -102,11 +107,9 @@ final class MessagesPart: NSObject {
         }
     }
 
-    private func connect(_ session: String) {
-        Task {
-            // How it went is an event, which the window shows.
-            try? await helper.connect(session: session)
-        }
+    private func connect(_ session: String) async {
+        // How it went is an event, which the window shows.
+        try? await helper.connect(session: session)
     }
 
     @objc private func disconnect() {
@@ -116,25 +119,7 @@ final class MessagesPart: NSObject {
         alert.addButton(withTitle: "Disconnect").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        Task { await leave() }
-    }
-
-    private func leave() async {
-        var problemTexts: [String] = []
-        do {
-            try await helper.unpair()
-        } catch {
-            problemTexts.append("\(error.localizedDescription) On the Pixel, look in Google Messages under your picture, Device pairing.")
-        }
-        do {
-            // Last, since the helper may still change the session until it has left.
-            try MessagesSession.delete()
-        } catch {
-            problemTexts.append(error.localizedDescription)
-        }
-        if !problemTexts.isEmpty {
-            model.problemText = problemTexts.joined(separator: " ")
-        }
+        Task { await model.disconnect(deleteSession: MessagesSession.delete) }
     }
 
     // MARK: Showing

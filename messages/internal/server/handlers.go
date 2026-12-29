@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"cobranch.app/kfirs/maxwell/messages/internal/gmessages"
 	"cobranch.app/kfirs/maxwell/messages/internal/messaging"
@@ -102,13 +103,20 @@ func (s *Server) connect(ctx context.Context, parameters connectParameters) (any
 	return nil, s.phone.Connect(ctx, []byte(parameters.Session))
 }
 
+// unpairResult holds why the phone couldn't be told, if it couldn't.
+type unpairResult struct {
+	PhoneProblem string `json:"phoneProblem,omitempty"`
+}
+
+// unpair fails only if messages may be left on this Mac.
 func (s *Server) unpair(ctx context.Context, _ struct{}) (any, error) {
-	unpairErr := s.phone.Unpair(ctx)
-	if errors.Is(unpairErr, gmessages.ErrNotPaired) {
-		unpairErr = nil
+	var result unpairResult
+	if err := s.phone.Unpair(ctx); err != nil && !errors.Is(err, gmessages.ErrNotPaired) {
+		slog.ErrorContext(ctx, "The phone wasn't told that the pairing ended", "err", err)
+		result.PhoneProblem = s.phone.Explain(err)
 	}
 	// Whether or not the phone could be told, the owner wants the messages off this Mac.
-	return nil, errors.Join(unpairErr, s.service.Forget(ctx))
+	return result, s.service.Forget(ctx)
 }
 
 type listConversationsParameters struct {

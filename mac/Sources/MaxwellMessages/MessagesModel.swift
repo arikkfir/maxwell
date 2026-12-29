@@ -24,6 +24,15 @@ public final class MessagesModel {
         didSet { tellWhatIsSeen() }
     }
 
+    /// Whether the owner disconnected the phone while the Mac still holds its messages, which only a helper can delete.
+    /// It outlives Maxwell, and nothing is listed until it is over.
+    public var isDisconnecting: Bool {
+        didSet {
+            defaults.set(isDisconnecting, forKey: Self.isDisconnectingKey)
+            list.isHidden = isDisconnecting
+        }
+    }
+
     /// Conversations whose messages put up no banner. The owner chose them on this Mac, as the phone's own choice can't be read.
     public private(set) var quietConversationIDs: Set<String>
 
@@ -33,6 +42,7 @@ public final class MessagesModel {
     @ObservationIgnored private let client: MessagesClient
     @ObservationIgnored private let defaults: UserDefaults
     private static let quietConversationsKey = "quietConversationIDs"
+    private static let isDisconnectingKey = "isDisconnectingMessages"
     // Every conversation opened so far, so that a draft waits where it was written.
     @ObservationIgnored private var openedConversations = [String: ConversationModel]()
 
@@ -40,7 +50,9 @@ public final class MessagesModel {
         self.client = client
         self.defaults = defaults
         quietConversationIDs = Set(defaults.stringArray(forKey: Self.quietConversationsKey) ?? [])
+        isDisconnecting = defaults.bool(forKey: Self.isDisconnectingKey)
         list = ConversationListModel(client: client)
+        list.isHidden = isDisconnecting
         list.onProblem = { [weak self] in self?.show($0) }
     }
 
@@ -82,6 +94,41 @@ public final class MessagesModel {
         selectedConversationIDs = []
         copyProgress = nil
         setQuiet(quietConversationIDs, false)
+    }
+
+    // MARK: Disconnecting
+
+    /// Ends the pairing, and deletes the Mac's copy of the messages. If no helper can do it now, finishDisconnecting does.
+    public func disconnect(deleteSession: () throws -> Void) async {
+        isDisconnecting = true
+        forgetPhone()
+        do {
+            try await leavePhone(deleteSession: deleteSession)
+        } catch {
+            problemText = "\(error.localizedDescription) Maxwell disconnects the Pixel when Messages next starts."
+        }
+    }
+
+    /// Goes on with a disconnecting that waited for a helper, once one runs.
+    public func finishDisconnecting(deleteSession: () throws -> Void) async {
+        do {
+            try await leavePhone(deleteSession: deleteSession)
+        } catch is NoHelperError {
+            // The next helper goes on with it.
+        } catch {
+            show(error)
+        }
+    }
+
+    private func leavePhone(deleteSession: () throws -> Void) async throws {
+        let phoneProblem = try await client.unpair()
+        // Last, since the helper leaves the phone with it, and may change it until then.
+        try deleteSession()
+        isDisconnecting = false
+        connection = PhoneConnection(state: .unpaired)
+        if let phoneProblem {
+            problemText = "\(phoneProblem) On the Pixel, look in Google Messages under your picture, Device pairing."
+        }
     }
 
     // MARK: Opening

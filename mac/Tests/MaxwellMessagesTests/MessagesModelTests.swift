@@ -7,6 +7,7 @@ private final class FakeClient: MessagesClient {
     var conversations = [Conversation]()
     var messages = [Message]()
     var error: Error?
+    var phoneProblem: String?
     private(set) var changes = [String]()
     private(set) var listCount = 0
 
@@ -45,6 +46,9 @@ private final class FakeClient: MessagesClient {
         case "deleteMessages":
             changes.append("delete \((parameters["messageIDs"] as! [String]).joined(separator: ","))")
             return try result(["failures": [ItemFailure]()])
+        case "unpair":
+            conversations = []
+            return try result(["phoneProblem": phoneProblem])
         case "sendMessage":
             changes.append("send \(text("text")) in answer to \(text("replyToID"))")
             return Data("{}".utf8)
@@ -170,6 +174,46 @@ final class MessagesModelTests: XCTestCase {
         // Another phone gives its conversations the same IDs.
         model.open(client.conversations[0])
         XCTAssertEqual(model.openConversation?.draftText, "")
+    }
+
+    func testDisconnectingWaitsForAHelperThatRuns() async {
+        client.conversations = [makeConversation("7", isUnread: true)]
+        model.reload()
+        await eventually("it is listed") { model.list.unreadCount == 1 }
+        var sessionDeletionCount = 0
+        client.error = NoHelperError("Messages isn't running.")
+        await model.disconnect { sessionDeletionCount += 1 }
+        XCTAssertEqual(model.problemText, "Messages isn't running. Maxwell disconnects the Pixel when Messages next starts.")
+        await eventually("nothing is listed") { model.list.conversations.isEmpty && model.list.unreadCount == 0 }
+
+        // Maxwell starts again, first with a helper that ends at once.
+        let nextModel = MessagesModel(client: client, defaults: defaults)
+        await nextModel.finishDisconnecting { sessionDeletionCount += 1 }
+        XCTAssertNil(nextModel.problemText)
+        XCTAssertEqual(sessionDeletionCount, 0)
+        client.error = nil
+        nextModel.reload()
+        for _ in 1...100 { await Task.yield() }
+        XCTAssertEqual(nextModel.list.conversations, [])
+
+        await nextModel.finishDisconnecting { sessionDeletionCount += 1 }
+        XCTAssertEqual(client.conversations, [])
+        XCTAssertEqual(sessionDeletionCount, 1)
+        XCTAssertEqual(nextModel.connection, PhoneConnection(state: .unpaired))
+        XCTAssertFalse(MessagesModel(client: client, defaults: defaults).isDisconnecting)
+
+        client.conversations = [makeConversation("8")]
+        nextModel.reload()
+        await eventually("another phone's conversations are listed") { nextModel.list.conversations.map(\.id) == ["8"] }
+    }
+
+    func testDisconnectingAPhoneThatCannotBeToldSaysWhereToLook() async {
+        client.phoneProblem = "The Mac can't reach Google."
+        var sessionDeletionCount = 0
+        await model.disconnect { sessionDeletionCount += 1 }
+        XCTAssertEqual(sessionDeletionCount, 1)
+        XCTAssertFalse(model.isDisconnecting)
+        XCTAssertEqual(model.problemText, "The Mac can't reach Google. On the Pixel, look in Google Messages under your picture, Device pairing.")
     }
 
     func testAHelperThatEndedIsAProblemOnlyForWhatTheOwnerDoes() async {
