@@ -45,23 +45,23 @@ struct Adb {
             return serial
         }
         let adb = Adb(executableURL: executableURL, serial: nil)
-        for address in wirelessAddresses {
-            adb.join(address)
-        }
-        if let serial = try connectedSerial(executableURL: executableURL) {
-            return serial
+        for address in wirelessAddresses where adb.join(address) {
+            if let serial = try connectedSerial(executableURL: executableURL) {
+                return serial
+            }
         }
         // adb joins by itself only a phone that was paired over Wi-Fi with a code. One that was
         // approved over the cable announces itself all the same, and joins when asked for by name.
-        let announcedLines = try adb.run(["mdns", "services"]).split(separator: "\n")
-        for line in announcedLines {
+        var adbSawPhone = false
+        for line in try adb.run(["mdns", "services"]).split(separator: "\n") {
             let fields = line.split(whereSeparator: { $0 == "\t" || $0 == " " })
             if fields.count >= 2, fields[1] == wirelessServiceType {
+                adbSawPhone = true
                 adb.join("\(fields[0]).\(wirelessServiceType)")
             }
         }
         guard let serial = try connectedSerial(executableURL: executableURL) else {
-            if !phoneAnnounced && announcedLines.isEmpty {
+            if !phoneAnnounced && !adbSawPhone {
                 throw PhoneNotSeenError()
             }
             throw AdbError(description: "adb joined no phone, on a cable or over wireless debugging")
@@ -72,18 +72,28 @@ struct Adb {
     // A phone that answers joins within a second or two. One that left its address would hold every later try.
     private static let joinTimeoutSeconds = 5.0
 
-    /// Asks adb to join a phone over wireless debugging, and logs why when it doesn't: the caller's
-    /// next listing decides, since a phone that will not be joined is no reason to stop.
-    private func join(_ address: String) {
+    // Said once for each address and reason: the search comes back every few seconds. Only the session's queue joins.
+    private static var loggedJoinFailures: Set<String> = []
+
+    /// Asks adb to join a phone over wireless debugging and returns whether it says it did. It
+    /// logs why when it doesn't, and goes on: a phone that will not be joined is no reason to stop.
+    @discardableResult
+    private func join(_ address: String) -> Bool {
+        let failure: String
         do {
             // adb ends well also when it joined nothing, and says so only in what it prints.
             let answer = try run(["connect", address], timeoutSeconds: Self.joinTimeoutSeconds)
-            if !answer.contains("connected to") {
-                log("Could not join \(address) over wireless debugging: \(answer)")
+            if answer.contains("connected to") {
+                return true
             }
+            failure = "Could not join \(address) over wireless debugging: \(answer)"
         } catch {
-            log("Could not join \(address) over wireless debugging: \(error)")
+            failure = "Could not join \(address) over wireless debugging: \(error)"
         }
+        if Self.loggedJoinFailures.insert(failure).inserted {
+            log(failure)
+        }
+        return false
     }
 
     private static let wirelessServiceType = "_adb-tls-connect._tcp"

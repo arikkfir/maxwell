@@ -12,25 +12,24 @@ final class WirelessPhones {
 
     private let queue = DispatchQueue(label: "maxwell.wireless-phones")
     private let browser = NWBrowser(for: .bonjour(type: "_adb-tls-connect._tcp", domain: nil), using: .tcp)
+    private var announcedEndpoints: Set<NWEndpoint> = []
     private var addressesByEndpoint: [NWEndpoint: String] = [:]
     private var resolvingConnections: [NWEndpoint: NWConnection] = [:]
 
-    /// The addresses to try, as adb takes them: those announced now, then the last one that was
+    /// The addresses to try, as adb takes them: those announced now, or else the last one that was
     /// announced before, which still answers on a network that the announcements don't cross.
     var addresses: [String] {
         queue.sync {
-            let announcedAddresses = Array(addressesByEndpoint.values)
-            guard let lastAddress = UserDefaults.standard.string(forKey: Self.lastAddressKey),
-                  !announcedAddresses.contains(lastAddress) else {
-                return announcedAddresses
+            if !addressesByEndpoint.isEmpty {
+                return Array(addressesByEndpoint.values)
             }
-            return announcedAddresses + [lastAddress]
+            return UserDefaults.standard.string(forKey: Self.lastAddressKey).map { [$0] } ?? []
         }
     }
 
     /// Whether a phone announces wireless debugging on the Mac's network now.
     var phoneAnnounced: Bool {
-        queue.sync { !addressesByEndpoint.isEmpty || !resolvingConnections.isEmpty }
+        queue.sync { !announcedEndpoints.isEmpty }
     }
 
     /// Looks for as long as this object lives.
@@ -50,7 +49,8 @@ final class WirelessPhones {
         browser.start(queue: queue)
     }
 
-    private func keep(_ announcedEndpoints: Set<NWEndpoint>) {
+    private func keep(_ endpoints: Set<NWEndpoint>) {
+        announcedEndpoints = endpoints
         addressesByEndpoint = addressesByEndpoint.filter { announcedEndpoints.contains($0.key) }
         for endpoint in announcedEndpoints where addressesByEndpoint[endpoint] == nil && resolvingConnections[endpoint] == nil {
             resolve(endpoint)
@@ -60,15 +60,25 @@ final class WirelessPhones {
     // Network gives an announced service's address only to a connection that reached it.
     private func resolve(_ endpoint: NWEndpoint) {
         let parameters = NWParameters.tcp
-        // adb takes an IPv4 address as it is, and an IPv6 one only in brackets and without its interface.
+        // IPv4 only: a link-local IPv6 address means nothing to adb without its interface, which adb
+        // does not take. A phone that announces no IPv4 address is left to adb's own looking.
         (parameters.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options)?.version = .v4
         let connection = NWConnection(to: endpoint, using: parameters)
         resolvingConnections[endpoint] = connection
         let finish: (String?) -> Void = { [weak self] address in
             guard let self, self.resolvingConnections[endpoint] === connection else { return }
             self.resolvingConnections[endpoint] = nil
+            // The handler holds the connection, which holds the handler.
+            connection.stateUpdateHandler = nil
             connection.cancel()
-            guard let address else { return }
+            guard let address else {
+                // The announcement stands, so the address is asked for again: nothing else would.
+                self.queue.asyncAfter(deadline: .now() + Self.resolveTimeoutSeconds) { [weak self] in
+                    guard let self else { return }
+                    self.keep(self.announcedEndpoints)
+                }
+                return
+            }
             self.addressesByEndpoint[endpoint] = address
             UserDefaults.standard.set(address, forKey: Self.lastAddressKey)
             log("A phone announces wireless debugging at \(address).")
