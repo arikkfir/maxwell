@@ -14,6 +14,7 @@ tests included. Anything that takes over the Mac's built-in Bluetooth radio is r
 
 - `agent/` is the program that runs on the Pixel as the shell user, started over adb.
 - `mac/` is `maxwell`, the Mac's menu bar app.
+- `messages/` keeps a copy of the Pixel's messages on the Mac. Nothing in the app uses it yet.
 - `docs/maxwell/designs/` holds the designs, starting with [calls](docs/maxwell/designs/calls.mdx).
 - `spikes/` holds throwaway experiments that settle technical unknowns before the real apps.
 

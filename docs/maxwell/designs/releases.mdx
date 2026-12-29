@@ -7,7 +7,7 @@ import { Badge } from '@astrojs/starlight/components';
 
 <Badge text="As of 29 Dec 2026" variant="note" /> · [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850), [KFIRS-876](https://cobranch.app/kfirs/issues/KFIRS-876), [KFIRS-879](https://cobranch.app/kfirs/issues/KFIRS-879)
 
-**Decision**: three jobs build and test every branch, and the third rents a Mac from [NoMac](https://nomac.app) for the minutes the Mac app needs. A merge into `main` publishes that Mac's disk image, signed with the owner's Developer ID and notarized by Apple, to a public bucket, where [getmaxwell.app](https://getmaxwell.app) finds it. Cobranch needs no change.
+**Decision**: four jobs build and test every branch, and the last rents a Mac from [NoMac](https://nomac.app) for the minutes the Mac app needs. A merge into `main` publishes that Mac's disk image, signed with the owner's Developer ID and notarized by Apple, to a public bucket, where [getmaxwell.app](https://getmaxwell.app) finds it. Cobranch needs no change.
 
 ## Context and goal
 
@@ -19,11 +19,12 @@ Maxwell is public, and its owner wants every merge to give potential users somet
 flowchart LR
   P[Push to a branch] --> A[Job agent<br/>Linux pod]
   P --> W[Job wire<br/>Linux pod]
+  P --> H[Job messages<br/>Linux pod]
   A -->|artifact pixel:<br/>jar and companion app| M[Job mac<br/>Linux pod]
   M -->|nomac run| N[A fresh Mac at NoMac<br/>test, build, sign, package]
   N <-->|image and ticket| Y[Apple's notary]
   N -->|artifact image:<br/>disk image and release.json| M
-  M --> Q[Merge queue<br/>same three jobs on the candidate]
+  M --> Q[Merge queue<br/>same four jobs on the candidate]
   Q -->|main moves| D[Delivery to production]
   D -->|bucket root downloads| B[(gs://arikkfir-maxwell)]
   B --> S[getmaxwell.app<br/>and anyone's browser]
@@ -33,9 +34,10 @@ flowchart LR
 | --- | --- | --- | --- |
 | `agent` | Linux pod, Android SDK | Builds the Pixel's agent and the companion app | Artifact `pixel` |
 | `wire` | Linux pod, Swift | Tests the wire protocol on Linux | Nothing |
+| `messages` | Linux pod, Go | Tests the part that keeps the owner's [messages](./messages.mdx) | Nothing |
 | `mac` | Linux pod, which starts a Mac at NoMac | Takes `pixel`, runs every Swift test, builds and signs `Maxwell.app`, packages it, has Apple notarize the image | Artifact `image` |
 
-`main` requires all three. Job `mac` runs one command, `nomac run`: it starts a fresh Mac, uploads the checkout and `pixel`, runs `mac/ci.sh` there, brings back folder `image` and deletes the Mac, whatever the result. `--max-cost 1` ends a run that would cost more than a dollar.
+`main` requires `agent`, `wire` and `mac`. It doesn't require `messages` until the app uses it, but one that fails keeps a branch out of `main` too, since it ends its turn in the merge queue. Job `mac` runs one command, `nomac run`: it starts a fresh Mac, uploads the checkout and `pixel`, runs `mac/ci.sh` there, brings back folder `image` and deletes the Mac, whatever the result. `--max-cost 1` ends a run that would cost more than a dollar.
 
 ### What a merge publishes
 
