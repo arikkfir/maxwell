@@ -26,8 +26,22 @@ struct Adb {
     // No adb command that maxwell waits for takes this long on a phone that answers.
     static let commandTimeoutSeconds = 20.0
 
+    // Not adb's own 5037: the server on that port may be another tool's, or one that an older
+    // Maxwell left, which macOS keeps off the local network once the app that started it is replaced.
+    static let serverPort = "15037"
+
     let executableURL: URL
     let serial: String?
+
+    /// Stops the adb server on maxwell's port, so that the next adb command starts a new one.
+    /// maxwell calls it as it starts, for a server that an earlier Maxwell left, and as it quits.
+    static func stopServer(executableURL: URL) {
+        // adb fails here when no server runs, which is the state this asks for.
+        _ = try? Adb(executableURL: executableURL, serial: nil).run(["kill-server"], timeoutSeconds: serverStopTimeoutSeconds)
+    }
+
+    // Below the 3 seconds that Quit allows.
+    private static let serverStopTimeoutSeconds = 2.0
 
     static func locate() throws -> URL {
         // An installed Maxwell.app carries its own adb, so the Mac needs no Android tools.
@@ -138,6 +152,9 @@ struct Adb {
         let process = Process()
         process.executableURL = executableURL
         process.arguments = (serial.map { ["-s", $0] } ?? []) + arguments
+        var environment = ProcessInfo.processInfo.environment
+        environment["ANDROID_ADB_SERVER_PORT"] = Adb.serverPort
+        process.environment = environment
         return process
     }
 
