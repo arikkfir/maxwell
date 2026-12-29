@@ -52,7 +52,7 @@ func (s *Service) runSending(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case outgoing := <-s.outgoingMessages:
-			err := s.phone.SendMessage(ctx, outgoing)
+			err := s.send(ctx, outgoing)
 			if err == nil {
 				// The phone's copy of it says the rest.
 				continue
@@ -63,6 +63,15 @@ func (s *Service) runSending(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// send has the phone send a message, unless the owner deleted it while it waited.
+func (s *Service) send(ctx context.Context, outgoing OutgoingMessage) error {
+	isWaiting, err := s.store.HasPendingMessage(ctx, outgoing.RequestID)
+	if err != nil || !isWaiting {
+		return err
+	}
+	return s.phone.SendMessage(ctx, outgoing)
 }
 
 // endSending writes that a message failed, or that nobody knows its fate. It is not sent again by itself.

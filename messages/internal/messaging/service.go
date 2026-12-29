@@ -160,7 +160,8 @@ func (s *Service) changeConversation(ctx context.Context, conversationID string,
 	return s.HandleConversation(ctx, conversation)
 }
 
-// deleteMessage deletes a message on the phone and in the store. One that never reached the phone is only in the store.
+// deleteMessage deletes a message on the phone and in the store. One that the phone hasn't copied back is only in the
+// store, and withoutDeleted deletes the copy if it still comes.
 func (s *Service) deleteMessage(ctx context.Context, messageID string) error {
 	message, err := s.store.GetMessage(ctx, messageID)
 	if err != nil {
@@ -217,6 +218,10 @@ func (s *Service) HandleConversationRemoved(ctx context.Context, conversationID 
 
 // HandleMessage takes a message that arrived or changed on the phone. isOld tells that the phone repeats it.
 func (s *Service) HandleMessage(ctx context.Context, message store.Message, isOld bool) error {
+	kept, err := s.withoutDeleted(ctx, []store.Message{message})
+	if err != nil || len(kept) == 0 {
+		return err
+	}
 	conversation, err := s.conversationOf(ctx, message)
 	if err != nil {
 		return err
@@ -225,8 +230,7 @@ func (s *Service) HandleMessage(ctx context.Context, message store.Message, isOl
 	if err != nil {
 		return err
 	}
-	s.notify(ctx, Event{Kind: EventMessagesChanged, ConversationID: message.ConversationID})
-	s.notify(ctx, Event{Kind: EventConversationsChanged})
+	s.notifyOfMessage(ctx, message.ConversationID)
 	isWanted := conversation.Folder == store.FolderInbox || conversation.Folder == store.FolderArchive
 	isRecent := time.Since(message.SentTime.Time) < maxArrivalAge
 	if hasArrived && !isOld && isRecent && isWanted && message.State == store.MessageStateReceived {
@@ -240,8 +244,36 @@ func (s *Service) HandleMessageRemoved(ctx context.Context, conversationID, mess
 	if err := s.store.RemoveMessages(ctx, []string{messageID}); err != nil {
 		return err
 	}
-	s.notify(ctx, Event{Kind: EventMessagesChanged, ConversationID: conversationID})
+	s.notifyOfMessage(ctx, conversationID)
 	return nil
+}
+
+// withoutDeleted answers the phone's messages but for those that the owner deleted here before the phone's copy came,
+// which it has the phone delete.
+func (s *Service) withoutDeleted(ctx context.Context, messages []store.Message) ([]store.Message, error) {
+	kept := make([]store.Message, 0, len(messages))
+	for _, message := range messages {
+		isDeleted := false
+		if message.RequestID != "" {
+			var err error
+			if isDeleted, err = s.store.IsRequestDeleted(ctx, message.RequestID); err != nil {
+				return nil, err
+			}
+		}
+		if !isDeleted {
+			kept = append(kept, message)
+			continue
+		}
+		if err := s.phone.DeleteMessage(ctx, message.ID); err != nil {
+			// It stays on the phone alone, until the phone sends it again.
+			slog.ErrorContext(ctx, "Could not have the phone delete a message", "messageID", message.ID, "err", err)
+		}
+		// The copy may have come while the owner was deleting.
+		if err := s.HandleMessageRemoved(ctx, message.ConversationID, message.ID); err != nil {
+			return nil, err
+		}
+	}
+	return kept, nil
 }
 
 // conversationOf answers a message's conversation, which the phone may tell of only after its first message.

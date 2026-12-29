@@ -154,6 +154,10 @@ func testTime(minutesAgo int) store.Timestamp {
 	return store.Timestamp{Time: time.Now().Add(-time.Duration(minutesAgo) * time.Minute).Truncate(time.Microsecond)}
 }
 
+func testRequestID(number int) string {
+	return fmt.Sprintf("00000000-0000-4000-8000-%012d", number)
+}
+
 func testConversation(id string, minutesAgo int) store.Conversation {
 	return store.Conversation{
 		ID: id, Name: "Person " + id, Protocol: store.ProtocolSMS, Folder: store.FolderInbox,
@@ -375,14 +379,14 @@ func TestSendingEndsAsThePhoneSays(t *testing.T) {
 			b := newBench(t)
 			b.phone.sendErr = test.sendErr
 			check(t, b.HandleConversation(t.Context(), testConversation("a", 5)))
-			b.sendAll(t, OutgoingMessage{RequestID: "r", ConversationID: "a", Text: "hi"})
+			b.sendAll(t, OutgoingMessage{RequestID: testRequestID(1), ConversationID: "a", Text: "hi"})
 			messages, err := b.ListMessages(t.Context(), "a", 10, "")
 			check(t, err)
 			if len(messages) != 1 || messages[0].State != test.want || messages[0].Text != "hi" {
 				t.Fatalf("got messages %+v, want one that is %s", messages, test.want)
 			}
 			echo := testMessage("from-phone", "a", 0)
-			echo.State, echo.IsOutgoing, echo.RequestID = store.MessageStateSent, true, "r"
+			echo.State, echo.IsOutgoing, echo.RequestID = store.MessageStateSent, true, testRequestID(1)
 			check(t, b.HandleMessage(t.Context(), echo, false))
 			messages, err = b.ListMessages(t.Context(), "a", 10, "")
 			check(t, err)
@@ -400,7 +404,7 @@ func TestMessagesGoOutInOrder(t *testing.T) {
 	var want []string
 	for i := range 20 {
 		text := strconv.Itoa(i)
-		outgoing = append(outgoing, OutgoingMessage{RequestID: text, ConversationID: "a", Text: text})
+		outgoing = append(outgoing, OutgoingMessage{RequestID: testRequestID(i), ConversationID: "a", Text: text})
 		want = append(want, "sendMessage "+text)
 	}
 	b.sendAll(t, outgoing...)
@@ -414,7 +418,7 @@ func TestSendingAFileShowsItAtOnce(t *testing.T) {
 	check(t, b.HandleConversation(t.Context(), testConversation("a", 5)))
 	path := filepath.Join(t.TempDir(), "cat.png")
 	check(t, os.WriteFile(path, []byte("meow"), 0o600))
-	check(t, b.SendMessage(t.Context(), OutgoingMessage{RequestID: "r", ConversationID: "a", FilePath: path}))
+	check(t, b.SendMessage(t.Context(), OutgoingMessage{RequestID: testRequestID(1), ConversationID: "a", FilePath: path}))
 	messages, err := b.ListMessages(t.Context(), "a", 10, "")
 	check(t, err)
 	if len(messages) != 1 || len(messages[0].Attachments) != 1 {
@@ -461,7 +465,7 @@ func TestDeletingAPendingMessageLeavesThePhoneAlone(t *testing.T) {
 	b := newBench(t)
 	b.phone.sendErr = errors.New("no SIM")
 	check(t, b.HandleConversation(t.Context(), testConversation("a", 5)))
-	b.sendAll(t, OutgoingMessage{RequestID: "r", ConversationID: "a", Text: "hi"})
+	b.sendAll(t, OutgoingMessage{RequestID: testRequestID(1), ConversationID: "a", Text: "hi"})
 	check(t, b.HandleMessage(t.Context(), testMessage("m", "a", 0), false))
 	messages, err := b.ListMessages(t.Context(), "a", 10, "")
 	check(t, err)
@@ -471,6 +475,52 @@ func TestDeletingAPendingMessageLeavesThePhoneAlone(t *testing.T) {
 	b.checkMessageCount(t, "a", 0)
 	if got := b.phone.requests; !slices.Equal(got, []string{"sendMessage hi", "deleteMessage m"}) {
 		t.Errorf("the phone was asked %v", got)
+	}
+}
+
+func TestAMessageDeletedWhileItWaitsIsNotSent(t *testing.T) {
+	b := newBench(t)
+	check(t, b.HandleConversation(t.Context(), testConversation("a", 5)))
+	check(t, b.SendMessage(t.Context(), OutgoingMessage{RequestID: testRequestID(1), ConversationID: "a", Text: "oops"}))
+	messages, err := b.ListMessages(t.Context(), "a", 10, "")
+	check(t, err)
+	checkNoFailures(t, b.DeleteMessages(t.Context(), []string{messages[0].ID}))
+	b.sendAll(t, OutgoingMessage{RequestID: testRequestID(2), ConversationID: "a", Text: "hi"})
+	if got := b.phone.requests; !slices.Equal(got, []string{"sendMessage hi"}) {
+		t.Errorf("the phone was asked %v", got)
+	}
+}
+
+func TestADeletedMessageDoesNotComeBack(t *testing.T) {
+	echo := testMessage("from-phone", "a", 0)
+	echo.State, echo.IsOutgoing, echo.RequestID = store.MessageStateSent, true, testRequestID(1)
+	for name, comeBack := range map[string]func(t *testing.T, b *bench){
+		"live": func(t *testing.T, b *bench) {
+			check(t, b.HandleMessage(t.Context(), echo, false))
+		},
+		"in a copy": func(t *testing.T, b *bench) {
+			b.phone.addMessages("a", 1, 2)
+			b.phone.messages["a"] = append(b.phone.messages["a"], echo)
+			b.phone.conversations[0].LastMessage.Time = echo.SentTime
+			check(t, b.copyAll(t.Context()))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			b.phone.sendErr = fmt.Errorf("no answer: %w", ErrOutcomeUnknown)
+			check(t, b.HandleConversation(t.Context(), testConversation("a", 5)))
+			b.sendAll(t, OutgoingMessage{RequestID: testRequestID(1), ConversationID: "a", Text: "oops"})
+			messages, err := b.ListMessages(t.Context(), "a", 10, "")
+			check(t, err)
+			checkNoFailures(t, b.DeleteMessages(t.Context(), []string{messages[0].ID}))
+			comeBack(t, b)
+			if _, err := b.store.GetMessage(t.Context(), "from-phone"); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("the deleted message: %v", err)
+			}
+			if b.phone.requestCount("deleteMessage from-phone") != 1 {
+				t.Errorf("the phone wasn't asked to delete it: %v", b.phone.requests)
+			}
+		})
 	}
 }
 

@@ -57,6 +57,11 @@ CREATE TABLE message (
 
 CREATE INDEX message_by_time ON message (conversation_id, sent_time_us DESC, row_number DESC);
 
+-- The request IDs of messages that the owner deleted before the phone's copy of them came. It may still come.
+CREATE TABLE deleted_request (
+    id TEXT PRIMARY KEY
+) STRICT, WITHOUT ROWID;
+
 CREATE TABLE attachment (
     message_row_number INTEGER NOT NULL REFERENCES message (row_number) ON DELETE CASCADE,
     position INTEGER NOT NULL,

@@ -204,6 +204,10 @@ func (s *Service) fillGap(ctx context.Context, progress store.CopyProgress) erro
 	if len(messages) > 0 && messages[0].SentTime.After(filledTime) {
 		filledTime = messages[0].SentTime.Time
 	}
+	messages, err := s.withoutDeleted(ctx, messages)
+	if err != nil {
+		return err
+	}
 	var history *store.HistoryPosition
 	if isNew {
 		history = &next
@@ -255,6 +259,9 @@ func (s *Service) copyHistoryOf(ctx context.Context, progress store.CopyProgress
 		messages, next, err := s.phone.ListMessages(ctx, progress.ConversationID, position)
 		if err != nil {
 			return false, fmt.Errorf("list the older messages of conversation %s: %w", progress.ConversationID, err)
+		}
+		if messages, err = s.withoutDeleted(ctx, messages); err != nil {
+			return false, err
 		}
 		if err := s.store.SaveOlderMessages(ctx, progress.ConversationID, messages, next); err != nil {
 			return false, err

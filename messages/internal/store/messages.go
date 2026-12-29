@@ -142,6 +142,30 @@ func (s *Store) SavePendingMessage(ctx context.Context, message Message) (Messag
 	return message, err
 }
 
+// HasPendingMessage tells whether a message still waits for the phone's copy: nobody deleted it.
+func (s *Store) HasPendingMessage(ctx context.Context, requestID string) (bool, error) {
+	var isHeld bool
+	err := s.read(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM message WHERE id = ?)", pendingIDPrefix+requestID).Scan(&isHeld)
+	})
+	if err != nil {
+		return false, fmt.Errorf("look for the message of request %s: %w", requestID, err)
+	}
+	return isHeld, nil
+}
+
+// IsRequestDeleted tells whether the owner deleted a request's message before the phone's copy of it came.
+func (s *Store) IsRequestDeleted(ctx context.Context, requestID string) (bool, error) {
+	var isDeleted bool
+	err := s.read(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM deleted_request WHERE id = ?)", requestID).Scan(&isDeleted)
+	})
+	if err != nil {
+		return false, fmt.Errorf("look for deleted request %s: %w", requestID, err)
+	}
+	return isDeleted, nil
+}
+
 // EndPendingMessage writes how the sending of a message ended, if the phone's copy hasn't taken its place.
 func (s *Store) EndPendingMessage(ctx context.Context, requestID string, state MessageState, stateText string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
@@ -187,6 +211,11 @@ func (s *Store) RemoveMessages(ctx context.Context, ids []string) error {
 
 // removeMessage deletes a message, and names the files it leaves behind.
 func removeMessage(ctx context.Context, tx *sql.Tx, id string) (unusedFileNames []string, err error) {
+	if requestID, isPending := strings.CutPrefix(id, pendingIDPrefix); isPending {
+		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO deleted_request (id) VALUES (?)", requestID); err != nil {
+			return nil, fmt.Errorf("write that request %s is deleted: %w", requestID, err)
+		}
+	}
 	unusedFileNames, err = queryAttachmentFileNames(ctx, tx, "message.id = ?", id)
 	if err != nil {
 		return nil, err
