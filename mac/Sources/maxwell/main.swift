@@ -509,6 +509,7 @@ private final class Phone {
     /// Leaves the phone and adb clean and ends maxwell.
     func quit() -> Never {
         session?.close()
+        Adb.stopServer(executableURL: adbExecutableURL)
         exit(0)
     }
 }
@@ -530,7 +531,9 @@ private func run() throws {
 
     let queue = DispatchQueue(label: "maxwell.session")
     let wirelessPhones = WirelessPhones()
-    let phone = Phone(adbExecutableURL: try Adb.locate(), agentJarPath: agentJarPath, requestedSerial: options.serial,
+    let adbExecutableURL = try Adb.locate()
+    Adb.stopServer(executableURL: adbExecutableURL)
+    let phone = Phone(adbExecutableURL: adbExecutableURL, agentJarPath: agentJarPath, requestedSerial: options.serial,
                       wirelessPhones: wirelessPhones, queue: queue)
 
     // Quitting tidies up on the queue, which an adb command may hold for a while, so it also has a deadline.
