@@ -67,9 +67,7 @@ func NewPhone(
 // as the context.
 func (p *Phone) Connect(ctx context.Context, session []byte) error {
 	authData := &libgm.AuthData{}
-	if err := json.Unmarshal(session, authData); err != nil {
-		return fmt.Errorf("read the session: %w", err)
-	}
+	readErr := json.Unmarshal(session, authData)
 	p.Disconnect()
 	client := newClient(authData)
 	client.SetEventHandler(func(event any) { p.enqueue(client, event) })
@@ -79,6 +77,10 @@ func (p *Phone) Connect(ctx context.Context, session []byte) error {
 	p.simPayloads = map[string]*gmproto.SIMPayload{}
 	p.mutex.Unlock()
 	p.events.add(client, connectionStarted{})
+	if readErr != nil {
+		p.events.add(client, connectionEnded{reason: "Maxwell can't read its session with Google."})
+		return fmt.Errorf("read the session: %w", readErr)
+	}
 	if err := client.Connect(ctx); err != nil {
 		p.events.add(client, connectionEnded{reason: endReason(err)})
 		return fmt.Errorf("connect to Google Messages: %w", err)
