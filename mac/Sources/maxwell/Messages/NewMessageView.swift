@@ -44,7 +44,12 @@ struct NewMessageView: View {
         .padding(16)
         .frame(width: 420, height: 460)
         .onAppear { isFocused = true }
-        .task(id: text) { contacts = await model.listContacts(text: text) }
+        .task(id: text) {
+            let foundContacts = await model.listContacts(text: text)
+            // The owner typed on, and the answer to that may have come first.
+            guard !Task.isCancelled else { return }
+            contacts = foundContacts
+        }
     }
 
     // A number that is typed whole can be written to without being a contact.
