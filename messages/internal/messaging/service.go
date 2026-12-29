@@ -189,7 +189,15 @@ func (s *Service) Forget(ctx context.Context) error {
 	return nil
 }
 
-// HandlePhone takes the ID of the phone that is paired. Another phone than before begins with an empty store.
+// ForPhone ties a context to the phone that is paired now. Take it when a connection starts, and give it to every handler
+// of what that connection tells: once the phone is forgotten or replaced, the handlers refuse it with
+// store.ErrPhoneChanged.
+func (s *Service) ForPhone(ctx context.Context) context.Context {
+	return s.store.ForPhone(ctx)
+}
+
+// HandlePhone takes the ID of the phone that is paired. Another phone than before begins with an empty store, to which
+// the connection that names it is tied from then on.
 func (s *Service) HandlePhone(ctx context.Context, phoneID string) error {
 	isEmptied, err := s.store.SetPhone(ctx, phoneID)
 	if err != nil {

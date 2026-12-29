@@ -43,7 +43,7 @@ func (a Attachment) fileNames() []string {
 }
 
 // SaveAttachmentFile writes the file of a message's attachment, whole or not at all, and answers its path. It answers
-// ErrNotFound for a message that was deleted meanwhile, whose files are gone too.
+// ErrNotFound for an attachment that the message no longer has, since nothing would delete its file.
 func (s *Store) SaveAttachmentFile(ctx context.Context, messageID string, attachment Attachment, content []byte) (string, error) {
 	path := s.AttachmentPath(attachment)
 	if path == "" {
@@ -63,14 +63,14 @@ func (s *Store) SaveAttachmentFile(ctx context.Context, messageID string, attach
 	return path, nil
 }
 
-// placeAttachmentFile gives a file its name while no other transaction can delete its message.
+// placeAttachmentFile gives a file its name while no other transaction can take the attachment off its message.
 func placeAttachmentFile(ctx context.Context, tx *sql.Tx, messageID, writtenPath, path string) error {
-	var isHeld bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM message WHERE id = ?)", messageID).Scan(&isHeld); err != nil {
-		return fmt.Errorf("look for message %s: %w", messageID, err)
+	names, err := queryAttachmentFileNames(ctx, tx, "message.id = ?", messageID)
+	if err != nil {
+		return err
 	}
-	if !isHeld {
-		return fmt.Errorf("message %s: %w", messageID, ErrNotFound)
+	if !slices.Contains(names, filepath.Base(path)) {
+		return fmt.Errorf("the attachment of message %s: %w", messageID, ErrNotFound)
 	}
 	return os.Rename(writtenPath, path)
 }

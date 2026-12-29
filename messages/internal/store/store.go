@@ -11,7 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sync/atomic"
+	"sync"
 
 	// Registers the driver "sqlite", which needs no C compiler.
 	_ "modernc.org/sqlite"
@@ -33,8 +33,10 @@ var ErrPhoneChanged = errors.New("the store was emptied for another phone")
 // Store is an open store.
 type Store struct {
 	database *sql.DB
-	// generation counts how often the store was emptied. It changes only in a transaction that writes.
-	generation atomic.Int64
+	// writeLock lets one change at a time in, and guards the generation and every phoneTie.
+	writeLock sync.Mutex
+	// generation counts how often the store was emptied.
+	generation int64
 	// attachmentDirectoryPath holds the files that were fetched, named after their media ID.
 	attachmentDirectoryPath string
 }
@@ -121,26 +123,35 @@ func (s *Store) migrate(ctx context.Context) error {
 	})
 }
 
-type generationKey struct{}
+type phoneTieKey struct{}
+
+// phoneTie names a phone by the generation of the store that is its copy.
+type phoneTie struct{ generation int64 }
 
 // ForPhone ties what is written with the context to the phone that the store is a copy of now: once the store is
 // emptied, such a write is refused with ErrPhoneChanged. Take it before asking the phone for what is to be written. A
 // context that is tied already stays as it is.
 func (s *Store) ForPhone(ctx context.Context) context.Context {
-	if ctx.Value(generationKey{}) != nil {
+	if ctx.Value(phoneTieKey{}) != nil {
 		return ctx
 	}
-	return context.WithValue(ctx, generationKey{}, s.generation.Load())
+	s.writeLock.Lock()
+	defer s.writeLock.Unlock()
+	return context.WithValue(ctx, phoneTieKey{}, &phoneTie{s.generation})
 }
 
 // write runs a change in a transaction, which it commits only if the change succeeds.
 func (s *Store) write(ctx context.Context, change func(tx *sql.Tx) error) error {
-	return s.transact(ctx, nil, func(tx *sql.Tx) error {
-		if generation, isTied := ctx.Value(generationKey{}).(int64); isTied && generation != s.generation.Load() {
-			return ErrPhoneChanged
-		}
-		return change(tx)
-	})
+	s.writeLock.Lock()
+	defer s.writeLock.Unlock()
+	return s.writeLocked(ctx, change)
+}
+
+func (s *Store) writeLocked(ctx context.Context, change func(tx *sql.Tx) error) error {
+	if tie, isTied := ctx.Value(phoneTieKey{}).(*phoneTie); isTied && tie.generation != s.generation {
+		return ErrPhoneChanged
+	}
+	return s.transact(ctx, nil, change)
 }
 
 // read runs queries that see one state of the store.

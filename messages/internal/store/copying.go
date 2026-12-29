@@ -17,15 +17,17 @@ type CopyProgress struct {
 }
 
 // SetPhone names the phone the store is a copy of. Its IDs mean nothing on another phone, so naming another one empties
-// the store, which it then answers.
+// the store, which it then answers. The context's own tie moves on to the phone it names.
 func (s *Store) SetPhone(ctx context.Context, phoneID string) (isEmptied bool, err error) {
-	err = s.write(ctx, func(tx *sql.Tx) error {
+	s.writeLock.Lock()
+	defer s.writeLock.Unlock()
+	err = s.writeLocked(ctx, func(tx *sql.Tx) error {
 		var heldPhoneID string
 		if err := tx.QueryRowContext(ctx, "SELECT id FROM phone").Scan(&heldPhoneID); err != nil {
 			return fmt.Errorf("read the phone's ID: %w", err)
 		}
 		if isEmptied = heldPhoneID != "" && heldPhoneID != phoneID; isEmptied {
-			if err := s.empty(ctx, tx); err != nil {
+			if err := empty(ctx, tx); err != nil {
 				return err
 			}
 		}
@@ -37,19 +39,25 @@ func (s *Store) SetPhone(ctx context.Context, phoneID string) (isEmptied bool, e
 	if err != nil || !isEmptied {
 		return false, err
 	}
+	s.generation++
+	if tie, isTied := ctx.Value(phoneTieKey{}).(*phoneTie); isTied {
+		tie.generation = s.generation
+	}
 	return true, s.removeAllAttachmentFiles()
 }
 
 // Clear empties the store.
 func (s *Store) Clear(ctx context.Context) error {
-	if err := s.write(ctx, func(tx *sql.Tx) error { return s.empty(ctx, tx) }); err != nil {
+	s.writeLock.Lock()
+	defer s.writeLock.Unlock()
+	if err := s.writeLocked(ctx, func(tx *sql.Tx) error { return empty(ctx, tx) }); err != nil {
 		return err
 	}
+	s.generation++
 	return s.removeAllAttachmentFiles()
 }
 
-func (s *Store) empty(ctx context.Context, tx *sql.Tx) error {
-	s.generation.Add(1)
+func empty(ctx context.Context, tx *sql.Tx) error {
 	for _, statement := range []string{
 		"DELETE FROM conversation", "DELETE FROM contact", "DELETE FROM deleted_request", "UPDATE phone SET id = '', contacts_time_us = 0",
 	} {

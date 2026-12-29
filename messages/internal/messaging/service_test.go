@@ -654,6 +654,76 @@ func TestAnEmptiedStoreStaysEmpty(t *testing.T) {
 	}
 }
 
+func TestAnEarlierConnectionIsNotHeard(t *testing.T) {
+	for name, tell := range map[string]func(ctx context.Context, b *bench) error{
+		"a phone": func(ctx context.Context, b *bench) error { return b.HandlePhone(ctx, "pixel") },
+		"a conversation": func(ctx context.Context, b *bench) error {
+			return b.HandleConversation(ctx, testConversation("b", 0))
+		},
+		"a removed conversation": func(ctx context.Context, b *bench) error { return b.HandleConversationRemoved(ctx, "a") },
+		"a message": func(ctx context.Context, b *bench) error {
+			return b.HandleMessage(ctx, testMessage("n", "a", 0), false)
+		},
+		"a removed message": func(ctx context.Context, b *bench) error { return b.HandleMessageRemoved(ctx, "a", "m") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			earlier := b.ForPhone(t.Context())
+			check(t, b.HandlePhone(earlier, "pixel"))
+			check(t, b.Forget(t.Context()))
+			later := b.ForPhone(t.Context())
+			check(t, b.HandlePhone(later, "another"))
+			check(t, b.HandleConversation(later, testConversation("a", 5)))
+			check(t, b.HandleMessage(later, testMessage("m", "a", 5), false))
+			if err := tell(earlier, b); !errors.Is(err, store.ErrPhoneChanged) {
+				t.Errorf("got error %v", err)
+			}
+			_, conversationCount, err := b.ListConversations(t.Context(), store.ConversationFilter{}, 10)
+			check(t, err)
+			messages, err := b.ListMessages(t.Context(), "a", 10, "")
+			check(t, err)
+			if conversationCount != 1 || len(messages) != 1 || messages[0].ID != "m" {
+				t.Errorf("the store holds %d conversations, and messages %v of the later phone's", conversationCount, messages)
+			}
+		})
+	}
+}
+
+func TestAConnectionGoesOnAfterItNamesAnotherPhone(t *testing.T) {
+	b := newBench(t)
+	check(t, b.HandlePhone(t.Context(), "pixel"))
+	check(t, b.HandleConversation(t.Context(), testConversation("a", 5)))
+	connection := b.ForPhone(t.Context())
+	check(t, b.HandlePhone(connection, "another"))
+	check(t, b.HandleConversation(connection, testConversation("b", 5)))
+	conversations, _, err := b.ListConversations(t.Context(), store.ConversationFilter{}, 10)
+	check(t, err)
+	if len(conversations) != 1 || conversations[0].ID != "b" {
+		t.Errorf("the store holds %v", conversations)
+	}
+}
+
+func TestAnAttachmentThatWasReplacedMeanwhileIsNotKept(t *testing.T) {
+	b := newBench(t)
+	check(t, b.HandleConversation(t.Context(), testConversation("a", 5)))
+	message := testMessage("m", "a", 0)
+	message.Attachments = []store.Attachment{{PartID: "p", MediaID: "old"}}
+	check(t, b.HandleMessage(t.Context(), message, false))
+	replaced := message
+	replaced.Attachments = []store.Attachment{{PartID: "p", MediaID: "new"}}
+	b.phone.interruptions = map[string]func(){
+		"fetchAttachment p": func() { check(t, b.HandleMessage(t.Context(), replaced, false)) },
+	}
+	if _, err := b.FetchAttachment(t.Context(), "m", "p"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("got error %v", err)
+	}
+	files, err := os.ReadDir(filepath.Dir(b.store.AttachmentPath(message.Attachments[0])))
+	check(t, err)
+	if len(files) != 0 {
+		t.Errorf("kept %v", files)
+	}
+}
+
 func TestABatchGoesOnPastAFailure(t *testing.T) {
 	b := newBench(t)
 	check(t, b.HandleConversation(t.Context(), testConversation("a", 5)))
