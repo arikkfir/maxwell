@@ -102,7 +102,8 @@ func (s *Service) copyMessages(ctx context.Context) error {
 	return s.copyHistory(ctx)
 }
 
-// forEach goes on past a conversation that fails, until too many in a row do, and answers every failure.
+// forEach goes on past a conversation that fails, until too many in a row do, and answers every failure. One that was
+// deleted meanwhile has nothing left to copy.
 func forEach(
 	ctx context.Context, progresses []store.CopyProgress, copyOne func(context.Context, store.CopyProgress) error,
 ) error {
@@ -110,7 +111,7 @@ func forEach(
 	failureCount := 0
 	for _, progress := range progresses {
 		err := copyOne(ctx, progress)
-		if err == nil {
+		if err == nil || errors.Is(err, store.ErrNotFound) {
 			failureCount = 0
 			continue
 		}
@@ -130,6 +131,7 @@ func (s *Service) copyConversations(ctx context.Context) error {
 	for _, folder := range []store.Folder{store.FolderInbox, store.FolderArchive, store.FolderSpam} {
 		pageToken := ""
 		for {
+			ctx := s.store.ForPhone(ctx)
 			conversations, nextPageToken, err := s.phone.ListConversations(ctx, folder, pageToken)
 			if err != nil {
 				return fmt.Errorf("list the phone's conversations in %s: %w", folder, err)
@@ -169,6 +171,7 @@ func (s *Service) removeUnlisted(ctx context.Context, listedIDs map[string]bool)
 		if listedIDs[progress.ConversationID] {
 			continue
 		}
+		ctx := s.store.ForPhone(ctx)
 		_, err := s.phone.GetConversation(ctx, progress.ConversationID)
 		if err == nil {
 			continue
@@ -200,6 +203,7 @@ func (s *Service) fillGap(ctx context.Context, progress store.CopyProgress) erro
 	if !progress.LastMessageTime.After(progress.FilledTime) {
 		return nil
 	}
+	ctx = s.store.ForPhone(ctx)
 	isNew := progress.FilledTime.IsZero()
 	filledTime := progress.LastMessageTime
 	var messages []store.Message
@@ -255,10 +259,14 @@ func (s *Service) copyHistory(ctx context.Context) error {
 	s.notify(ctx, Event{Kind: EventCopyChanged, Copy: &atStart})
 	return forEach(ctx, incomplete, func(ctx context.Context, progress store.CopyProgress) error {
 		isComplete, err := s.copyHistoryOf(ctx, progress)
-		if err != nil || !isComplete {
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			copied.ConversationCount--
+		case err != nil || !isComplete:
 			return err
+		default:
+			copied.CompleteCount++
 		}
-		copied.CompleteCount++
 		latest := copied
 		s.notify(ctx, Event{Kind: EventCopyChanged, Copy: &latest})
 		return nil
@@ -272,6 +280,7 @@ func (s *Service) copyHistoryOf(ctx context.Context, progress store.CopyProgress
 		if len(s.copyRequests) > 0 {
 			return false, nil
 		}
+		ctx := s.store.ForPhone(ctx)
 		messages, next, err := s.phone.ListMessages(ctx, progress.ConversationID, position)
 		if err != nil {
 			return false, fmt.Errorf("list the older messages of conversation %s: %w", progress.ConversationID, err)

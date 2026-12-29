@@ -86,30 +86,18 @@ func (s *Store) GetConversation(ctx context.Context, id string) (Conversation, e
 	return conversations[0], nil
 }
 
-// SaveConversations writes the conversations as the phone lists them, over what the store held of them.
+// SaveConversations writes the conversations as the phone lists them, over what the store held of them, but for those
+// that it knows a later word on.
 func (s *Store) SaveConversations(ctx context.Context, conversations []Conversation) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
+	s.writeLock.Lock()
+	defer s.writeLock.Unlock()
+	err := s.writeLocked(ctx, func(tx *sql.Tx) error {
 		for _, conversation := range conversations {
+			if isOutdated(ctx, s.conversationMoments, conversation.ID) {
+				continue
+			}
 			if err := saveConversation(ctx, tx, conversation); err != nil {
 				return fmt.Errorf("save conversation %s: %w", conversation.ID, err)
-			}
-		}
-		return nil
-	})
-}
-
-// RemoveConversations deletes conversations with all they hold. An ID the store doesn't hold is ignored.
-func (s *Store) RemoveConversations(ctx context.Context, ids []string) error {
-	var unusedFileNames []string
-	err := s.write(ctx, func(tx *sql.Tx) error {
-		for _, id := range ids {
-			fileNames, err := queryAttachmentFileNames(ctx, tx, "message.conversation_id = ?", id)
-			if err != nil {
-				return err
-			}
-			unusedFileNames = append(unusedFileNames, fileNames...)
-			if _, err := tx.ExecContext(ctx, "DELETE FROM conversation WHERE id = ?", id); err != nil {
-				return fmt.Errorf("delete conversation %s: %w", id, err)
 			}
 		}
 		return nil
@@ -117,7 +105,59 @@ func (s *Store) RemoveConversations(ctx context.Context, ids []string) error {
 	if err != nil {
 		return err
 	}
-	return s.removeAttachmentFiles(unusedFileNames)
+	for _, conversation := range conversations {
+		keepMoment(ctx, s.conversationMoments, conversation.ID)
+	}
+	return nil
+}
+
+// ChangeConversation makes a change to what the store holds of a conversation, or answers ErrNotFound.
+func (s *Store) ChangeConversation(ctx context.Context, id string, change func(conversation *Conversation)) error {
+	s.writeLock.Lock()
+	defer s.writeLock.Unlock()
+	err := s.writeLocked(ctx, func(tx *sql.Tx) error {
+		conversations, err := queryConversations(ctx, tx, "id = ?", id)
+		if err == nil && len(conversations) == 0 {
+			err = ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		change(&conversations[0])
+		return saveConversation(ctx, tx, conversations[0])
+	})
+	if err != nil {
+		return fmt.Errorf("change conversation %s: %w", id, err)
+	}
+	keepMoment(ctx, s.conversationMoments, id)
+	return nil
+}
+
+// RemoveConversations deletes conversations with all they hold. An ID the store doesn't hold is ignored.
+func (s *Store) RemoveConversations(ctx context.Context, ids []string) error {
+	return s.remove(ctx, s.conversationMoments, ids, func(tx *sql.Tx, id string) ([]string, error) {
+		unusedFileNames, err := queryAttachmentFileNames(ctx, tx, "message.conversation_id = ?", id)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM conversation WHERE id = ?", id); err != nil {
+			return nil, fmt.Errorf("delete conversation %s: %w", id, err)
+		}
+		return unusedFileNames, nil
+	})
+}
+
+// checkConversation answers ErrNotFound for a conversation that the store doesn't hold.
+func checkConversation(ctx context.Context, tx *sql.Tx, id string) error {
+	var isHeld bool
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM conversation WHERE id = ?)", id).Scan(&isHeld)
+	if err == nil && !isHeld {
+		err = ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("look for conversation %s: %w", id, err)
+	}
+	return nil
 }
 
 func queryConversations(ctx context.Context, tx *sql.Tx, where string, arguments ...any) ([]Conversation, error) {

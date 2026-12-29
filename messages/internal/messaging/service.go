@@ -142,10 +142,18 @@ func (s *Service) changeConversation(ctx context.Context, conversationID string,
 	if err := s.phone.ChangeConversation(ctx, conversation, change); err != nil {
 		return fmt.Errorf("have the phone %s conversation %s: %w", change, conversationID, err)
 	}
-	// A message may have arrived in it meanwhile.
-	if conversation, err = s.store.GetConversation(ctx, conversationID); err != nil {
+	if change == ChangeDelete {
+		return s.HandleConversationRemoved(s.store.ForPhone(ctx), conversationID)
+	}
+	if err := s.store.ChangeConversation(ctx, conversationID, change.apply); err != nil {
 		return err
 	}
+	s.notify(ctx, Event{Kind: EventConversationsChanged})
+	return nil
+}
+
+// apply makes the change to a conversation as the store holds it. ChangeDelete leaves none to make it to.
+func (change Change) apply(conversation *store.Conversation) {
 	switch change {
 	case ChangeMarkRead, ChangeMarkUnread:
 		conversation.IsUnread = change == ChangeMarkUnread
@@ -157,10 +165,7 @@ func (s *Service) changeConversation(ctx context.Context, conversationID string,
 		conversation.Folder = store.FolderBlocked
 	case ChangeReportSpam:
 		conversation.Folder = store.FolderSpam
-	case ChangeDelete:
-		return s.HandleConversationRemoved(ctx, conversationID)
 	}
-	return s.HandleConversation(ctx, conversation)
 }
 
 // deleteMessage deletes a message on the phone and in the store. One that the phone hasn't copied back is only in the
@@ -176,7 +181,7 @@ func (s *Service) deleteMessage(ctx context.Context, messageID string) error {
 			return fmt.Errorf("have the phone delete message %s: %w", messageID, err)
 		}
 	}
-	return s.HandleMessageRemoved(ctx, message.ConversationID, messageID)
+	return s.HandleMessageRemoved(s.store.ForPhone(ctx), message.ConversationID, messageID)
 }
 
 // Forget empties the store, once the phone is no longer paired.
@@ -189,9 +194,10 @@ func (s *Service) Forget(ctx context.Context) error {
 	return nil
 }
 
-// ForPhone ties a context to the phone that is paired now. Take it when a connection starts, and give it to every handler
-// of what that connection tells: once the phone is forgotten or replaced, the handlers refuse it with
-// store.ErrPhoneChanged.
+// ForPhone gives the context that a handler takes. A connection takes one when it starts, which ties it to the phone that
+// is paired then: once that phone is forgotten or replaced, the handlers refuse it with store.ErrPhoneChanged. Of that one
+// it takes another for each thing the phone tells, as soon as it comes, before it waits for its turn: then a handler
+// doesn't bring back what was deleted meanwhile.
 func (s *Service) ForPhone(ctx context.Context) context.Context {
 	return s.store.ForPhone(ctx)
 }
@@ -232,16 +238,19 @@ func (s *Service) HandleConversationRemoved(ctx context.Context, conversationID 
 
 // HandleMessage takes a message that arrived or changed on the phone. isOld tells that the phone repeats it.
 func (s *Service) HandleMessage(ctx context.Context, message store.Message, isOld bool) error {
-	ctx = s.store.ForPhone(ctx)
 	kept, err := s.withoutDeleted(ctx, []store.Message{message})
 	if err != nil || len(kept) == 0 {
 		return err
 	}
+	hasArrived := false
 	conversation, err := s.conversationOf(ctx, message)
-	if err != nil {
-		return err
+	if err == nil {
+		hasArrived, err = s.store.SaveMessage(ctx, message)
 	}
-	hasArrived, err := s.store.SaveMessage(ctx, message)
+	if errors.Is(err, store.ErrNotFound) {
+		slog.InfoContext(ctx, "A message's conversation was deleted meanwhile", "messageID", message.ID)
+		return nil
+	}
 	if err != nil {
 		return err
 	}

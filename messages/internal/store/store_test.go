@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -386,6 +387,39 @@ func TestRemovingTakesTheFilesToo(t *testing.T) {
 	messages, err := store.SearchMessages(t.Context(), "secret", "", 10)
 	check(t, err)
 	checkEqual(t, "messages found after their removal", messageIDs(messages), []string{})
+}
+
+func TestNoFileKeepsTheTextOfWhatIsDeleted(t *testing.T) {
+	for name, remove := range map[string]func(t *testing.T, store *Store) error{
+		"a message":      func(t *testing.T, store *Store) error { return store.RemoveMessages(t.Context(), []string{"m"}) },
+		"a conversation": func(t *testing.T, store *Store) error { return store.RemoveConversations(t.Context(), []string{"1"}) },
+		"everything":     func(t *testing.T, store *Store) error { return store.Clear(t.Context()) },
+		"another phone's": func(t *testing.T, store *Store) error {
+			_, err := store.SetPhone(t.Context(), "another")
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			directoryPath := t.TempDir()
+			store, err := Open(t.Context(), directoryPath)
+			check(t, err)
+			defer func() { check(t, store.Close()) }()
+			_, err = store.SetPhone(t.Context(), "pixel")
+			check(t, err)
+			check(t, store.SaveConversations(t.Context(), []Conversation{testConversation("1", "Dana", FolderInbox, 0)}))
+			saveTestMessages(t, store, testMessage("m", "1", "The door's code is 4711", 1))
+			check(t, remove(t, store))
+			paths, err := filepath.Glob(filepath.Join(directoryPath, databaseFileName+"*"))
+			check(t, err)
+			for _, path := range paths {
+				content, err := os.ReadFile(path)
+				check(t, err)
+				if bytes.Contains(content, []byte("code is 4711")) {
+					t.Errorf("%s still holds the text", filepath.Base(path))
+				}
+			}
+		})
+	}
 }
 
 func TestCopyProgress(t *testing.T) {

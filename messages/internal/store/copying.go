@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -40,10 +41,10 @@ func (s *Store) SetPhone(ctx context.Context, phoneID string) (isEmptied bool, e
 		return false, err
 	}
 	s.generation++
-	if tie, isTied := ctx.Value(phoneTieKey{}).(*phoneTie); isTied {
-		tie.generation = s.generation
+	if tie, isTied := ctx.Value(phoneTieKey{}).(phoneTie); isTied {
+		*tie.generation = s.generation
 	}
-	return true, s.removeAllAttachmentFiles()
+	return true, errors.Join(s.removeAllAttachmentFiles(), s.truncateLog(ctx))
 }
 
 // Clear empties the store.
@@ -54,7 +55,7 @@ func (s *Store) Clear(ctx context.Context) error {
 		return err
 	}
 	s.generation++
-	return s.removeAllAttachmentFiles()
+	return errors.Join(s.removeAllAttachmentFiles(), s.truncateLog(ctx))
 }
 
 func empty(ctx context.Context, tx *sql.Tx) error {
@@ -121,7 +122,7 @@ func scanCopyProgress(rows *sql.Rows) (CopyProgress, error) {
 func (s *Store) SaveNewestMessages(
 	ctx context.Context, conversationID string, messages []Message, filledTime time.Time, history *HistoryPosition,
 ) error {
-	return s.writeMessages(ctx, messages, func(tx *sql.Tx) error {
+	return s.writeMessages(ctx, conversationID, messages, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, "UPDATE conversation SET filled_time_us = max(filled_time_us, ?) WHERE id = ?",
 			filledTime.UnixMicro(), conversationID)
 		if err != nil {
@@ -136,16 +137,29 @@ func (s *Store) SaveNewestMessages(
 
 // SaveOlderMessages writes a page of a conversation's history, and where the next page starts.
 func (s *Store) SaveOlderMessages(ctx context.Context, conversationID string, messages []Message, next HistoryPosition) error {
-	return s.writeMessages(ctx, messages, func(tx *sql.Tx) error {
+	return s.writeMessages(ctx, conversationID, messages, func(tx *sql.Tx) error {
 		return saveHistoryPosition(ctx, tx, conversationID, next)
 	})
 }
 
-// writeMessages writes messages, together with how far that brings the copy.
-func (s *Store) writeMessages(ctx context.Context, messages []Message, saveProgress func(tx *sql.Tx) error) error {
+// writeMessages writes a conversation's messages but for the unwanted ones, together with how far that brings the copy.
+// Once the conversation is gone, it answers ErrNotFound.
+func (s *Store) writeMessages(
+	ctx context.Context, conversationID string, messages []Message, saveProgress func(tx *sql.Tx) error,
+) error {
 	var unusedFileNames []string
 	err := s.write(ctx, func(tx *sql.Tx) error {
+		if err := checkConversation(ctx, tx, conversationID); err != nil {
+			return err
+		}
 		for _, message := range messages {
+			isUnwanted, err := s.isUnwanted(ctx, tx, message)
+			if err != nil {
+				return err
+			}
+			if isUnwanted {
+				continue
+			}
 			_, fileNames, err := saveMessage(ctx, tx, message)
 			if err != nil {
 				return fmt.Errorf("save message %s of conversation %s: %w", message.ID, message.ConversationID, err)

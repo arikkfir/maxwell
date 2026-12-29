@@ -117,11 +117,20 @@ func (s *Store) SearchMessages(ctx context.Context, text string, folder Folder, 
 	return messages, nil
 }
 
-// SaveMessage writes a message over what the store held of it. It answers whether the message has only now arrived: the
-// store didn't hold it, or held it without what the phone had yet to download. Its conversation has to be in the store.
+// SaveMessage writes a message over what the store held of it, unless the message is unwanted. It answers whether the
+// message has only now arrived: the store didn't hold it, or held it without what the phone had yet to download. Without
+// its conversation in the store, it answers ErrNotFound.
 func (s *Store) SaveMessage(ctx context.Context, message Message) (hasArrived bool, err error) {
+	s.writeLock.Lock()
+	defer s.writeLock.Unlock()
 	var unusedFileNames []string
-	err = s.write(ctx, func(tx *sql.Tx) error {
+	err = s.writeLocked(ctx, func(tx *sql.Tx) error {
+		if isUnwanted, err := s.isUnwanted(ctx, tx, message); err != nil || isUnwanted {
+			return err
+		}
+		if err := checkConversation(ctx, tx, message.ConversationID); err != nil {
+			return err
+		}
 		var err error
 		hasArrived, unusedFileNames, err = saveMessage(ctx, tx, message)
 		return err
@@ -129,7 +138,20 @@ func (s *Store) SaveMessage(ctx context.Context, message Message) (hasArrived bo
 	if err != nil {
 		return false, fmt.Errorf("save message %s of conversation %s: %w", message.ID, message.ConversationID, err)
 	}
+	keepMoment(ctx, s.messageMoments, message.ID)
 	return hasArrived, s.removeAttachmentFiles(unusedFileNames)
+}
+
+// isUnwanted tells whether a message of the phone's is not to be written: the store knows a later word on it, or the owner
+// deleted it before this copy of it came.
+func (s *Store) isUnwanted(ctx context.Context, tx *sql.Tx, message Message) (bool, error) {
+	if message.IsPending() {
+		return false, nil
+	}
+	if isOutdated(ctx, s.messageMoments, message.ID) {
+		return true, nil
+	}
+	return isRequestDeleted(ctx, tx, message.RequestID)
 }
 
 // SavePendingMessage writes a message that is about to be sent, under an ID of the store's own. The phone's copy of it
@@ -158,8 +180,16 @@ func (s *Store) HasPendingMessage(ctx context.Context, requestID string) (bool, 
 func (s *Store) IsRequestDeleted(ctx context.Context, requestID string) (bool, error) {
 	var isDeleted bool
 	err := s.read(ctx, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM deleted_request WHERE id = ?)", requestID).Scan(&isDeleted)
+		var err error
+		isDeleted, err = isRequestDeleted(ctx, tx, requestID)
+		return err
 	})
+	return isDeleted, err
+}
+
+func isRequestDeleted(ctx context.Context, tx *sql.Tx, requestID string) (bool, error) {
+	var isDeleted bool
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM deleted_request WHERE id = ?)", requestID).Scan(&isDeleted)
 	if err != nil {
 		return false, fmt.Errorf("look for deleted request %s: %w", requestID, err)
 	}
@@ -192,21 +222,13 @@ func (s *Store) EndInterruptedMessages(ctx context.Context) error {
 
 // RemoveMessages deletes messages with their attachments. An ID the store doesn't hold is ignored.
 func (s *Store) RemoveMessages(ctx context.Context, ids []string) error {
-	var unusedFileNames []string
-	err := s.write(ctx, func(tx *sql.Tx) error {
-		for _, id := range ids {
-			fileNames, err := removeMessage(ctx, tx, id)
-			if err != nil {
-				return fmt.Errorf("delete message %s: %w", id, err)
-			}
-			unusedFileNames = append(unusedFileNames, fileNames...)
+	return s.remove(ctx, s.messageMoments, ids, func(tx *sql.Tx, id string) ([]string, error) {
+		unusedFileNames, err := removeMessage(ctx, tx, id)
+		if err != nil {
+			return nil, fmt.Errorf("delete message %s: %w", id, err)
 		}
-		return nil
+		return unusedFileNames, nil
 	})
-	if err != nil {
-		return err
-	}
-	return s.removeAttachmentFiles(unusedFileNames)
 }
 
 // removeMessage deletes a message, and names the files it leaves behind.

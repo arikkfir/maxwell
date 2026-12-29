@@ -37,6 +37,7 @@ type fakePhone struct {
 func (p *fakePhone) begin(format string, arguments ...any) func() {
 	request := fmt.Sprintf(format, arguments...)
 	if interrupt := p.interruptions[request]; interrupt != nil {
+		delete(p.interruptions, request)
 		interrupt()
 	}
 	p.mutex.Lock()
@@ -617,7 +618,7 @@ func TestAnEmptiedStoreStaysEmpty(t *testing.T) {
 			return err
 		},
 		"getConversation b": func(ctx context.Context, b *bench) error {
-			return b.HandleMessage(ctx, testMessage("b-1", "b", 0), false)
+			return b.HandleMessage(b.ForPhone(ctx), testMessage("b-1", "b", 0), false)
 		},
 		"fetchAttachment p": func(ctx context.Context, b *bench) error {
 			_, err := b.FetchAttachment(ctx, "m", "p")
@@ -652,6 +653,116 @@ func TestAnEmptiedStoreStaysEmpty(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestWhatWasDeletedMeanwhileStaysDeleted(t *testing.T) {
+	deleteMessage := func(t *testing.T, b *bench) { checkNoFailures(t, b.DeleteMessages(t.Context(), []string{"a-1"})) }
+	deleteConversation := func(t *testing.T, b *bench) {
+		checkNoFailures(t, b.ChangeConversations(t.Context(), []string{"a"}, ChangeDelete))
+	}
+	copyAll := func(t *testing.T, b *bench, request string, remove func(*testing.T, *bench)) {
+		b.phone.interruptions = map[string]func(){request: func() { remove(t, b) }}
+		check(t, b.copyAll(t.Context()))
+	}
+	for name, test := range map[string]struct {
+		remove            func(t *testing.T, b *bench)
+		hear              func(t *testing.T, b *bench, remove func(*testing.T, *bench))
+		wantMessageIDs    []string
+		wantConversations int
+	}{
+		"a message in the newest page": {deleteMessage, func(t *testing.T, b *bench, remove func(*testing.T, *bench)) {
+			copyAll(t, b, "listMessages a", remove)
+		}, []string{"a-2"}, 1},
+		"a message in an older page": {deleteMessage, func(t *testing.T, b *bench, remove func(*testing.T, *bench)) {
+			b.phone.addMessages("a", testPageCount-1, 1)
+			check(t, b.HandleConversation(t.Context(), b.phone.conversations[0]))
+			check(t, b.CopyConversation(t.Context(), "a"))
+			copyAll(t, b, "listMessages a", remove)
+		}, []string{"a-2", "a-3", "a-4"}, 1},
+		"a message that waited to be handled": {deleteMessage, func(t *testing.T, b *bench, remove func(*testing.T, *bench)) {
+			ctx := b.ForPhone(t.Context())
+			remove(t, b)
+			check(t, b.HandleMessage(ctx, b.phone.messages["a"][0], false))
+		}, []string{}, 1},
+		"a conversation in a page": {deleteConversation, func(t *testing.T, b *bench, remove func(*testing.T, *bench)) {
+			copyAll(t, b, "listConversations inbox", remove)
+		}, []string{}, 0},
+		"the messages of a conversation": {deleteConversation, func(t *testing.T, b *bench, remove func(*testing.T, *bench)) {
+			copyAll(t, b, "listMessages a", remove)
+		}, []string{}, 0},
+		"a conversation that waited to be handled": {deleteConversation, func(t *testing.T, b *bench, remove func(*testing.T, *bench)) {
+			ctx := b.ForPhone(t.Context())
+			remove(t, b)
+			check(t, b.HandleConversation(ctx, b.phone.conversations[0]))
+			check(t, b.HandleMessage(ctx, b.phone.messages["a"][0], false))
+		}, []string{}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b := newBench(t)
+				b.phone.addMessages("a", 2, 5)
+				check(t, b.HandleConversation(t.Context(), b.phone.conversations[0]))
+				check(t, b.HandleMessage(t.Context(), b.phone.messages["a"][0], false))
+				test.hear(t, b, test.remove)
+				_, conversationCount, err := b.ListConversations(t.Context(), store.ConversationFilter{}, 10)
+				check(t, err)
+				messages, err := b.ListMessages(t.Context(), "a", 10, "")
+				check(t, err)
+				messageIDs := []string{}
+				for _, message := range messages {
+					messageIDs = append(messageIDs, message.ID)
+				}
+				if conversationCount != test.wantConversations || !slices.Equal(messageIDs, test.wantMessageIDs) {
+					t.Errorf("the store holds %d conversations, and messages %v", conversationCount, messageIDs)
+				}
+			})
+		})
+	}
+}
+
+func TestAMessageDeletedAsItsCopyComesDoesNotComeBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		b.phone.sendErr = fmt.Errorf("no answer: %w", ErrOutcomeUnknown)
+		check(t, b.HandleConversation(t.Context(), testConversation("a", 5)))
+		b.phone.addMessages("a", 1, 2)
+		for number := range 2 {
+			b.sendAll(t, OutgoingMessage{RequestID: testRequestID(number), ConversationID: "a", Text: "oops " + strconv.Itoa(number)})
+			echo := testMessage("from-phone-"+strconv.Itoa(number), "a", 0)
+			echo.State, echo.IsOutgoing, echo.RequestID = store.MessageStateSent, true, testRequestID(number)
+			b.phone.messages["a"] = append(b.phone.messages["a"], echo)
+			b.phone.conversations[0].LastMessage.Time = echo.SentTime
+		}
+		messages, err := b.ListMessages(t.Context(), "a", 10, "")
+		check(t, err)
+		deleteAt := func(index int) { checkNoFailures(t, b.DeleteMessages(t.Context(), []string{messages[index].ID})) }
+		deleteAt(0)
+		b.phone.interruptions = map[string]func(){"deleteMessage from-phone-0": func() { deleteAt(1) }}
+		check(t, b.copyAll(t.Context()))
+		b.checkMessageCount(t, "a", 1)
+	})
+}
+
+func TestAPageDoesNotUndoWhatCameAfterIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		b.phone.addMessages("a", 2, 5)
+		check(t, b.HandleConversation(t.Context(), b.phone.conversations[0]))
+		edited := b.phone.messages["a"][0]
+		edited.Text = "edited"
+		b.phone.interruptions = map[string]func(){
+			"listConversations inbox": func() { checkNoFailures(t, b.ChangeConversations(t.Context(), []string{"a"}, ChangeArchive)) },
+			"listMessages a":          func() { check(t, b.HandleMessage(b.ForPhone(t.Context()), edited, false)) },
+		}
+		check(t, b.copyAll(t.Context()))
+		conversation, err := b.GetConversation(t.Context(), "a")
+		check(t, err)
+		messages, err := b.ListMessages(t.Context(), "a", 10, "")
+		check(t, err)
+		if conversation.Folder != store.FolderArchive || len(messages) != 2 || messages[0].Text != "edited" {
+			t.Errorf("got folder %s and messages %+v", conversation.Folder, messages)
+		}
+	})
 }
 
 func TestAnEarlierConnectionIsNotHeard(t *testing.T) {
