@@ -9,31 +9,44 @@ cd "$(dirname "$0")/.."
 commit="$1"
 platform_tools_url="https://dl.google.com/android/repository/platform-tools_r36.0.0-darwin.zip"
 platform_tools_sha256="d3e9fa1df3345cf728586908426615a60863d2632f73f1ce14f0f1349ef000fd"
-identity_name="Maxwell Local Signing"
-identity_path="$HOME/.nomac/secrets/MAXWELL_SIGNING_IDENTITY"
+# The owner's Developer ID: its name is in every release's signature.
+identity_name="Developer ID Application: Arye Kfir (9ARDRAN4L7)"
+identity_path="$HOME/.nomac/secrets/MAXWELL_DEVELOPER_ID_IDENTITY"
+notary_key_path="$HOME/.nomac/secrets/MAXWELL_NOTARY_KEY"
+# Apple's certificate between its root and a Developer ID, which a new Mac lacks and codesign needs.
+intermediate_url="https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer"
+intermediate_sha256="f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a"
 keychain_path="$HOME/Library/Keychains/login.keychain-db"
 work_path=$(mktemp -d)
 trap 'rm -rf "$work_path"' EXIT
 
 swift test --package-path mac
 
-# Every release is signed with one key, so that macOS keeps what its owner allowed Maxwell across updates. Without
-# it mac/sign.sh would make a key of this Mac's own, and the run would pass with an app no update can follow.
-if [ ! -f "$identity_path" ]; then
-  echo "The signing key isn't on this Mac: NoMac's secret file MAXWELL_SIGNING_IDENTITY is missing." >&2
-  exit 1
-fi
-: "${MAXWELL_SIGNING_PASSWORD:?NoMac has no secret MAXWELL_SIGNING_PASSWORD, the password of the signing key}"
+# Every release is signed with the owner's Developer ID and notarized by Apple, so that a Mac opens it without a
+# warning and keeps what its owner allowed Maxwell across updates.
+for secret_path in "$identity_path" "$notary_key_path"; do
+  if [ ! -f "$secret_path" ]; then
+    echo "NoMac's secret file $(basename "$secret_path") is missing on this Mac." >&2
+    exit 1
+  fi
+done
+: "${MAXWELL_DEVELOPER_ID_PASSWORD:?NoMac has no secret MAXWELL_DEVELOPER_ID_PASSWORD, the password of the Developer ID file}"
+: "${MAXWELL_NOTARY_KEY_ID:?NoMac has no secret MAXWELL_NOTARY_KEY_ID, the ID of the App Store Connect key}"
+: "${MAXWELL_NOTARY_ISSUER_ID:?NoMac has no secret MAXWELL_NOTARY_ISSUER_ID, the issuer of the App Store Connect key}"
 : "${NOMAC_MAC_PASSWORD:?This Mac gave no login password, which unlocks its keychain}"
+curl -fsSL -o "$work_path/intermediate.cer" "$intermediate_url"
+echo "$intermediate_sha256  $work_path/intermediate.cer" | shasum -a 256 -c -
 security unlock-keychain -p "$NOMAC_MAC_PASSWORD" "$keychain_path"
-security import "$identity_path" -f pkcs12 -k "$keychain_path" -P "$MAXWELL_SIGNING_PASSWORD" -T /usr/bin/codesign
+security import "$work_path/intermediate.cer" -k "$keychain_path"
+security import "$identity_path" -f pkcs12 -k "$keychain_path" -P "$MAXWELL_DEVELOPER_ID_PASSWORD" -T /usr/bin/codesign
 # Lets codesign use the key without the dialog that nobody is there to answer.
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$NOMAC_MAC_PASSWORD" "$keychain_path" >/dev/null
-identities=$(security find-identity)
+# Only identities that macOS trusts for signing, which leaves out an expired or revoked one.
+identities=$(security find-identity -v -p codesigning)
 # grep exits 1 when it counts none, which is an answer here and not a failure.
 identity_count=$(printf '%s\n' "$identities" | grep -c "\"$identity_name\"" || true)
 if [ "$identity_count" -ne 1 ]; then
-  echo "Expected one signing key named \"$identity_name\" in the keychain, found $identity_count." >&2
+  echo "Expected one valid signing identity named \"$identity_name\" in the keychain, found $identity_count." >&2
   exit 1
 fi
 
@@ -41,7 +54,28 @@ curl -fsSL -o "$work_path/platform-tools.zip" "$platform_tools_url"
 echo "$platform_tools_sha256  $work_path/platform-tools.zip" | shasum -a 256 -c -
 unzip -q "$work_path/platform-tools.zip" platform-tools/adb -d "$work_path"
 
-MAXWELL_PIXEL_PATH=pixel MAXWELL_ADB_PATH="$work_path/platform-tools/adb" MAXWELL_COMMIT="$commit" ./package.sh
+MAXWELL_PIXEL_PATH=pixel MAXWELL_ADB_PATH="$work_path/platform-tools/adb" MAXWELL_COMMIT="$commit" \
+  MAXWELL_SIGNING_IDENTITY_NAME="$identity_name" ./package.sh
+
+# Apple's notary checks the image and the app in it, and its ticket is stapled to the image, so that a Mac
+# opens it without asking Apple first.
+codesign --timestamp --sign "$identity_name" mac/.build/Maxwell.dmg
+if ! xcrun notarytool submit mac/.build/Maxwell.dmg --key "$notary_key_path" --key-id "$MAXWELL_NOTARY_KEY_ID" \
+  --issuer "$MAXWELL_NOTARY_ISSUER_ID" --wait --timeout 20m --output-format json > "$work_path/notarization.json"; then
+  cat "$work_path/notarization.json" >&2
+  echo "Apple's notary could not be asked, or did not answer in 20 minutes." >&2
+  exit 1
+fi
+notarization_status=$(plutil -extract status raw -o - "$work_path/notarization.json")
+if [ "$notarization_status" != "Accepted" ]; then
+  submission_id=$(plutil -extract id raw -o - "$work_path/notarization.json")
+  # Apple's own list of what it found, which is the only place that says why.
+  xcrun notarytool log "$submission_id" --key "$notary_key_path" --key-id "$MAXWELL_NOTARY_KEY_ID" \
+    --issuer "$MAXWELL_NOTARY_ISSUER_ID" >&2
+  echo "Apple's notary answered \"$notarization_status\" for the image." >&2
+  exit 1
+fi
+xcrun stapler staple mac/.build/Maxwell.dmg
 
 version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" mac/Info.plist)
 image_sha256=$(shasum -a 256 mac/.build/Maxwell.dmg | cut -d' ' -f1)
