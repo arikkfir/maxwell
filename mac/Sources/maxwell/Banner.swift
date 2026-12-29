@@ -7,12 +7,27 @@ enum Banner {
     private static let cornerRadius: CGFloat = 18
     static let minimumWidth: CGFloat = 340
     private static let buttonDiameter: CGFloat = 34
+    private static let screenMargin: CGFloat = 12
+    private static let droppedTopRightKey = "bannerDroppedTopRight"
 
-    /// A panel at the top right of the main screen that shows content, drawn after the banner
-    /// macOS shows for a call on an iPhone: translucent and rounded, and at least minimumWidth wide.
+    /// The top right corner of the banner the owner last dropped, which the next banner takes.
+    /// It is nil until a banner is dragged, and while that corner is on no connected screen.
+    fileprivate static var droppedTopRight: NSPoint? {
+        get {
+            guard let droppedTopRight = UserDefaults.standard.string(forKey: droppedTopRightKey).map(NSPointFromString) else { return nil }
+            // A point just inside the corner, since a banner dropped at a screen's edge has its corner on the edge itself.
+            let pointInBanner = NSPoint(x: droppedTopRight.x - screenMargin, y: droppedTopRight.y - screenMargin)
+            return NSScreen.screens.contains(where: { $0.visibleFrame.contains(pointInBanner) }) ? droppedTopRight : nil
+        }
+        set { UserDefaults.standard.set(newValue.map(NSStringFromPoint), forKey: droppedTopRightKey) }
+    }
+
+    /// A panel that shows content, drawn after the banner macOS shows for a call on an iPhone:
+    /// translucent and rounded, and at least minimumWidth wide. It shows where the owner last
+    /// dropped a banner, or at the top right of the main screen, and can be dragged from there.
     static func makePanel(content: NSView, minimumWidth: CGFloat = Banner.minimumWidth) -> NSPanel {
         content.translatesAutoresizingMaskIntoConstraints = false
-        let background = NSVisualEffectView()
+        let background = DraggedBackground()
         background.material = .hudWindow
         background.blendingMode = .behindWindow
         background.state = .active
@@ -28,8 +43,8 @@ enum Banner {
             background.widthAnchor.constraint(greaterThanOrEqualToConstant: minimumWidth),
         ])
 
-        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: background.fittingSize),
-                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let panel = BannerPanel(contentRect: NSRect(origin: .zero, size: background.fittingSize),
+                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.contentView = background
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -38,11 +53,17 @@ enum Banner {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
-        if let screenFrame = NSScreen.main?.visibleFrame {
-            let margin: CGFloat = 12
-            panel.setFrameTopLeftPoint(NSPoint(x: screenFrame.maxX - panel.frame.width - margin, y: screenFrame.maxY - margin))
+        let cornerTopRight = NSScreen.main.map { NSPoint(x: $0.visibleFrame.maxX - screenMargin, y: $0.visibleFrame.maxY - screenMargin) }
+        if let topRight = droppedTopRight ?? cornerTopRight {
+            panel.setFrameTopLeftPoint(NSPoint(x: topRight.x - panel.frame.width, y: topRight.y))
         }
         return panel
+    }
+
+    /// Shows lowerPanel under panel, with their right edges in line, and keeps it there while panel is dragged.
+    static func show(_ lowerPanel: NSPanel, below panel: NSPanel) {
+        lowerPanel.setFrameTopLeftPoint(NSPoint(x: panel.frame.maxX - lowerPanel.frame.width, y: panel.frame.minY - 8))
+        panel.addChildWindow(lowerPanel, ordered: .above)
     }
 
     /// A banner's content: two lines of text at the left, which take the spare width, and round buttons at the right.
@@ -89,5 +110,40 @@ enum Banner {
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
         button.toolTip = label
         button.setAccessibilityLabel(label)
+    }
+}
+
+/// BannerPanel is a banner's window. A panel shown under another is that one's child window,
+/// which AppKit keeps on screen with its parent, so a closing banner lets go of both sides first.
+private final class BannerPanel: NSPanel {
+    override func close() {
+        parent?.removeChildWindow(self)
+        childWindows?.forEach(removeChildWindow)
+        super.close()
+    }
+}
+
+/// DraggedBackground is a banner's background, which moves the banner with the mouse: a
+/// borderless panel has no title bar to drag it by. Clicks on the banner's buttons never reach it.
+private final class DraggedBackground: NSVisualEffectView {
+    private var grabPointInWindow: NSPoint?
+
+    override func mouseDown(with event: NSEvent) {
+        grabPointInWindow = event.locationInWindow
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let window, let grabPointInWindow else { return }
+        let mouseLocation = NSEvent.mouseLocation
+        window.setFrameOrigin(NSPoint(x: mouseLocation.x - grabPointInWindow.x, y: mouseLocation.y - grabPointInWindow.y))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let window, grabPointInWindow != nil else { return }
+        grabPointInWindow = nil
+        // A panel under another follows that one, so only the upper one's place is worth keeping.
+        if window.parent == nil {
+            Banner.droppedTopRight = NSPoint(x: window.frame.maxX, y: window.frame.maxY)
+        }
     }
 }

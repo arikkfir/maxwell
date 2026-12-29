@@ -221,7 +221,7 @@ stateDiagram-v2
 
 ## Design of slice 6
 
-While a call is active, a banner sits where the ringing banner was, at the top right of the screen, and never takes the keyboard.
+While a call is active, a banner sits where the ringing banner was, at the top right of the screen, and never takes the keyboard. Every banner can be dragged by its background, and the next one shows where the last was dropped ([KFIRS-869](https://cobranch.app/kfirs/issues/KFIRS-869)); the keypad and a second call's banner follow the call's banner.
 
 ```mermaid
 flowchart LR

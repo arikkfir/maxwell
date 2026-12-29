@@ -179,9 +179,9 @@ final class MenuBar: NSObject {
         showInstalledAppState()
         ringPanel?.close()
         ringPanel = callState == .ringing && !ringRequestSent ? makeRingPanel(caller: caller) : nil
-        if ringsDuringCall, let ringPanel, let callBannerFrame = callBanner.makeRoomBelow() {
+        if ringsDuringCall, let ringPanel {
             // Under the call's banner, which keeps its place and its buttons.
-            ringPanel.setFrameTopLeftPoint(NSPoint(x: callBannerFrame.maxX - ringPanel.frame.width, y: callBannerFrame.minY - 8))
+            callBanner.showBelow(ringPanel)
         }
         ringPanel?.orderFrontRegardless()
         // A second call does not ring over the call in progress, and the Pixel only beeps for it.
@@ -233,12 +233,11 @@ final class MenuBar: NSObject {
         heldCallPanel?.close()
         heldCallPanel = nil
         // A banner under the call's banner shows after the keypad, so the keypad gives way only for a held call.
-        if callState == .active, phoneCalls.count > 1, let heldCall = phoneCalls.first(where: { $0.state == .held }),
-           let callBannerFrame = callBanner.makeRoomBelow() {
+        if callState == .active, phoneCalls.count > 1, let heldCall = phoneCalls.first(where: { $0.state == .held }) {
             let heldCallPanel = makeHeldCallPanel(heldCall)
-            heldCallPanel.setFrameTopLeftPoint(NSPoint(x: callBannerFrame.maxX - heldCallPanel.frame.width, y: callBannerFrame.minY - 8))
-            heldCallPanel.orderFrontRegardless()
-            self.heldCallPanel = heldCallPanel
+            if callBanner.showBelow(heldCallPanel) {
+                self.heldCallPanel = heldCallPanel
+            }
         }
     }
 
