@@ -54,6 +54,22 @@ final class AudioBridge {
         self.onUplinkFrame = onUplinkFrame
     }
 
+    /// The names of the Mac's default output and input devices, for the log line of a start that failed.
+    static func defaultDeviceNames() -> (output: String, input: String) {
+        func name(_ selector: AudioObjectPropertySelector) -> String {
+            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            var deviceID = AudioDeviceID(0)
+            var byteCount = UInt32(MemoryLayout<AudioDeviceID>.size)
+            guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &byteCount, &deviceID) == noErr else { return "unknown" }
+            address.mSelector = kAudioObjectPropertyName
+            var deviceName: Unmanaged<CFString>?
+            byteCount = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+            guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &byteCount, &deviceName) == noErr, let deviceName else { return "unknown" }
+            return deviceName.takeRetainedValue() as String
+        }
+        return (name(kAudioHardwarePropertyDefaultOutputDevice), name(kAudioHardwarePropertyDefaultInputDevice))
+    }
+
     func start() throws {
         // Echo cancelling may be what delays the far end's voice; this runs a call without it, to compare.
         if ProcessInfo.processInfo.environment["MAXWELL_ECHO_CANCELLING"] == "off" {

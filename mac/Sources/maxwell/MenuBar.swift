@@ -38,6 +38,8 @@ final class MenuBar: NSObject {
     private var ringPanel: NSPanel?
     private let onCallBack: (String) -> Void
     private var missedCallPanel: NSPanel?
+    private static let audioStartFailureNoticeSeconds = 20.0
+    private var audioStartFailurePanel: NSPanel?
     // The call the notice is about, until the owner dismisses it or calls back.
     private var missedCall: CallRecord?
     private var missedCallWatch = MissedCallWatch()
@@ -282,6 +284,30 @@ final class MenuBar: NSObject {
         guard callState == .idle, let newMissedCall = missedCallWatch.missedCall(in: callRecords, at: Date()) else { return }
         missedCall = newMissedCall
         show(callState, ringingNumber: ringingNumber)
+    }
+
+    /// Tells the owner that a call went back to the phone because the Mac's sound would not start,
+    /// which nothing else on screen explains. Call it on the main thread.
+    func noteAudioStartFailed() {
+        audioStartFailurePanel?.close()
+        let panel = Banner.makePanel(content: Banner.makeContent(
+            titleLabel: NSTextField(labelWithString: "The Mac's sound would not start"),
+            detailLabel: NSTextField(labelWithString: "The call is on the Pixel. Check the output in Sound settings."),
+            buttons: [Banner.makeRoundButton(symbolName: "xmark", color: .systemGray, label: "Dismiss", target: self, action: #selector(dismissAudioStartFailure))]))
+        audioStartFailurePanel = panel
+        if !callBanner.showBelow(panel) {
+            panel.orderFrontRegardless()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.audioStartFailureNoticeSeconds) { [weak self, weak panel] in
+            if let self, let panel, self.audioStartFailurePanel === panel {
+                self.dismissAudioStartFailure()
+            }
+        }
+    }
+
+    @objc private func dismissAudioStartFailure() {
+        audioStartFailurePanel?.close()
+        audioStartFailurePanel = nil
     }
 
     private func makeMissedCallPanel(_ missedCall: CallRecord) -> NSPanel {
