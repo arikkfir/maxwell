@@ -5,7 +5,7 @@ description: A copy on the Pixel is ready to paste on the Mac, and the other way
 
 import { Badge } from '@astrojs/starlight/components';
 
-<Badge text="Built, not yet tried on the owner's devices" variant="caution" /> · [KFIRS-853](https://cobranch.app/kfirs/issues/KFIRS-853)
+<Badge text="Works in the owner's first try" variant="success" /> · [KFIRS-853](https://cobranch.app/kfirs/issues/KFIRS-853)
 
 Copy on one device, paste on the other, with nothing to press. Text and pictures cross, both ways, a moment after the copy. Apple's Universal Clipboard does the same between Apple devices only, and lets no other device join, so Maxwell carries the copies itself, over the connection to its agent on the Pixel that [calls](./calls.mdx) already use.
 
@@ -80,8 +80,12 @@ A clip crosses in chunks so that a call's frames, which share the connection, go
 
 Nothing to do by hand: the Mac pushes the agent and the companion app as before, and the agent installs the new companion app.
 
+## Tried, and not
+
+The owner was given a list to try on his Pixel 11 Pro XL, on Android 17, and his Mac: text both ways, a screenshot from the Pixel, a picture from the Mac and the switch. He found it flawless, without saying which steps he ran. The Pixel's shell user holds the permission to read the clipboard in the background.
+
+Not tried on the devices: a secret, a transient copy, a copied file, a copy over the limits, and a `content` command that hangs.
+
 ## Open questions
 
-- Does Android 17 on the Pixel let the shell user read the clipboard in the background, and open a copied picture's address? Not tried yet.
-- Do the Pixel's apps paste a picture from the companion app's address?
 - Formatted text crosses as plain text. Is that enough?
