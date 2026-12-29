@@ -21,7 +21,7 @@ flowchart LR
   P --> W[Job wire<br/>Linux pod]
   A -->|artifact pixel:<br/>jar and companion app| M[Job mac<br/>Linux pod]
   M -->|nomac run| N[A fresh Mac at NoMac<br/>test, build, sign, package]
-  N -->|artifact image:<br/>disk images and releases.json| M
+  N -->|artifact image:<br/>disk image and release.json| M
   M --> Q[Merge queue<br/>same three jobs on the candidate]
   Q -->|main moves| D[Delivery to production]
   D -->|bucket root downloads| B[(gs://arikkfir-maxwell)]
@@ -40,11 +40,11 @@ flowchart LR
 
 | Address under `https://storage.googleapis.com/arikkfir-maxwell/` | Holds | Cached |
 | --- | --- | --- |
-| `latest/Maxwell.dmg` | The newest disk image | Never |
-| `<commit, 7 characters>/Maxwell.dmg` | That commit's disk image, kept for good | A year |
-| `releases.json` | The list of releases, newest first | Never |
+| `releases/<commit>/Maxwell.dmg` | That commit's disk image, kept for good | A year |
+| `releases/<commit>/release.json` | What describes it: `version`, `commit`, `builtAt`, `imagePath`, `imageSHA256`, `imageByteCount` | A year |
+| `latest/Maxwell.dmg`, `latest/release.json` | A copy of the newest release's two files | Never |
 
-Each entry of `releases.json` holds `version`, `commit`, `builtAt`, `imagePath`, `imageSHA256` and `imageByteCount`. Job `mac` reads the published list and adds its own entry, so the list an artifact carries is always the published one plus one. The merge queue builds the commit that becomes `main`, so the image a delivery publishes is the image that was tested.
+There is no file that lists the releases: the list is the bucket's own, which anyone may read at `https://storage.googleapis.com/storage/v1/b/arikkfir-maxwell/o?prefix=releases/&matchGlob=**/release.json`, each with the time it was published. The merge queue builds the commit that becomes `main`, so the image a delivery publishes is the image that was tested.
 
 The bucket, its public reading and the grant that lets this repository's delivery write it are made by `kfirs/infra` ([its buckets](https://cobranch.app/kfirs/infra/blob/main/docs/terraform/gcp.mdx)).
 
@@ -67,6 +67,7 @@ A release is signed with the keys the owner's own installation already uses, so 
 | The owner's existing keys | His installation updates in place | New keys: he would grant every permission again and reinstall the companion app |
 | The identity is self-signed | A free Apple account can't notarize | Apple's paid programme: the way to end the warning below, when it is wanted |
 | Every merge is a release | The house rule for an application. The version is the commit | Version tags: nobody to push them |
+| No list of releases in a file | A job builds its artifact before its commit merges, so a list it copied and extended would drop a release whose delivery hadn't finished. A release writes only files of its own | `releases.json`, read from the bucket and extended by each run |
 | A bucket, not the website's own files | A disk image is large, and the website is delivered from another repository | Publishing through `kfirs/website`: two repositories for one release |
 
 ## Security and failure modes
@@ -76,7 +77,7 @@ A release is signed with the keys the owner's own installation already uses, so 
 - **Gatekeeper warns every downloader**, because the image isn't notarized. The website says how to open it.
 - **NoMac is down or out of credit.** Job `mac` fails, and nothing merges until it passes. Nothing is published half-way: the delivery runs only after the queue's jobs passed.
 - **A job fails after the Mac started.** NoMac deletes the Mac when the command ends, and `--max-cost` and the job's 45 minutes bound one that hangs.
-- **Two merges at once.** The queue merges one candidate at a time, so two runs never add to the same `releases.json`.
+- **Two merges close together.** Each writes its own folder, so neither can lose the other. `latest/` holds whichever was delivered last, which is the newer unless an older delivery is run again by hand.
 
 ## Rollout and manual steps
 

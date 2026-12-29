@@ -1,14 +1,12 @@
 #!/bin/sh
 # Tests and builds the Mac app on the Mac that job mac borrows for one run, and leaves in image/ what a release
-# publishes: the disk image under the commit's name and under latest/, and the list of releases with this one added.
+# publishes: the disk image and a file that describes it, under the commit's name and under latest/.
 # The Pixel's side comes from job agent, in pixel/. The Mac is new and is deleted after, so this installs what it
 # needs each time. docs/maxwell/designs/releases.mdx says who holds the keys.
 # Usage: mac/ci.sh <commit>
 set -eu
 cd "$(dirname "$0")/.."
 commit="$1"
-short_commit=$(printf '%s' "$commit" | cut -c1-7)
-releases_url="https://storage.googleapis.com/arikkfir-maxwell/releases.json"
 platform_tools_url="https://dl.google.com/android/repository/platform-tools_r36.0.0-darwin.zip"
 platform_tools_sha256="d3e9fa1df3345cf728586908426615a60863d2632f73f1ce14f0f1349ef000fd"
 identity_name="Maxwell Local Signing"
@@ -45,28 +43,16 @@ unzip -q "$work_path/platform-tools.zip" platform-tools/adb -d "$work_path"
 
 MAXWELL_PIXEL_PATH=pixel MAXWELL_ADB_PATH="$work_path/platform-tools/adb" MAXWELL_COMMIT="$commit" ./package.sh
 
-rm -rf image
-mkdir -p "image/$short_commit" image/latest
-cp mac/.build/Maxwell.dmg "image/$short_commit/Maxwell.dmg"
-cp mac/.build/Maxwell.dmg image/latest/Maxwell.dmg
-
-# The list so far is what the bucket serves. Before the first release there is none, which is 404 and nothing else.
-status=$(curl -sS -o "$work_path/releases.json" -w '%{http_code}' "$releases_url")
-case "$status" in
-  200) ;;
-  404) echo '[]' > "$work_path/releases.json" ;;
-  *)
-    echo "Reading the list of releases at $releases_url answered $status." >&2
-    exit 1
-    ;;
-esac
 version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" mac/Info.plist)
 image_sha256=$(shasum -a 256 mac/.build/Maxwell.dmg | cut -d' ' -f1)
 image_byte_count=$(stat -f%z mac/.build/Maxwell.dmg)
-# Newest first. A run of a commit that is already listed replaces its entry.
-jq --arg version "$version" --arg commit "$commit" --arg builtAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-  --arg imagePath "$short_commit/Maxwell.dmg" --arg imageSHA256 "$image_sha256" \
-  --argjson imageByteCount "$image_byte_count" \
-  '[{version: $version, commit: $commit, builtAt: $builtAt, imagePath: $imagePath, imageSHA256: $imageSHA256, imageByteCount: $imageByteCount}] + map(select(.commit != $commit))' \
-  "$work_path/releases.json" > image/releases.json
-echo "Built image/$short_commit/Maxwell.dmg, release $version of $commit"
+rm -rf image
+mkdir -p "image/releases/$commit" image/latest
+cp mac/.build/Maxwell.dmg "image/releases/$commit/Maxwell.dmg"
+# A file of the release's own, so that no release rewrites what another published: the list of releases is the
+# bucket's own list of these.
+printf '{"version":"%s","commit":"%s","builtAt":"%s","imagePath":"%s","imageSHA256":"%s","imageByteCount":%s}\n' \
+  "$version" "$commit" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "releases/$commit/Maxwell.dmg" "$image_sha256" \
+  "$image_byte_count" > "image/releases/$commit/release.json"
+cp "image/releases/$commit/Maxwell.dmg" "image/releases/$commit/release.json" image/latest/
+echo "Built image/releases/$commit/Maxwell.dmg, release $version"
