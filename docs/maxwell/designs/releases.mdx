@@ -7,7 +7,7 @@ import { Badge } from '@astrojs/starlight/components';
 
 <Badge text="As of 29 Dec 2026" variant="note" /> · [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850), [KFIRS-876](https://cobranch.app/kfirs/issues/KFIRS-876)
 
-**Decision**: three jobs build and test every branch, and the third rents a Mac from [NoMac](https://nomac.app) for the minutes the Mac app needs. A merge into `main` publishes that Mac's disk image to a public bucket, where [getmaxwell.app](https://getmaxwell.app) finds it. Cobranch needs no change.
+**Decision**: three jobs build and test every branch, and the third rents a Mac from [NoMac](https://nomac.app) for the minutes the Mac app needs. A merge into `main` publishes that Mac's disk image to a public bucket, where [getmaxwell.app](https://getmaxwell.app) will find it, once `kfirs/website` reads the bucket's list. Cobranch needs no change.
 
 ## Context and goal
 
@@ -66,7 +66,7 @@ A release is signed with the keys the owner's own installation already uses, so 
 | NoMac holds the Mac identity | The key is needed on the Mac, and the Mac exists for minutes. The owner agreed to it | Uploading it from the job on each run: the same exposure, and one more copy |
 | The owner's existing keys | His installation updates in place | New keys: he would grant every permission again and reinstall the companion app |
 | The identity is self-signed | A free Apple account can't notarize | Apple's paid programme: the way to end the warning below, when it is wanted |
-| Every merge is a release | The house rule for an application. The version is the commit | Version tags: nobody to push them |
+| Every merge is a release | The house rule for an application. The commit names the release; `version` is the app's own, from `Info.plist`, and changes only when someone raises it | Version tags: nobody to push them |
 | No list of releases in a file | A job builds its artifact before its commit merges, so a list it copied and extended would drop a release whose delivery hadn't finished. A release writes only files of its own | `releases.json`, read from the bucket and extended by each run |
 | A bucket, not the website's own files | A disk image is large, and the website is delivered from another repository | Publishing through `kfirs/website`: two repositories for one release |
 
