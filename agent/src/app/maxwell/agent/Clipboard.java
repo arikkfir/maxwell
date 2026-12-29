@@ -29,6 +29,8 @@ final class Clipboard {
     static final int KIND_PICTURE = 1;
     /** The largest copy that crosses, in bytes. A larger one stays on the device it was made on. */
     static final int BYTE_COUNT_LIMIT = 8 << 20;
+    /** The largest text that crosses, in bytes: Android's clipboard takes a clip in one message of about a megabyte. */
+    static final int TEXT_BYTE_COUNT_LIMIT = 256 << 10;
     private static final String SENSITIVE_EXTRA = "android.content.extra.IS_SENSITIVE";
     private static final String PICTURE_URI = "content://app.maxwell.companion.clip/picture";
     private static final String PICTURE_MIME_TYPE = "image/png";
@@ -37,7 +39,10 @@ final class Clipboard {
 
     private final ClipboardManager clipboardManager;
     // When the clip that the Mac already has was put on the clipboard: by its owner, or by set.
+    // Guarded by timestampLock, which is never held while a content command runs: the thread that
+    // carries a call's voice from the Mac takes it too.
     private long knownClipTimestamp = TIMESTAMP_NONE;
+    private final Object timestampLock = new Object();
     private boolean unreadableClipLogged;
 
     Clipboard(Context context) {
@@ -45,33 +50,42 @@ final class Clipboard {
     }
 
     /** Takes what the clipboard holds now as known to the Mac, so that only a later copy crosses. */
-    synchronized void skipCurrentClip() {
-        knownClipTimestamp = clipTimestamp();
+    void skipCurrentClip() {
+        synchronized (timestampLock) {
+            knownClipTimestamp = clipTimestamp();
+            if (knownClipTimestamp == TIMESTAMP_NONE) {
+                // Android refuses a reader by giving it nothing, which looks the same as nothing copied.
+                log("The clipboard is empty, or Android refuses it to the agent: if copies on the phone do not cross, it refuses.");
+            }
+        }
     }
 
     /** The clip the phone's owner copied since the last call, or null when there is none that can cross. */
-    synchronized Clip changedClip() {
-        long clipTimestamp = clipTimestamp();
-        if (clipTimestamp == knownClipTimestamp) {
-            return null;
-        }
-        knownClipTimestamp = clipTimestamp;
-        ClipData clipData = clipboardManager.getPrimaryClip();
-        if (clipData == null || clipData.getItemCount() == 0) {
-            return null;
-        }
-        ClipDescription description = clipData.getDescription();
-        PersistableBundle extras = description.getExtras();
-        boolean concealed = extras != null && extras.getBoolean(SENSITIVE_EXTRA, false);
-        ClipData.Item item = clipData.getItemAt(0);
+    Clip changedClip() {
         try {
+            synchronized (timestampLock) {
+                long clipTimestamp = clipTimestamp();
+                if (clipTimestamp == knownClipTimestamp) {
+                    return null;
+                }
+                knownClipTimestamp = clipTimestamp;
+            }
+            ClipData clipData = clipboardManager.getPrimaryClip();
+            if (clipData == null || clipData.getItemCount() == 0) {
+                logUnreadableClip("Android gave the agent nothing of a new copy");
+                return null;
+            }
+            ClipDescription description = clipData.getDescription();
+            PersistableBundle extras = description.getExtras();
+            boolean concealed = extras != null && extras.getBoolean(SENSITIVE_EXTRA, false);
+            ClipData.Item item = clipData.getItemAt(0);
             if (item.getUri() != null && description.hasMimeType("image/*")) {
                 return new Clip(KIND_PICTURE, concealed, readPicture(item.getUri()));
             }
             if (item.getText() != null) {
                 byte[] textBytes = item.getText().toString().getBytes(StandardCharsets.UTF_8);
-                if (textBytes.length > BYTE_COUNT_LIMIT) {
-                    log("A copy of " + textBytes.length + " bytes is too large to cross to the Mac.");
+                if (textBytes.length > TEXT_BYTE_COUNT_LIMIT) {
+                    log("A copied text of " + textBytes.length + " bytes is too large to cross to the Mac.");
                     return null;
                 }
                 return new Clip(KIND_TEXT, concealed, textBytes);
@@ -85,7 +99,7 @@ final class Clipboard {
     }
 
     /** Puts the Mac's clip on the phone's clipboard. */
-    synchronized void set(Clip clip) {
+    void set(Clip clip) {
         try {
             ClipData clipData;
             if (clip.kind == KIND_PICTURE) {
@@ -100,8 +114,11 @@ final class Clipboard {
                 extras.putBoolean(SENSITIVE_EXTRA, true);
                 clipData.getDescription().setExtras(extras);
             }
-            clipboardManager.setPrimaryClip(clipData);
-            knownClipTimestamp = clipTimestamp();
+            // Under the lock, so that the agent does not take its own clip for a copy made on the phone.
+            synchronized (timestampLock) {
+                clipboardManager.setPrimaryClip(clipData);
+                knownClipTimestamp = clipTimestamp();
+            }
             // What was copied is never logged, only its kind and size.
             log("Put the Mac's copy on the clipboard: " + (clip.kind == KIND_PICTURE ? "a picture" : "text") + " of "
                     + clip.bytes.length + " bytes.");
@@ -117,17 +134,23 @@ final class Clipboard {
             ClipDescription description = clipboardManager.getPrimaryClipDescription();
             return description == null ? TIMESTAMP_NONE : description.getTimestamp();
         } catch (RuntimeException e) {
-            if (!unreadableClipLogged) {
-                unreadableClipLogged = true;
-                log("Android refuses the agent the clipboard, so copies on the phone will not cross: " + describe(e));
-            }
+            logUnreadableClip(describe(e));
             return TIMESTAMP_NONE;
+        }
+    }
+
+    // Once, since it would repeat twice a second.
+    private void logUnreadableClip(String reason) {
+        if (!unreadableClipLogged) {
+            unreadableClipLogged = true;
+            log("Android refuses the agent the clipboard, so copies on the phone will not cross: " + reason);
         }
     }
 
     // The clipboard lets the shell user read the address it hands out, and content is the shell's way to do so.
     private static byte[] readPicture(Uri uri) throws IOException, InterruptedException {
         Process process = new ProcessBuilder("content", "read", "--uri", uri.toString()).start();
+        endAtDeadline(process);
         try {
             ByteArrayOutputStream picture = new ByteArrayOutputStream();
             byte[] buffer = new byte[65536];
@@ -151,6 +174,7 @@ final class Clipboard {
 
     private static void writePicture(byte[] picture) throws IOException, InterruptedException {
         Process process = new ProcessBuilder("content", "write", "--uri", PICTURE_URI).redirectErrorStream(true).start();
+        endAtDeadline(process);
         try {
             try (OutputStream input = process.getOutputStream()) {
                 input.write(picture);
@@ -161,12 +185,27 @@ final class Clipboard {
         }
     }
 
+    // An app that never answers must not hold the agent: ending the command also ends a read or a write that waits on it.
+    private static void endAtDeadline(Process process) {
+        Thread deadline = new Thread(() -> {
+            try {
+                if (!process.waitFor(CONTENT_COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                    process.destroyForcibly();
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "content deadline");
+        deadline.setDaemon(true);
+        deadline.start();
+    }
+
     private static void end(Process process, String verb) throws IOException, InterruptedException {
-        if (!process.waitFor(CONTENT_COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-            throw new IOException("content " + verb + " did not end within " + CONTENT_COMMAND_TIMEOUT_SECONDS + " seconds");
-        }
-        if (process.exitValue() != 0) {
-            throw new IOException("content " + verb + " ended with exit code " + process.exitValue());
+        // The deadline ends a command that is still running, so this wait is bounded by it.
+        int exitCode = process.waitFor();
+        if (exitCode != 0) {
+            throw new IOException("content " + verb + " ended with exit code " + exitCode
+                    + ", or did not end within " + CONTENT_COMMAND_TIMEOUT_SECONDS + " seconds");
         }
     }
 

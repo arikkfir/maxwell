@@ -3,7 +3,7 @@ import Foundation
 /// Wire is the Mac's side of the byte format it shares with the agent on the Pixel: messages
 /// of a one-byte type, a two-byte big-endian length and a body. It is apart from the socket so
 /// that tests can check it byte for byte against the agent's Wire.java. The design page
-/// docs/maxwell/designs/calls.mdx lists the messages.
+/// docs/maxwell/designs/calls.mdx lists the messages, and clipboard.mdx the two that carry copies.
 public enum Wire {
     public enum Message: Equatable {
         case hello(protocolVersion: UInt8, sampleRate: UInt32)

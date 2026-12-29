@@ -61,6 +61,14 @@ final class ClipTests: XCTestCase {
                        Clip(kind: .text, concealed: false, bytes: text))
     }
 
+    func testTextCrossesUpToItsOwnSmallerLimit() {
+        let text = Data(repeating: 0x61, count: Clip.textByteCountLimit + 1)
+        XCTAssertFalse(Clip(kind: .text, concealed: false, bytes: text).crosses)
+        XCTAssertTrue(Clip(kind: .text, concealed: false, bytes: text.dropLast()).crosses)
+        XCTAssertTrue(Clip(kind: .picture, concealed: false, bytes: text).crosses)
+        XCTAssertFalse(Clip(kind: .picture, concealed: false, bytes: Data(count: Clip.byteCountLimit + 1)).crosses)
+    }
+
     func testShareClipboardSaysOnOrOff() {
         XCTAssertEqual(Array(Wire.shareClipboard(true)), [24, 0, 1, 1])
         XCTAssertEqual(Array(Wire.shareClipboard(false)), [24, 0, 1, 0])

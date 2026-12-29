@@ -10,6 +10,13 @@ public struct Clip: Equatable {
 
     /// The largest copy that crosses, in bytes. A larger one stays on the device it was made on.
     public static let byteCountLimit = 8 << 20
+    /// The largest text that crosses, in bytes: Android's clipboard takes a clip in one message of about a megabyte.
+    public static let textByteCountLimit = 256 << 10
+
+    /// Whether the clip is small enough to cross.
+    public var crosses: Bool {
+        bytes.count <= (kind == .text ? Clip.textByteCountLimit : Clip.byteCountLimit)
+    }
 
     public let kind: Kind
     /// Whether the app it was copied in marked it as a secret, such as a password.

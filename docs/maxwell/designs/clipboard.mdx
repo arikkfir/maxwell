@@ -43,7 +43,7 @@ flowchart LR
 - **Pictures from the Mac**: sent as PNG. The agent writes it into the companion app with `content write` and puts that app's address on the clipboard, which lets the app that pastes read it. Only a caller that may inject input reaches the address otherwise, which the shell user may and no app from a store can.
 - **A copied file** on the Mac crosses when it is one picture. Any other file stays.
 - **Secrets**: a copy that its app marks as a secret, as password managers do, crosses and stays marked, so the other side's clipboard history and previews leave it out too. A copy marked as transient or generated on the Mac does not cross.
-- **Size**: a copy over 8 MB stays on the device it was made on.
+- **Size**: a picture over 8 MB and a text over 256 KB stay on the device they were made on. Android's clipboard takes a clip in one message of about a megabyte, which bounds text.
 
 ### On the wire
 
@@ -71,7 +71,8 @@ A clip crosses in chunks so that a call's frames, which share the connection, go
 - What was copied is never written to a log, on either side: only its kind and its size.
 - The copies travel inside the adb connection, which is authenticated and encrypted on Wi-Fi, and only to the Mac that started the agent with this run's token.
 - The Mac's last copied picture stays in the companion app's own files until the next one replaces it.
-- If Android refuses the shell user the clipboard, the agent logs it once and nothing crosses from the Pixel. The way around it would be a share target in the companion app.
+- If Android refuses the shell user the clipboard, nothing crosses from the Pixel. It refuses by giving nothing, so the agent logs once when a new copy comes out empty, and says at the start when the clipboard looks empty.
+- A `content` command that does not end within 20 seconds is ended, so an app that never answers cannot hold the agent. No lock is held while one runs, so a call's voice never waits for a picture. The way around it would be a share target in the companion app.
 - If the companion app is missing, text still crosses and a picture from the Mac is logged as not set.
 - The phone may show its "pasted from your clipboard" notice when the agent reads a copy.
 

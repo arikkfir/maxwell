@@ -95,7 +95,7 @@ final class ClipboardShare: NSObject {
         } else if let image = NSImage(pasteboard: pasteboard), let pngData = Self.pngData(of: image) {
             clip = Clip(kind: .picture, concealed: concealed, bytes: pngData)
         }
-        if let clip, clip.bytes.count > Clip.byteCountLimit {
+        if let clip, !clip.crosses {
             log("A copy of \(clip.bytes.count) bytes is too large to cross to the phone.")
             return nil
         }
