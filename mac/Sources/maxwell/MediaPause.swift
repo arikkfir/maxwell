@@ -45,7 +45,12 @@ final class MediaPause {
             return
         }
         // A browser keeps its output running under a paused video, so sound alone is no proof.
-        guard !playingProcessIDs.isEmpty, Self.playerPlays() == true else { return }
+        guard !playingProcessIDs.isEmpty else { return }
+        guard let playerPlays = Self.playerPlays() else {
+            log("The Mac would not say whether a player plays: leaving it alone for this call.")
+            return
+        }
+        guard playerPlays else { return }
         guard CGPreflightPostEventAccess() else {
             log("Something plays on the Mac, but Maxwell may not press keys: it plays on under the call.")
             return
