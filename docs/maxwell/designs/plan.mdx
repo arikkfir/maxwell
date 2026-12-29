@@ -27,7 +27,7 @@ Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feat
 | Copy and paste | 🟢 Works in the owner's first try, [design](./clipboard.mdx), [KFIRS-853](https://cobranch.app/kfirs/issues/KFIRS-853) |
 | Notifications | ⚪ Not started |
 | Focus sync | ⚪ Not started, [KFIRS-874](https://cobranch.app/kfirs/issues/KFIRS-874) |
-| SMS and RCS, also for agents through MCP | ⚪ Not started, to be designed with the owner |
+| SMS and RCS, also for agents through MCP | 🟡 Designed with the owner, not built, [design](./messages.mdx), [KFIRS-881](https://cobranch.app/kfirs/issues/KFIRS-881) |
 
 ## How it works today
 
@@ -122,9 +122,9 @@ flowchart LR
 | 1 | Calls | 🟢 In `main` | High | A day of calls with the Pixel in a pocket | [KFIRS-816](https://cobranch.app/kfirs/issues/KFIRS-816) |
 | 2 | Copy and paste | 🟢 In `main` | Medium | Copy on one, paste on the other, text and pictures, both ways | [KFIRS-853](https://cobranch.app/kfirs/issues/KFIRS-853) |
 | 3 | Build and test every branch before it merges, and publish every merge | 🟢 Done: three jobs, the Mac app on a rented Mac, and a disk image to download ([design](./releases.mdx)) | Low | A failing test cannot reach `main`, and anyone can install Maxwell | [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850), [KFIRS-876](https://cobranch.app/kfirs/issues/KFIRS-876) |
-| 4a | Messages: the design, with the owner | ⚪ Next | Medium | The owner agrees how messages are stored, served and protected | To be filed |
-| 4b | Messages: SMS and RCS in a native window | ⚪ Not started | High | A week without the Google Messages website | To be filed |
-| 4c | Messages: reachable by agents through MCP | ⚪ Not started | High | Claude reads and answers a conversation the owner points it at, with the messages kept on the Mac | To be filed |
+| 4a | Messages: the design, with the owner | 🟢 Agreed, [design](./messages.mdx) | Medium | The owner agrees how messages are stored, served and protected | [KFIRS-870](https://cobranch.app/kfirs/issues/KFIRS-870) |
+| 4b | Messages: SMS and RCS in a native window | ⚪ Next | High | A week without the Google Messages website | [KFIRS-882](https://cobranch.app/kfirs/issues/KFIRS-882) |
+| 4c | Messages: reachable by agents through MCP, in batches | ⚪ Not started | High | Claude sorts out the owner's spam and answers a conversation, with the messages kept on the Mac | [KFIRS-883](https://cobranch.app/kfirs/issues/KFIRS-883) |
 | 5 | Notifications | ⚪ Not started | Medium | A normal day with every wanted banner and no junk | To be filed |
 | 6 | Focus sync: a Focus on the Mac and Do Not Disturb on the Pixel turn on and off together | ⚪ Not started | Medium, unproven on the Mac | One switch on either device quiets both | [KFIRS-874](https://cobranch.app/kfirs/issues/KFIRS-874) |
 | 7a | Calls: livelier banners, a sign of each press | ⚪ Later | Low | A click shows at once | [KFIRS-847](https://cobranch.app/kfirs/issues/KFIRS-847) |
@@ -138,8 +138,8 @@ None of this is built or tried on the owner's devices yet.
 
 | Feature | Approach | Main risk | Way around it |
 |---------|----------|-----------|---------------|
-| SMS and RCS | libgm, the open-source library that speaks the Google Messages protocol, behind a native window | The protocol is unofficial and Google may change it | The helper updates by itself; SMS falls back to Android's own APIs |
-| Messages for agents | The owner's idea: messages stay on the Mac, a public MCP server relays each request to Maxwell through a tunnel the Mac opens | The relay sits on the internet: who may connect, what they may read or send, and what the relay sees are all undecided | Designed with the owner before any code |
+| SMS and RCS | libgm, the open-source library that speaks the Google Messages protocol, behind a native window | The protocol is unofficial and Google may change it | A new Maxwell release carries libgm's fix; the Pixel and the store on the Mac keep working meanwhile |
+| Messages for agents | The owner's idea: messages stay on the Mac, a public MCP server relays each request to Maxwell through a tunnel the Mac opens | The relay sits on the internet | A Google sign-in reaches one Mac alone, and the relay keeps no message: [the design](./messages.mdx) |
 | Notifications | A notification listener in the small app on the Pixel, and a rule engine on the Mac that decides what shows | One-time codes are hidden from listeners since Android 15 | One grant over adb, unverified on Android 17 |
 | Focus sync | The agent on the Pixel reads and sets Do Not Disturb; the Mac app watches its Focus and sets it through a shortcut | macOS has no public call that sets a Focus, and reading one may need a grant | A shortcut the installer adds, run by Maxwell; unverified on macOS 27 |
 
@@ -159,6 +159,5 @@ None of this is built or tried on the owner's devices yet.
 
 ## Open questions
 
-- How are messages served to agents: where the MCP server runs, how it reaches the Mac, who may connect and what they may do?
 - Does the hub have a Mac that can build and test a branch?
 - Can WhatsApp calls be carried the same way as cellular ones?
