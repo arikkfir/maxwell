@@ -27,7 +27,7 @@ flowchart LR
     gate["Agent gate<br/>owner's rules, approvals"]
     tunnel["Tunnel client"]
   end
-  relay["Maxwell relay<br/>public MCP server, kfirs cluster"]
+  relay["Maxwell relay<br/>public MCP server, the hub's cluster"]
   agents["Claude and other agents"]
   gm <--> google
   google <-->|"route 1: history, live, send"| helper
@@ -42,11 +42,11 @@ flowchart LR
 
 ### From the Pixel to the Mac
 
-Android lets no app but Google Messages read RCS chats: they are not in the phone's telephony provider. Google's RCS archival API, which does put them there, works only on fully managed devices. So Maxwell takes two routes into one store, which drops duplicates by conversation, time and text.
+Android lets no app but Google Messages read RCS chats: they are not in the phone's telephony provider. Google's RCS archival API, which does put them there, works only on fully managed devices. So Maxwell takes two routes into one store. Route 1 is authoritative: a message from route 2 is dropped when route 1 holds one in the same conversation with the same text within 120 seconds, since the two routes stamp time on different clocks, and route 2 fills only what route 1 missed.
 
 | | Route 1: libgm | Route 2: phone agent |
 | --- | --- | --- |
-| How | A Go helper in Maxwell.app runs [libgm](https://github.com/mautrix/gmessages), paired once with the owner's Google account, as Messages for web is | The companion app holds `READ_SMS`, `SEND_SMS` and `RECEIVE_SMS`, granted once over adb; the agent reads `content://sms` and `content://mms`, watches them, and sends with `SmsManager` |
+| How | A Go helper in Maxwell.app runs [libgm](https://github.com/mautrix/gmessages), paired once with the owner's Google account, as Messages for web is | The companion app holds `READ_SMS`, `SEND_SMS` and `RECEIVE_SMS`, granted to it once over adb. It reads `content://sms` and `content://mms`, watches them with a `ContentObserver` and sends with `SmsManager`, and hands messages to the agent and takes sends from it as it already does for calls and the clipboard |
 | SMS and MMS | ✅ history and new | ✅ history and new |
 | RCS | ✅ history, new, send, receipts, reactions | 🟡 new messages and replies through the notification listener, once notifications exist; no history |
 | Pixel away from the Mac | ✅ the phone needs only internet | ❌ same Wi-Fi |
@@ -74,7 +74,7 @@ One request, start to end:
 | `send_message` | Sends text to a conversation or a number | Yes, Send or Deny on a banner |
 | `mark_read` | Marks a conversation read | No |
 
-The relay is a Go service under `relay/`, following the hub's service conventions, delivered by Cobranch to the kfirs cluster on the domain the website work picks. It keeps no message on disk or in logs; spans name only the tool, the account and the outcome.
+The relay is a Go service under `relay/`, following the hub's service conventions, delivered by Cobranch to the hub's cluster (see [the hub platform](https://cobranch.app/kfirs/infra/blob/main/docs/platform.mdx)) on the domain the website work picks. It keeps no message on disk or in logs; spans name only the tool, the account and the outcome.
 
 ## Decisions
 
@@ -105,7 +105,7 @@ Two batches, each one branch tested once by the owner:
 | A · Messages on the Mac: store, libgm helper and pairing, SMS route through the agent, native window, new-message banner | A week of texting from the Mac | High |
 | B · Agents through MCP: relay and its delivery, sign-in, tunnel client, agent gate, approval banner, Agent activity window | Claude reads a conversation and sends a reply he approves | Medium |
 
-Batch A starts with a five-minute probe that the SMS grants work over adb on Android 17. Batch B needs the build and test jobs of [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850), a delivery of the relay to the kfirs cluster (to be filed with batch B, in `cobranch.yaml` here and in `kfirs/infra`), and the domain the website work picks.
+Batch A starts with a five-minute probe that the SMS grants work over adb on Android 17. Batch B needs the build and test jobs of [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850), a delivery of the relay to the hub's cluster (to be filed with batch B, in `cobranch.yaml` here and in `kfirs/infra`), and the domain the website work picks.
 
 ## Open questions
 
@@ -114,4 +114,4 @@ Batch A starts with a five-minute probe that the SMS grants work over adb on And
 3. What agents may read: everything but hidden conversations and codes (proposed), or only allowed conversations?
 4. How agents sign in: Google sign-in through the relay (proposed), the kfirs hub's sign-in, or a secret key in the address?
 5. Who the relay serves: every Maxwell user, each reaching their own Mac (proposed), or the owner alone for now?
-6. Unverified: whether pairing libgm signs out messages.google.com sessions, and whether `pm grant` of the SMS permissions works on Android 17.
+6. Unverified: whether pairing libgm signs out messages.google.com sessions, and whether `pm grant` of the SMS permissions to the companion app works on Android 17.
