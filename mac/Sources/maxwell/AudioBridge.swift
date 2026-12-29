@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreAudio
+import MaxwellAudio
 import MaxwellExceptions
 import MaxwellWire
 
@@ -9,8 +10,9 @@ struct AudioBridgeError: Error, CustomStringConvertible {
 
 /// AudioBridge is one call's audio on the Mac: it plays the far end's frames on the speakers
 /// and turns the microphone into frames for the call. It runs both through Apple's voice
-/// processing, so the far end does not hear itself echoed from the speakers. main creates one
-/// per call, which keeps the microphone off between calls.
+/// processing, and the microphone then through Maxwell's own echo canceller, so the far end does
+/// not hear itself echoed from the speakers. main creates one per call, which keeps the
+/// microphone off between calls.
 final class AudioBridge {
     // Frames waiting to play are delay the far end's voice arrives with, so the queue is kept
     // short, yet long enough for the bursts that Wi-Fi delivers them in: 160 ms.
@@ -34,8 +36,11 @@ final class AudioBridge {
     private var microphoneBufferReported = false
     private var playerAttached = false
     private let captureQueue = DispatchQueue(label: "maxwell.capture")
+    // Set before the engine starts, nil while echo cancelling is off.
+    private var echoCanceller: EchoCanceller?
     // Read and written on the capture queue.
     private var microphoneMuted = false
+    private var sentFrameCount = 0
 
     init(sampleRate: Double, frameMillis: Int, onUplinkFrame: @escaping (Data) -> Void) throws {
         guard let wireFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: true),
@@ -49,18 +54,40 @@ final class AudioBridge {
         self.onUplinkFrame = onUplinkFrame
     }
 
-    func start() throws {
+    /// The names of the Mac's default output and input devices, for the log line of a start that failed.
+    static func defaultDeviceNames() -> (output: String, input: String) {
+        func name(_ selector: AudioObjectPropertySelector) -> String {
+            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            var deviceID = AudioDeviceID(0)
+            var byteCount = UInt32(MemoryLayout<AudioDeviceID>.size)
+            guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &byteCount, &deviceID) == noErr else { return "unknown" }
+            address.mSelector = kAudioObjectPropertyName
+            var deviceName: Unmanaged<CFString>?
+            byteCount = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+            guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &byteCount, &deviceName) == noErr, let deviceName else { return "unknown" }
+            return deviceName.takeRetainedValue() as String
+        }
+        return (name(kAudioHardwarePropertyDefaultOutputDevice), name(kAudioHardwarePropertyDefaultInputDevice))
+    }
+
+    /// Starts the call's audio. wanted says whether the call still waits for it, and is asked before the second try.
+    func start(wanted: () -> Bool) throws {
         // Echo cancelling may be what delays the far end's voice; this runs a call without it, to compare.
         if ProcessInfo.processInfo.environment["MAXWELL_ECHO_CANCELLING"] == "off" {
             log("Echo cancellation is off, as MAXWELL_ECHO_CANCELLING asks.")
             try startEngine(voiceProcessing: false)
             return
         }
+        // Apple's canceller leaves an echo when the output adds delay it does not report, as speakers behind a monitor do.
+        echoCanceller = EchoCanceller(sampleRate: Int(wireFormat.sampleRate), frameSampleCount: frameByteCount / 2)
         do {
             try startEngine(voiceProcessing: true)
         } catch {
-            log("Echo cancellation is off: voice processing would not start with these audio devices (\(error)).")
             stop()
+            guard wanted() else {
+                throw AudioBridgeError(description: "given up after voice processing would not start (\(error))")
+            }
+            log("Apple's voice processing is off: it would not start with these audio devices (\(error)). Maxwell's own echo canceller still runs.")
             engine = AVAudioEngine()
             player = AVAudioPlayerNode()
             try startEngine(voiceProcessing: false)
@@ -185,15 +212,17 @@ final class AudioBridge {
         if queueFull {
             return
         }
-        frame.withUnsafeBytes { bytes in
-            let wireSamples = bytes.bindMemory(to: Int16.self)
-            for index in 0..<sampleCount {
-                samples[index] = Float(Int16(littleEndian: wireSamples[index])) / 32768
-            }
+        let wireSamples = frame.withUnsafeBytes { bytes in
+            bytes.bindMemory(to: Int16.self).map { Int16(littleEndian: $0) }
+        }
+        for index in 0..<sampleCount {
+            samples[index] = Float(wireSamples[index]) / 32768
         }
         buffer.frameLength = AVAudioFrameCount(sampleCount)
         player.scheduleBuffer(buffer) { [weak self] in
             guard let self else { return }
+            // The canceller learns the frame as it plays, which the output's clock paces, as it does the microphone.
+            self.echoCanceller?.notePlayed(wireSamples)
             self.lock.lock()
             self.queuedBufferCount -= 1
             self.lock.unlock()
@@ -205,7 +234,8 @@ final class AudioBridge {
         guard let converter, !voiceSamples.isEmpty,
               let microphoneBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(voiceSamples.count)),
               let bufferSamples = microphoneBuffer.floatChannelData?[0] else { return }
-        if microphoneMuted {
+        // The echo canceller hears the microphone while it is muted too, and what it returns is not sent.
+        if microphoneMuted && echoCanceller == nil {
             bufferSamples.update(repeating: 0, count: voiceSamples.count)
         } else {
             voiceSamples.withUnsafeBufferPointer { bufferSamples.update(from: $0.baseAddress!, count: voiceSamples.count) }
@@ -233,8 +263,31 @@ final class AudioBridge {
         guard conversionError == nil, wireBuffer.frameLength > 0, let samples = wireBuffer.int16ChannelData?[0] else { return }
         pendingUplinkBytes.append(UnsafeBufferPointer(start: samples, count: Int(wireBuffer.frameLength)))
         while pendingUplinkBytes.count >= frameByteCount {
-            onUplinkFrame(pendingUplinkBytes.prefix(frameByteCount))
+            sendUplinkFrame(pendingUplinkBytes.prefix(frameByteCount))
             pendingUplinkBytes.removeFirst(frameByteCount)
+        }
+    }
+
+    // Runs on the capture queue: takes the echo out of one frame and sends it.
+    private func sendUplinkFrame(_ frame: Data) {
+        guard let echoCanceller else {
+            onUplinkFrame(frame)
+            return
+        }
+        let microphoneSamples = frame.withUnsafeBytes { bytes in
+            bytes.bindMemory(to: Int16.self).map { Int16(littleEndian: $0) }
+        }
+        // Every frame goes through the canceller, muted or not: one it missed would leave what it
+        // learned out of step with what the speakers played, and the echo would return at each unmute.
+        let sentSamples = echoCanceller.cancel(microphoneSamples, measured: !microphoneMuted).map { $0.littleEndian }
+        onUplinkFrame(microphoneMuted ? Data(count: frame.count) : sentSamples.withUnsafeBufferPointer { Data(buffer: $0) })
+        sentFrameCount += 1
+        // How much of the far end goes back into the call, every five seconds of it.
+        if sentFrameCount == Self.reportedFrameCount {
+            sentFrameCount = 0
+            if let report = echoCanceller.report() {
+                log(report)
+            }
         }
     }
 }

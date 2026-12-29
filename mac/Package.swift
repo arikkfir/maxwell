@@ -7,11 +7,13 @@ var targets: [Target] = [
     // SpeexDSP's echo canceller, which removes the echo that Apple's voice processing leaves behind.
     .target(name: "SpeexDSP", path: "Sources/SpeexDSP", exclude: ["COPYING", "README.md"],
             cSettings: [.define("FLOATING_POINT"), .define("USE_KISS_FFT"), .define("EXPORT", to: "")]),
+    .target(name: "MaxwellAudio", dependencies: ["SpeexDSP"], path: "Sources/MaxwellAudio"),
+    .testTarget(name: "MaxwellAudioTests", dependencies: ["MaxwellAudio"], path: "Tests/MaxwellAudioTests"),
 ]
-// The app needs AppKit, so only a Mac builds it. The repository's test job runs on Linux, where the package is the wire protocol alone.
+// The app needs AppKit, so only a Mac builds it. The repository's test job runs on Linux, where the package is the wire protocol and the echo canceller.
 #if os(macOS)
 targets.append(.target(name: "MaxwellExceptions", path: "Sources/MaxwellExceptions"))
-targets.append(.executableTarget(name: "maxwell", dependencies: ["MaxwellWire", "MaxwellExceptions"], path: "Sources/maxwell"))
+targets.append(.executableTarget(name: "maxwell", dependencies: ["MaxwellWire", "MaxwellAudio", "MaxwellExceptions"], path: "Sources/maxwell"))
 #endif
 
 let package = Package(

@@ -23,6 +23,8 @@ private let silenceCheckIntervalSeconds = 5.0
 private let silenceTimeoutSeconds = 10.0
 private let aliveIntervalSeconds = 2.0
 private let quitTimeoutSeconds = 3.0
+// A healthy start takes about a second. An output device that accepts a start and never plays holds one for ten.
+private let audioStartTimeoutSeconds = 4.0
 private let opensAtLoginOfferedKey = "opensAtLoginOffered"
 
 private struct Options {
@@ -83,6 +85,12 @@ private final class Session {
     private let token: String
     private var link: AgentLink?
     private var audioBridge: AudioBridge?
+    private var queue: DispatchQueue?
+    // Concurrent, so that a start a stuck device still holds does not keep the next call's start waiting.
+    private let audioStartQueue = DispatchQueue(label: "maxwell.audio-start", attributes: .concurrent)
+    private var audioStartCount = 0
+    /// The number of the audio start whose result the call still waits for, or nil when it waits for none.
+    private var awaitedAudioStartNumber: Int?
     private var sampleRate = 16000.0
     private var greeted = false
     private var closed = false
@@ -99,6 +107,8 @@ private final class Session {
     var onCalls: (([PhoneCall]) -> Void)?
     /// Called when the call's audio comes to the Mac, and when it leaves it.
     var onCallOnMac: ((Bool) -> Void)?
+    /// Called on the session's queue when a call went back to the phone because the Mac's audio would not start.
+    var onAudioStartFailed: (() -> Void)?
     /// Called on the session's queue with the phone's contacts, each time the agent has sent them all.
     var onContacts: (([Contact]) -> Void)?
     /// Called on the session's queue with the phone's recent calls, newest first, each time the agent has sent them all.
@@ -115,6 +125,7 @@ private final class Session {
     }
 
     func start(queue: DispatchQueue) {
+        self.queue = queue
         let link = AgentLink(port: forwardedPort, queue: queue, onMessage: { [weak self] message in
             self?.handle(message)
         }, onClose: { [weak self] reason in
@@ -172,21 +183,10 @@ private final class Session {
             link?.sendShareClipboard(clipboardShared)
         case .callStarted:
             log("Call started: the Mac is now its speaker and microphone.")
-            do {
-                let bridge = try AudioBridge(sampleRate: sampleRate, frameMillis: frameMillis) { [weak self] frame in
-                    self?.link?.sendUplinkFrame(frame)
-                }
-                try bridge.start()
-                audioBridge = bridge
-                onCallOnMac?(true)
-            } catch {
-                // Without the Mac's audio the call would be silent both ways. The connection stays, because a
-                // new one would take the call again and fail again, every few seconds for the whole call.
-                log("Could not start the Mac's audio (\(error)): the call goes back to the phone.")
-                link?.sendMoveCall(toMac: false)
-            }
+            startAudio()
         case .callEnded:
             log("The call's audio left the Mac.")
+            awaitedAudioStartNumber = nil
             audioBridge?.stop()
             audioBridge = nil
             onCallOnMac?(false)
@@ -212,6 +212,55 @@ private final class Session {
                 onClip?(clip)
             }
         }
+    }
+
+    // The start runs off the session's queue: while a stuck audio device holds it, the session
+    // still reads the agent and tells it the Mac is alive, and can give the call back.
+    private func startAudio() {
+        guard let queue else { return }
+        audioStartCount += 1
+        let audioStartNumber = audioStartCount
+        awaitedAudioStartNumber = audioStartNumber
+        let sampleRate = sampleRate
+        audioStartQueue.async { [weak self] in
+            let started = Result {
+                let bridge = try AudioBridge(sampleRate: sampleRate, frameMillis: frameMillis) { [weak self] frame in
+                    self?.link?.sendUplinkFrame(frame)
+                }
+                // A start the call no longer waits for stops before its second try, which a stuck device holds as long as the first.
+                try bridge.start(wanted: { queue.sync { self?.awaitedAudioStartNumber == audioStartNumber } })
+                return bridge
+            }
+            queue.async {
+                guard let self, !self.closed, self.awaitedAudioStartNumber == audioStartNumber else {
+                    // The call ended or was given back meanwhile, so nothing is left to play.
+                    (try? started.get())?.stop()
+                    return
+                }
+                self.awaitedAudioStartNumber = nil
+                switch started {
+                case .success(let bridge):
+                    self.audioBridge = bridge
+                    self.onCallOnMac?(true)
+                case .failure(let error):
+                    self.giveCallBack(reason: "\(error)")
+                }
+            }
+        }
+        queue.asyncAfter(deadline: .now() + audioStartTimeoutSeconds) { [weak self] in
+            guard let self, !self.closed, self.awaitedAudioStartNumber == audioStartNumber else { return }
+            self.awaitedAudioStartNumber = nil
+            self.giveCallBack(reason: "no audio within \(Int(audioStartTimeoutSeconds)) seconds")
+        }
+    }
+
+    // Without the Mac's audio the call would be silent both ways. The connection stays, because a
+    // new one would take the call again and fail again, every few seconds for the whole call.
+    private func giveCallBack(reason: String) {
+        let deviceNames = AudioBridge.defaultDeviceNames()
+        log("Could not start the Mac's audio (\(reason)) with output \"\(deviceNames.output)\" and input \"\(deviceNames.input)\": the call goes back to the phone.")
+        link?.sendMoveCall(toMac: false)
+        onAudioStartFailed?()
     }
 
     func answer() {
@@ -287,6 +336,7 @@ private final class Session {
     func close(stoppingAgentOnPhone: Bool = true) {
         guard !closed else { return }
         closed = true
+        awaitedAudioStartNumber = nil
         audioBridge?.stop()
         audioBridge = nil
         link?.close()
@@ -314,6 +364,8 @@ private final class Phone {
     var onCalls: (([PhoneCall]) -> Void)?
     /// Called when the call's audio comes to the Mac, and when it leaves it.
     var onCallOnMac: ((Bool) -> Void)?
+    /// Called when a call went back to the phone because the Mac's audio would not start.
+    var onAudioStartFailed: (() -> Void)?
     var onContacts: (([Contact]) -> Void)?
     var onCallRecords: (([CallRecord]) -> Void)?
     var onClip: ((Clip) -> Void)?
@@ -355,6 +407,7 @@ private final class Phone {
             session.onCallState = onCallState
             session.onCalls = onCalls
             session.onCallOnMac = onCallOnMac
+            session.onAudioStartFailed = onAudioStartFailed
             session.onContacts = onContacts
             session.onCallRecords = onCallRecords
             session.onClip = onClip
@@ -553,6 +606,9 @@ private func run() throws {
     onDialled = { number in menuBar.noteDialled(number) }
     phone.onCallOnMac = { callOnMac in
         DispatchQueue.main.async { menuBar.callOnMac = callOnMac }
+    }
+    phone.onAudioStartFailed = {
+        DispatchQueue.main.async { menuBar.noteAudioStartFailed() }
     }
     phone.onContacts = { contacts in
         DispatchQueue.main.async {

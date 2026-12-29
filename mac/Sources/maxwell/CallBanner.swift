@@ -66,11 +66,14 @@ final class CallBanner: NSObject {
         showDuration()
     }
 
-    /// Makes room under the banner for a second call's banner, and says where the banner is, or
-    /// nil while it does not show.
-    func makeRoomBelow() -> NSRect? {
+    /// Shows lowerPanel under the banner, in the keypad's place, and says whether it did: not
+    /// while the banner does not show.
+    @discardableResult
+    func showBelow(_ lowerPanel: NSPanel) -> Bool {
+        guard let panel else { return false }
         hideKeypad()
-        return panel?.frame
+        Banner.show(lowerPanel, below: panel)
+        return true
     }
 
     func hide() {
@@ -134,9 +137,7 @@ final class CallBanner: NSObject {
         let content = NSStackView(views: [grid])
         content.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
         let keypadPanel = Banner.makePanel(content: content, minimumWidth: 0)
-        // Under the banner, with their right edges in line.
-        keypadPanel.setFrameTopLeftPoint(NSPoint(x: panel.frame.maxX - keypadPanel.frame.width, y: panel.frame.minY - 8))
-        keypadPanel.orderFrontRegardless()
+        Banner.show(keypadPanel, below: panel)
         self.keypadPanel = keypadPanel
     }
 

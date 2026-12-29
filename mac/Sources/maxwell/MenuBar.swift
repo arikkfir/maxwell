@@ -38,6 +38,8 @@ final class MenuBar: NSObject {
     private var ringPanel: NSPanel?
     private let onCallBack: (String) -> Void
     private var missedCallPanel: NSPanel?
+    private static let audioStartFailureNoticeSeconds = 20.0
+    private var audioStartFailurePanel: NSPanel?
     // The call the notice is about, until the owner dismisses it or calls back.
     private var missedCall: CallRecord?
     private var missedCallWatch = MissedCallWatch()
@@ -64,6 +66,9 @@ final class MenuBar: NSObject {
     var callOnMac = false {
         didSet {
             if callOnMac != oldValue {
+                if callOnMac {
+                    dismissAudioStartFailure()
+                }
                 show(callState, ringingNumber: ringingNumber)
             }
         }
@@ -179,9 +184,10 @@ final class MenuBar: NSObject {
         showInstalledAppState()
         ringPanel?.close()
         ringPanel = callState == .ringing && !ringRequestSent ? makeRingPanel(caller: caller) : nil
-        if ringsDuringCall, let ringPanel, let callBannerFrame = callBanner.makeRoomBelow() {
+        if ringsDuringCall, let ringPanel {
             // Under the call's banner, which keeps its place and its buttons.
-            ringPanel.setFrameTopLeftPoint(NSPoint(x: callBannerFrame.maxX - ringPanel.frame.width, y: callBannerFrame.minY - 8))
+            callBanner.showBelow(ringPanel)
+            dismissAudioStartFailureIfCovered(by: ringPanel)
         }
         ringPanel?.orderFrontRegardless()
         // A second call does not ring over the call in progress, and the Pixel only beeps for it.
@@ -218,6 +224,7 @@ final class MenuBar: NSObject {
         case .idle:
             partyNumber = ""
             callBanner.hide()
+            dismissAudioStartFailure()
         case .ringing:
             if !ringsDuringCall {
                 callBanner.hide()
@@ -233,12 +240,12 @@ final class MenuBar: NSObject {
         heldCallPanel?.close()
         heldCallPanel = nil
         // A banner under the call's banner shows after the keypad, so the keypad gives way only for a held call.
-        if callState == .active, phoneCalls.count > 1, let heldCall = phoneCalls.first(where: { $0.state == .held }),
-           let callBannerFrame = callBanner.makeRoomBelow() {
+        if callState == .active, phoneCalls.count > 1, let heldCall = phoneCalls.first(where: { $0.state == .held }) {
             let heldCallPanel = makeHeldCallPanel(heldCall)
-            heldCallPanel.setFrameTopLeftPoint(NSPoint(x: callBannerFrame.maxX - heldCallPanel.frame.width, y: callBannerFrame.minY - 8))
-            heldCallPanel.orderFrontRegardless()
-            self.heldCallPanel = heldCallPanel
+            if callBanner.showBelow(heldCallPanel) {
+                self.heldCallPanel = heldCallPanel
+                dismissAudioStartFailureIfCovered(by: heldCallPanel)
+            }
         }
     }
 
@@ -283,6 +290,42 @@ final class MenuBar: NSObject {
         guard callState == .idle, let newMissedCall = missedCallWatch.missedCall(in: callRecords, at: Date()) else { return }
         missedCall = newMissedCall
         show(callState, ringingNumber: ringingNumber)
+    }
+
+    /// Tells the owner that a call went back to the phone because the Mac's sound would not start,
+    /// which nothing else on screen explains. The notice goes when the call ends or reaches the Mac. Call it on the main thread.
+    func noteAudioStartFailed() {
+        // The call may have ended as its audio gave up.
+        guard callState != .idle else { return }
+        audioStartFailurePanel?.close()
+        let panel = Banner.makePanel(content: Banner.makeContent(
+            titleLabel: NSTextField(labelWithString: "The Mac's sound would not start"),
+            detailLabel: NSTextField(labelWithString: "The call is on the Pixel. Check the output in Sound settings."),
+            buttons: [Banner.makeRoundButton(symbolName: "xmark", color: .systemGray, label: "Dismiss", target: self, action: #selector(dismissAudioStartFailure))]))
+        audioStartFailurePanel = panel
+        // Under a held or a second call's banner when one shows, so that neither covers the other.
+        if let lowerPanel = heldCallPanel ?? (ringsDuringCall ? ringPanel : nil) {
+            Banner.show(panel, below: lowerPanel)
+        } else if !callBanner.showBelow(panel) {
+            panel.orderFrontRegardless()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.audioStartFailureNoticeSeconds) { [weak self, weak panel] in
+            if let self, let panel, self.audioStartFailurePanel === panel {
+                self.dismissAudioStartFailure()
+            }
+        }
+    }
+
+    @objc private func dismissAudioStartFailure() {
+        audioStartFailurePanel?.close()
+        audioStartFailurePanel = nil
+    }
+
+    // A banner that shows under the call's banner after the notice takes the notice's place.
+    private func dismissAudioStartFailureIfCovered(by lowerPanel: NSPanel) {
+        if let audioStartFailurePanel, audioStartFailurePanel.frame.intersects(lowerPanel.frame) {
+            dismissAudioStartFailure()
+        }
     }
 
     private func makeMissedCallPanel(_ missedCall: CallRecord) -> NSPanel {
