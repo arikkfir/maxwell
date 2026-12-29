@@ -1,5 +1,4 @@
 import AVFoundation
-import CoreGraphics
 import Network
 
 /// StartupPermissions asks the owner, as Maxwell starts, for everything macOS lets it do only
@@ -29,8 +28,6 @@ final class StartupPermissions {
             }
         }
         // Pausing what plays for a call is a key press, which macOS opens Device Control and Data Access for.
-        if !CGPreflightPostEventAccess() {
-            CGRequestPostEventAccess()
-        }
+        MediaPause.requestKeyAccess()
     }
 }

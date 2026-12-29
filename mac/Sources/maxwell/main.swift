@@ -663,7 +663,6 @@ private func run() throws {
     })
     phoneLinks.register()
     offerOpensAtLoginOnce()
-    MediaPause.requestKeyAccess()
     queue.async { phone.connect() }
     // Held to the end of the run: the Apple event manager does not retain its handler.
     withExtendedLifetime((phoneLinks, stopSources, clipboardShare, startupPermissions)) {
