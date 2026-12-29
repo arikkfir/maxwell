@@ -21,6 +21,7 @@ flowchart LR
   P --> W[Job wire<br/>Linux pod]
   P --> H[Job messages<br/>Linux pod]
   A -->|artifact pixel:<br/>jar and companion app| M[Job mac<br/>Linux pod]
+  H -->|artifact helper:<br/>maxwell-messages| M
   M -->|nomac run| N[A fresh Mac at NoMac<br/>test, build, sign, package]
   N <-->|image and ticket| Y[Apple's notary]
   N -->|artifact image:<br/>disk image and release.json| M
@@ -33,11 +34,11 @@ flowchart LR
 | Job | Runs on | Does | Keeps |
 | --- | --- | --- | --- |
 | `agent` | Linux pod, Android SDK | Builds the Pixel's agent and the companion app | Artifact `pixel` |
-| `wire` | Linux pod, Swift | Tests the wire protocol on Linux | Nothing |
 | `messages` | Linux pod, Go | Tests the [messages helper](./messages.mdx) and builds it for the Mac | Artifact `helper` |
-| `mac` | Linux pod, which starts a Mac at NoMac | Takes `pixel`, runs every Swift test, builds and signs `Maxwell.app`, packages it, has Apple notarize the image | Artifact `image` |
+| `wire` | Linux pod, Swift | Tests the Swift that needs no Mac: the wire protocol, the echo canceller, and what the Messages window shows | Nothing |
+| `mac` | Linux pod, which starts a Mac at NoMac | Takes `pixel` and `helper`, runs every Swift test, builds and signs `Maxwell.app`, packages it, has Apple notarize the image | Artifact `image` |
 
-`main` requires all four. Job `mac` runs one command, `nomac run`: it starts a fresh Mac, uploads the checkout and `pixel`, runs `mac/ci.sh` there, brings back folder `image` and deletes the Mac, whatever the result. `--max-cost 1` ends a run that would cost more than a dollar.
+`main` requires all four. Job `mac` runs one command, `nomac run`: it starts a fresh Mac, uploads the checkout, `pixel` and `helper`, runs `mac/ci.sh` there, brings back folder `image` and deletes the Mac, whatever the result. `--max-cost 1` ends a run that would cost more than a dollar.
 
 ### What a merge publishes
 
@@ -58,7 +59,7 @@ The Mac app is signed with the owner's Developer ID, which Apple issued to him, 
 | Key | Signs | Kept | Read by |
 | --- | --- | --- | --- |
 | NoMac API key | Nothing: it starts and stops Macs on the account | Cobranch secret `NOMAC_API_KEY` | Job `mac` |
-| Developer ID `Developer ID Application: Arye Kfir (9ARDRAN4L7)`, valid until 28 Jan 2028 | `Maxwell.app`, its `adb` and the disk image | NoMac account secrets `MAXWELL_DEVELOPER_ID_IDENTITY` (the `.p12` file) and `MAXWELL_DEVELOPER_ID_PASSWORD` | Every Mac the account starts |
+| Developer ID `Developer ID Application: Arye Kfir (9ARDRAN4L7)`, valid until 28 Jan 2028 | `Maxwell.app`, its `adb` and `maxwell-messages`, and the disk image | NoMac account secrets `MAXWELL_DEVELOPER_ID_IDENTITY` (the `.p12` file) and `MAXWELL_DEVELOPER_ID_PASSWORD` | Every Mac the account starts |
 | App Store Connect API key | Nothing: it lets `notarytool` ask Apple's notary as the owner's team | NoMac account secrets `MAXWELL_NOTARY_KEY` (the `.p8` file), `MAXWELL_NOTARY_KEY_ID` and `MAXWELL_NOTARY_ISSUER_ID` | Every Mac the account starts |
 | `Maxwell Local Signing`, a key each Mac makes for itself | A build made by `install.sh` or `package.sh` outside a release | That Mac's login keychain | `mac/sign.sh` |
 | Companion keystore | The Pixel's companion app | Cobranch secret `COMPANION_KEYSTORE` | Job `agent` |
@@ -67,7 +68,7 @@ The Mac app is signed with the owner's Developer ID, which Apple issued to him, 
 
 ```mermaid
 flowchart LR
-  K[Keychain of the borrowed Mac<br/>Apple's G2 intermediate, Developer ID] --> S1[codesign adb, then the app<br/>hardened runtime, Apple's timestamp]
+  K[Keychain of the borrowed Mac<br/>Apple's G2 intermediate, Developer ID] --> S1[codesign adb and maxwell-messages, then the app<br/>hardened runtime, Apple's timestamp]
   S1 --> I[hdiutil: Maxwell.dmg]
   I --> S2[codesign the image]
   S2 --> T[notarytool submit, wait]

@@ -15,8 +15,7 @@ import (
 )
 
 const (
-	maxPageItemCount = 1000
-	// The phone took fifty changes nine times as fast this way as one after another.
+	// The phone took changes over four times as fast this way as one after another.
 	maxParallelChangeCount = 5
 	// A message older than this, even by a phone's clock that is behind, was not waited for: it is one the Mac missed.
 	maxArrivalAge = maxClockDifference + 5*time.Minute
@@ -59,15 +58,15 @@ func (s *Service) Run(ctx context.Context) {
 	runs.Wait()
 }
 
-// pageItemCount is how many items to answer when this many are asked for. SQLite takes a negative limit for none.
-func pageItemCount(limit int) int {
-	return max(0, min(limit, maxPageItemCount))
+// itemCount is how many items to answer when this many are asked for. SQLite takes a negative limit for none.
+func itemCount(limit int) int {
+	return max(0, limit)
 }
 
 // ListConversations answers the first conversations of a folder, or of all of them, that match the text, and how many
 // match in all.
 func (s *Service) ListConversations(ctx context.Context, filter store.ConversationFilter, limit int) ([]store.Conversation, int, error) {
-	return s.store.ListConversations(ctx, filter, pageItemCount(limit))
+	return s.store.ListConversations(ctx, filter, itemCount(limit))
 }
 
 // GetConversation answers one conversation, or store.ErrNotFound.
@@ -78,14 +77,14 @@ func (s *Service) GetConversation(ctx context.Context, conversationID string) (s
 // ListMessages answers a conversation's newest messages, oldest first, and at least those since throughID, if it isn't
 // empty.
 func (s *Service) ListMessages(ctx context.Context, conversationID string, limit int, throughID string) ([]store.Message, error) {
-	return s.store.ListMessages(ctx, conversationID, pageItemCount(limit), throughID)
+	return s.store.ListMessages(ctx, conversationID, itemCount(limit), throughID)
 }
 
 // SearchMessages answers the newest messages that hold every word of the text, and the conversations they are in.
 func (s *Service) SearchMessages(
 	ctx context.Context, text string, folder store.Folder, limit int,
 ) ([]store.Message, []store.Conversation, error) {
-	messages, err := s.store.SearchMessages(ctx, text, folder, pageItemCount(limit))
+	messages, err := s.store.SearchMessages(ctx, text, folder, itemCount(limit))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -107,7 +106,7 @@ func (s *Service) SearchMessages(
 
 // ListContacts answers the first contacts whose name or number holds the text.
 func (s *Service) ListContacts(ctx context.Context, text string, limit int) ([]store.Contact, error) {
-	return s.store.ListContacts(ctx, text, pageItemCount(limit))
+	return s.store.ListContacts(ctx, text, itemCount(limit))
 }
 
 // Failure is an item of a batch that failed, and why.
@@ -239,7 +238,7 @@ func (s *Service) Forget(ctx context.Context) error {
 	err := s.store.Clear(ctx)
 	// It may have failed after it emptied the store.
 	s.requestedAttachments.Clear()
-	s.notify(ctx, Event{Kind: EventConversationsChanged})
+	s.notify(ctx, Event{Kind: EventStoreEmptied})
 	return err
 }
 
@@ -258,7 +257,7 @@ func (s *Service) HandlePhone(ctx context.Context, phoneID string) error {
 	if isEmptied {
 		slog.InfoContext(ctx, "Another phone is paired, so the store begins anew")
 		s.requestedAttachments.Clear()
-		s.notify(ctx, Event{Kind: EventConversationsChanged})
+		s.notify(ctx, Event{Kind: EventStoreEmptied})
 		s.RequestCopy()
 	}
 	return err

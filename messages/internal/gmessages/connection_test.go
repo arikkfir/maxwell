@@ -142,6 +142,21 @@ func TestConnectionIsToldAsItChanges(t *testing.T) {
 	})
 }
 
+func TestASessionThatCannotBeReadLeavesNoPhonePaired(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		_, phone, tell := startTestPhone(t)
+		if state := tell(connectionStarted{}); state != ConnectionStateConnecting {
+			t.Fatalf("got %s before", state)
+		}
+		if err := phone.Connect(t.Context(), []byte("no JSON")); err == nil {
+			t.Error("got no error")
+		}
+		if state := tell(nil); state != ConnectionStateUnpaired {
+			t.Errorf("got %s", state)
+		}
+	})
+}
+
 func TestWhatIsToldIsTiedToItsConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		receiver, tell := startTestRun(t)

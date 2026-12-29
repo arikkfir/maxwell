@@ -31,7 +31,7 @@ jobs:
         name: pixel
     timeout: 10m
   # Tests the helper that holds the owner's messages, a Go program, and builds it for the Mac, which Go does from any
-  # system. It keeps the program as artifact helper.
+  # system. It keeps the program as artifact helper, which job mac puts in the app.
   messages:
     on:
       # Not main: the merge queue already built the commit main moves to.
@@ -65,8 +65,8 @@ jobs:
       - source: /workspace/messages/build
         name: helper
     timeout: 15m
-  # Tests the wire protocol's Swift package on Linux, where a run costs nothing and a failure shows in a minute. Job
-  # mac runs the same tests again with the app's own.
+  # Tests the Swift that needs no Mac, the wire protocol and what the Messages window shows, on Linux, where a run costs
+  # nothing and a failure shows in a minute. Job mac runs the same tests again with the app's own.
   wire:
     on:
       # Not main: the merge queue already tested the commit main moves to.
@@ -86,8 +86,8 @@ jobs:
             limits: {memory: 4Gi}
     timeout: 15m
   # Tests and builds the Mac app, which needs Apple's SDK, on a Mac that NoMac lends for the run: nomac run starts
-  # it, sends the checkout with pixel/, runs mac/ci.sh there, brings image/ back and deletes the Mac. The run keeps
-  # image/ as an artifact, which main's delivery publishes (docs/maxwell/designs/releases.mdx).
+  # it, sends the checkout with pixel/ and helper/, runs mac/ci.sh there, brings image/ back and deletes the Mac. The run
+  # keeps image/ as an artifact, which main's delivery publishes (docs/maxwell/designs/releases.mdx).
   mac:
     on:
       # Not main: the merge queue already built the commit main moves to.
@@ -111,6 +111,7 @@ jobs:
             - -euc
             - |
               cp -R /pixel pixel
+              cp -R /helper helper
               npm install --no-save --no-fund --no-audit --prefix /tmp/nomac @nomac/cli@0.39.2
               exec /tmp/nomac/node_modules/.bin/nomac run --max-cost 1 --pull image -- sh mac/ci.sh "$COBRANCH_SHA"
           env:
@@ -124,6 +125,8 @@ jobs:
     artifacts:
       - artifactName: pixel
         target: /pixel
+      - artifactName: helper
+        target: /helper
       - source: /workspace/image
     timeout: 45m
 delivery:

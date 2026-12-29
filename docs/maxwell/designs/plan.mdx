@@ -27,7 +27,7 @@ Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feat
 | Copy and paste | 🟢 Works in the owner's first try, [design](./clipboard.mdx), [KFIRS-853](https://cobranch.app/kfirs/issues/KFIRS-853) |
 | Notifications | ⚪ Not started |
 | Focus sync | ⚪ Not started, [KFIRS-874](https://cobranch.app/kfirs/issues/KFIRS-874) |
-| SMS and RCS, also for agents through MCP | 🟡 Designed with the owner, not built, [design](./messages.mdx), [KFIRS-881](https://cobranch.app/kfirs/issues/KFIRS-881) |
+| SMS and RCS, also for agents through MCP | 🟡 The Mac window is being built, [design](./messages.mdx), [KFIRS-881](https://cobranch.app/kfirs/issues/KFIRS-881) |
 
 ## How it works today
 
@@ -121,9 +121,9 @@ flowchart LR
 |---|---------|-------|------------|-----------|-------|
 | 1 | Calls | 🟢 In `main` | High | A day of calls with the Pixel in a pocket | [KFIRS-816](https://cobranch.app/kfirs/issues/KFIRS-816) |
 | 2 | Copy and paste | 🟢 In `main` | Medium | Copy on one, paste on the other, text and pictures, both ways | [KFIRS-853](https://cobranch.app/kfirs/issues/KFIRS-853) |
-| 3 | Build and test every branch before it merges, and publish every merge | 🟢 Done: three jobs, the Mac app on a rented Mac, and a disk image to download ([design](./releases.mdx)) | Low | A failing test cannot reach `main`, and anyone can install Maxwell | [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850), [KFIRS-876](https://cobranch.app/kfirs/issues/KFIRS-876) |
+| 3 | Build and test every branch before it merges, and publish every merge | 🟢 Done: every part tested by a job, the Mac app on a rented Mac, and a disk image to download ([design](./releases.mdx)) | Low | A failing test cannot reach `main`, and anyone can install Maxwell | [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850), [KFIRS-876](https://cobranch.app/kfirs/issues/KFIRS-876) |
 | 4a | Messages: the design, with the owner | 🟢 Agreed, [design](./messages.mdx) | Medium | The owner agrees how messages are stored, served and protected | [KFIRS-870](https://cobranch.app/kfirs/issues/KFIRS-870) |
-| 4b | Messages: SMS and RCS in a native window | ⚪ Next | High | A week without the Google Messages website | [KFIRS-882](https://cobranch.app/kfirs/issues/KFIRS-882) |
+| 4b | Messages: SMS and RCS in a native window | 🟡 Being built | High | A week without the Google Messages website | [KFIRS-882](https://cobranch.app/kfirs/issues/KFIRS-882) |
 | 4c | Messages: reachable by agents through MCP, in batches | ⚪ Not started | High | Claude sorts out the owner's spam and answers a conversation, with the messages kept on the Mac | [KFIRS-883](https://cobranch.app/kfirs/issues/KFIRS-883) |
 | 5 | Notifications | ⚪ Not started | Medium | A normal day with every wanted banner and no junk | To be filed |
 | 6 | Focus sync: a Focus on the Mac and Do Not Disturb on the Pixel turn on and off together | ⚪ Not started | Medium, unproven on the Mac | One switch on either device quiets both | [KFIRS-874](https://cobranch.app/kfirs/issues/KFIRS-874) |

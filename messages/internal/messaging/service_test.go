@@ -620,7 +620,7 @@ func TestAnEmptiedStoreIsToldOfWhateverFailsAfter(t *testing.T) {
 			check(t, os.Rename(directoryPath, directoryPath+"-moved"))
 			resetErr := reset(b)
 			check(t, os.Rename(directoryPath+"-moved", directoryPath))
-			if !errors.Is(resetErr, os.ErrNotExist) || len(b.events) != 1 {
+			if !errors.Is(resetErr, os.ErrNotExist) || len(b.events) != 1 || b.events[0].Kind != EventStoreEmptied {
 				t.Errorf("got error %v, and events %v", resetErr, b.events)
 			}
 		})
@@ -928,6 +928,26 @@ func TestSearchAnswersTheConversationsToo(t *testing.T) {
 	check(t, err)
 	if len(messages) != 3 || len(conversations) != 2 {
 		t.Errorf("got %d messages of %d conversations", len(messages), len(conversations))
+	}
+}
+
+// The window lists as far as the owner scrolls, so a limit of the helper's own would hide the rest.
+func TestAListIsAsLongAsItIsAskedToBe(t *testing.T) {
+	const itemCount = 1200
+	b := newBench(t)
+	savedConversations, savedMessages := []store.Conversation{}, []store.Message{}
+	for i := range itemCount {
+		savedConversations = append(savedConversations, testConversation(strconv.Itoa(i), i))
+		savedMessages = append(savedMessages, testMessage(fmt.Sprintf("m-%d", i), "0", i))
+	}
+	check(t, b.store.SaveConversations(t.Context(), savedConversations))
+	check(t, b.store.SaveOlderMessages(t.Context(), "0", savedMessages, store.HistoryPosition{}))
+	conversations, _, err := b.ListConversations(t.Context(), store.ConversationFilter{}, itemCount)
+	check(t, err)
+	messages, err := b.ListMessages(t.Context(), "0", itemCount, "")
+	check(t, err)
+	if len(conversations) != itemCount || len(messages) != itemCount {
+		t.Errorf("got %d conversations and %d messages", len(conversations), len(messages))
 	}
 }
 

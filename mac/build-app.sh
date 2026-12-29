@@ -1,9 +1,10 @@
 #!/bin/sh
-# Builds Maxwell.app into mac/.build: the Mac program, the phone's agent and its companion app,
-# and adb, so that the Mac it runs on needs none of the tools that built it. install.sh and
+# Builds Maxwell.app into mac/.build: the Mac program, the helper that holds the messages, the phone's agent and its
+# companion app, and adb, so that the Mac it runs on needs none of the tools that built it. install.sh and
 # package.sh both start here.
 # A Mac that can't build the Pixel's side, such as the one a job borrows, names what it was given:
 #   MAXWELL_PIXEL_PATH  a directory with maxwell-agent.jar and maxwell-companion.apk; unset, agent/build.sh builds them
+#   MAXWELL_MESSAGES_PATH  a directory with maxwell-messages; unset, messages/build.sh builds it
 #   MAXWELL_ADB_PATH    the adb to carry; unset, the one on PATH
 #   MAXWELL_COMMIT      the commit the app is built from; unset, the checkout's
 set -eu
@@ -11,6 +12,10 @@ cd "$(dirname "$0")/.."
 if [ -z "${MAXWELL_PIXEL_PATH:-}" ]; then
   agent/build.sh
 fi
+if [ -z "${MAXWELL_MESSAGES_PATH:-}" ]; then
+  messages/build.sh
+fi
+messages_path="${MAXWELL_MESSAGES_PATH:-messages/build}"
 pixel_path="${MAXWELL_PIXEL_PATH:-agent/build}"
 adb_path="${MAXWELL_ADB_PATH:-$(command -v adb)}"
 commit="${MAXWELL_COMMIT:-$(git rev-parse HEAD)}"
@@ -19,8 +24,11 @@ products_path=$(swift build -c release --package-path mac --show-bin-path)
 app_path="mac/.build/Maxwell.app"
 
 rm -rf "$app_path"
-mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
+mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Helpers" "$app_path/Contents/Resources"
 cp "$products_path/maxwell" "$app_path/Contents/MacOS/maxwell"
+cp "$messages_path/maxwell-messages" "$app_path/Contents/Helpers/maxwell-messages"
+# The way from a Linux job to the Mac may lose it.
+chmod 755 "$app_path/Contents/Helpers/maxwell-messages"
 cp "$pixel_path/maxwell-agent.jar" "$app_path/Contents/Resources/maxwell-agent.jar"
 cp "$pixel_path/maxwell-companion.apk" "$app_path/Contents/Resources/maxwell-companion.apk"
 # -L: Homebrew's adb is a link into its own directories.

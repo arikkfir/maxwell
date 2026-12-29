@@ -39,7 +39,7 @@ through libgm, measures and unpairs.
 | Listing the contacts, a few hundred | 3.7 seconds |
 | Reading 50 messages of a conversation | 0.6 to 0.7 seconds in the middle of 20, 0.9 at the slowest |
 | A hundred changes, one after another | 57 seconds: 0.56 in the middle, 1 at the slowest. None was refused |
-| Fifty changes, five at a time | 6.1 seconds, nine times as fast. None was refused |
+| Fifty changes, five at a time | 6.1 seconds, over four times as fast. None was refused |
 | Marking a conversation read | The phone gives no answer to it, and showed it after 3.1 seconds in the middle of 10, 3.6 at the slowest |
 
 In the first run the phone didn't show a conversation as read within 10 seconds, twice, though it was marked the same way. The second run may have used another conversation. So the helper asks the phone after it marks one, and says so when the phone still shows it as unread.

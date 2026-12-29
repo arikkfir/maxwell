@@ -67,9 +67,7 @@ func NewPhone(
 // as the context.
 func (p *Phone) Connect(ctx context.Context, session []byte) error {
 	authData := &libgm.AuthData{}
-	if err := json.Unmarshal(session, authData); err != nil {
-		return fmt.Errorf("read the session: %w", err)
-	}
+	readErr := json.Unmarshal(session, authData)
 	p.Disconnect()
 	client := newClient(authData)
 	client.SetEventHandler(func(event any) { p.enqueue(client, event) })
@@ -79,6 +77,10 @@ func (p *Phone) Connect(ctx context.Context, session []byte) error {
 	p.simPayloads = map[string]*gmproto.SIMPayload{}
 	p.mutex.Unlock()
 	p.events.add(client, connectionStarted{})
+	if readErr != nil {
+		p.events.add(client, connectionEnded{reason: "Maxwell can't read its session with Google."})
+		return fmt.Errorf("read the session: %w", readErr)
+	}
 	if err := client.Connect(ctx); err != nil {
 		p.events.add(client, connectionEnded{reason: endReason(err)})
 		return fmt.Errorf("connect to Google Messages: %w", err)
@@ -128,8 +130,8 @@ func (p *Phone) connectedClient() (*libgm.Client, error) {
 }
 
 func newClient(authData *libgm.AuthData) *libgm.Client {
-	// Below warning, libgm logs what arrives from the phone.
-	logger := zerolog.New(os.Stderr).Level(zerolog.WarnLevel).With().Timestamp().Str("component", "libgm").Logger()
+	// Below error, libgm logs what arrives from the phone: as a warning, what it doesn't know.
+	logger := zerolog.New(os.Stderr).Level(zerolog.ErrorLevel).With().Timestamp().Str("component", "libgm").Logger()
 	client := libgm.NewClient(authData, nil, logger, exhttp.SensibleClientSettings)
 	// What the Pixel lists under Device pairing.
 	client.BrowserDetails = &gmproto.BrowserDetails{
