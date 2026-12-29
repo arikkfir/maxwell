@@ -7,7 +7,7 @@ import { Badge } from '@astrojs/starlight/components';
 
 <Badge text="As of 29 Dec 2026" variant="note" /> · calls: [KFIRS-816](https://cobranch.app/kfirs/issues/KFIRS-816)
 
-Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feature the first plan rated hardest, work: a call on the Pixel is answered at the Mac and held through its speakers and microphone. Every call feature the owner listed, up to a second call, passed his tests on real calls. The installer passed his tests too. Copy and paste works in his first try, which he called flawless without saying which steps he ran. All of it is in `main`. Messages come next, then notifications: neither is started.
+Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feature the first plan rated hardest, work: a call on the Pixel is answered at the Mac and held through its speakers and microphone. Every call feature the owner listed, up to a second call, passed his tests on real calls. The installer passed his tests too. Copy and paste works in his first try, which he called flawless without saying which steps he ran. All of it is in `main`. Messages come next, then notifications, then focus sync: none is started.
 
 | Feature | State |
 | --- | --- |
@@ -26,6 +26,7 @@ Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feat
 | Calls: carrying WhatsApp and Meet calls, the half second of delay | 🔴 Open, [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836), [KFIRS-837](https://cobranch.app/kfirs/issues/KFIRS-837) |
 | Copy and paste | 🟢 Works in the owner's first try, [design](./clipboard.mdx), [KFIRS-853](https://cobranch.app/kfirs/issues/KFIRS-853) |
 | Notifications | ⚪ Not started |
+| Focus sync | ⚪ Not started, [KFIRS-874](https://cobranch.app/kfirs/issues/KFIRS-874) |
 | SMS and RCS, also for agents through MCP | ⚪ Not started, to be designed with the owner |
 
 ## How it works today
@@ -104,7 +105,7 @@ Also in place: `./install.sh` rebuilds both halves and installs an app that open
 
 ## Roadmap
 
-The features in the order they get built. The owner set the order of calls, copy and paste, then messages; the place of the test job, of notifications and of the focus sync is a proposal. Each step is one branch, tested once by the owner and merged right after.
+The features in the order they get built. The owner set the order of calls, copy and paste, then messages; the place of the test job, of notifications and of focus sync is a proposal. Each step is one branch, tested once by the owner and merged right after.
 
 ```mermaid
 flowchart LR
@@ -139,8 +140,8 @@ None of this is built or tried on the owner's devices yet.
 |---------|----------|-----------|---------------|
 | SMS and RCS | libgm, the open-source library that speaks the Google Messages protocol, behind a native window | The protocol is unofficial and Google may change it | The helper updates by itself; SMS falls back to Android's own APIs |
 | Messages for agents | The owner's idea: messages stay on the Mac, a public MCP server relays each request to Maxwell through a tunnel the Mac opens | The relay sits on the internet: who may connect, what they may read or send, and what the relay sees are all undecided | Designed with the owner before any code |
-| Focus sync | The agent on the Pixel reads and sets Do Not Disturb; the Mac app watches its Focus and sets it through a shortcut | macOS has no public call that sets a Focus, and reading one may need a grant | A shortcut the installer adds, run by Maxwell; unverified on macOS 27 |
 | Notifications | A notification listener in the small app on the Pixel, and a rule engine on the Mac that decides what shows | One-time codes are hidden from listeners since Android 15 | One grant over adb, unverified on Android 17 |
+| Focus sync | The agent on the Pixel reads and sets Do Not Disturb; the Mac app watches its Focus and sets it through a shortcut | macOS has no public call that sets a Focus, and reading one may need a grant | A shortcut the installer adds, run by Maxwell; unverified on macOS 27 |
 
 ## Decisions that stand
 
