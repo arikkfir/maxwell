@@ -12,5 +12,12 @@
                 <action android:name="android.telecom.InCallService" />
             </intent-filter>
         </service>
+        <!-- The Mac's copied picture, which the clipboard lets the app that pastes read. -->
+        <provider
+            android:name=".ClipProvider"
+            android:authorities="app.maxwell.companion.clip"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.INJECT_EVENTS" />
     </application>
 </manifest>

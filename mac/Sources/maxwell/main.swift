@@ -88,6 +88,11 @@ private final class Session {
     private var closed = false
     private var receivedContacts = [Contact]()
     private var receivedCallRecords = [CallRecord]()
+    private var clipAssembler = Clip.Assembler()
+    /// Whether copies cross, which the agent is told once it has greeted.
+    var clipboardShared = false
+    /// Called on the session's queue with each copy made on the phone.
+    var onClip: ((Clip) -> Void)?
     /// Called on the session's queue each time the phone's call state changes.
     var onCallState: ((Wire.CallState, String) -> Void)?
     /// Called on the session's queue with the phone's calls, each time one of them changes.
@@ -164,6 +169,7 @@ private final class Session {
             log("Connected to the agent. Waiting for a call on the phone.")
             onGreeted?()
             requestContacts()
+            link?.sendShareClipboard(clipboardShared)
         case .callStarted:
             log("Call started: the Mac is now its speaker and microphone.")
             do {
@@ -201,6 +207,10 @@ private final class Session {
         case .callRecordsEnd:
             onCallRecords?(receivedCallRecords)
             receivedCallRecords = []
+        case .clipChunk(let clipChunk):
+            if let clip = clipAssembler.append(clipChunk) {
+                onClip?(clip)
+            }
         }
     }
 
@@ -253,6 +263,19 @@ private final class Session {
         link?.sendCallRequest(callRequest)
     }
 
+    func shareClipboard(_ shared: Bool) {
+        clipboardShared = shared
+        if greeted {
+            link?.sendShareClipboard(shared)
+        }
+    }
+
+    func sendClip(_ clip: Clip) {
+        if greeted, clipboardShared {
+            link?.sendClip(clip)
+        }
+    }
+
     // The phone may be out of reach, so nothing is asked of it here: the next agent's start ends this one.
     private func lose(_ reason: String) {
         guard !closed else { return }
@@ -293,6 +316,9 @@ private final class Phone {
     var onCallOnMac: ((Bool) -> Void)?
     var onContacts: (([Contact]) -> Void)?
     var onCallRecords: (([CallRecord]) -> Void)?
+    var onClip: ((Clip) -> Void)?
+    /// Whether copies cross, for this session and the ones after it.
+    private var clipboardShared = false
     /// Called on the queue with true once the agent has greeted, and with false when it is lost.
     var onConnected: ((Bool) -> Void)?
 
@@ -331,6 +357,8 @@ private final class Phone {
             session.onCallOnMac = onCallOnMac
             session.onContacts = onContacts
             session.onCallRecords = onCallRecords
+            session.onClip = onClip
+            session.clipboardShared = clipboardShared
             session.onGreeted = { [unowned self] in self.onConnected?(true) }
             session.onLost = { [unowned self] reason in
                 self.session = nil
@@ -397,6 +425,15 @@ private final class Phone {
 
     func requestOfCall(_ callRequest: Wire.CallRequest) {
         session?.requestOfCall(callRequest)
+    }
+
+    func shareClipboard(_ shared: Bool) {
+        clipboardShared = shared
+        session?.shareClipboard(shared)
+    }
+
+    func sendClip(_ clip: Clip) {
+        session?.sendClip(clip)
     }
 
     func dial(_ number: String) {
@@ -539,6 +576,15 @@ private func run() throws {
         }
     }
     RunLoop.main.add(callLogRetryTimer, forMode: .common)
+    let clipboardShare = ClipboardShare(
+        onClip: { clip in queue.async { phone.sendClip(clip) } },
+        onShared: { shared in queue.async { phone.shareClipboard(shared) } })
+    menuBar.addSetting(clipboardShare.menuItem)
+    let clipboardShared = clipboardShare.shared
+    queue.async { phone.shareClipboard(clipboardShared) }
+    phone.onClip = { clip in
+        DispatchQueue.main.async { clipboardShare.take(clip) }
+    }
     phone.onConnected = { connected in
         if connected {
             // So that a Recent Calls window, open or opened while the phone was away, is never left stale.
@@ -562,7 +608,7 @@ private func run() throws {
     MediaPause.requestKeyAccess()
     queue.async { phone.connect() }
     // Held to the end of the run: the Apple event manager does not retain its handler.
-    withExtendedLifetime((phoneLinks, stopSources)) {
+    withExtendedLifetime((phoneLinks, stopSources, clipboardShare)) {
         application.run()
     }
 }

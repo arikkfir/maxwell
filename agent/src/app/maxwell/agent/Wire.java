@@ -7,10 +7,10 @@ import java.io.IOException;
 /**
  * Wire is the agent's side of the protocol it speaks with the Mac: messages of a one-byte
  * type, a two-byte length and a body, in both directions on one socket. The design page
- * docs/maxwell/designs/calls.mdx lists them.
+ * docs/maxwell/designs/calls.mdx lists them, and clipboard.mdx the two that carry copies.
  */
 final class Wire {
-    static final int PROTOCOL_VERSION = 10;
+    static final int PROTOCOL_VERSION = 11;
 
     static final int TYPE_HELLO = 1;
     static final int TYPE_CALL_STARTED = 2;
@@ -34,6 +34,8 @@ final class Wire {
     static final int TYPE_PRESS_KEY = 20;
     static final int TYPE_CALLS = 21;
     static final int TYPE_CALL_REQUEST = 22;
+    static final int TYPE_CLIP_CHUNK = 23;
+    static final int TYPE_SHARE_CLIPBOARD = 24;
 
     static final int CALL_PLACE_PHONE = 0;
     static final int CALL_PLACE_MAC = 1;
@@ -58,6 +60,35 @@ final class Wire {
             output.write(body, 0, length);
             output.flush();
         }
+    }
+
+    static final int CLIP_CHUNK_HEADER_BYTE_COUNT = 2;
+    static final int CLIP_FLAG_LAST = 1;
+    static final int CLIP_FLAG_CONCEALED = 2;
+    private static final int CLIP_CHUNK_BYTE_COUNT = 32000;
+    // Between two chunks, so that a call's frames, which share the connection, are not held up behind a large copy.
+    private static final int CLIP_CHUNK_PAUSE_MILLIS = 5;
+
+    /** Writes a copy as chunks of flags, a kind and bytes, the last of them flagged so. */
+    static void writeClip(DataOutputStream output, int kind, boolean concealed, byte[] bytes)
+            throws IOException, InterruptedException {
+        int offset = 0;
+        do {
+            int byteCount = Math.min(CLIP_CHUNK_BYTE_COUNT, bytes.length - offset);
+            boolean last = offset + byteCount == bytes.length;
+            synchronized (output) {
+                output.writeByte(TYPE_CLIP_CHUNK);
+                output.writeShort(CLIP_CHUNK_HEADER_BYTE_COUNT + byteCount);
+                output.writeByte((last ? CLIP_FLAG_LAST : 0) | (concealed ? CLIP_FLAG_CONCEALED : 0));
+                output.writeByte(kind);
+                output.write(bytes, offset, byteCount);
+                output.flush();
+            }
+            offset += byteCount;
+            if (!last) {
+                Thread.sleep(CLIP_CHUNK_PAUSE_MILLIS);
+            }
+        } while (offset < bytes.length);
     }
 
     /** Reads the next message's type and body into message, or returns false at the end of the stream. */

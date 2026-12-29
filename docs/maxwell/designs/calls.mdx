@@ -122,6 +122,7 @@ One socket, the agent listening on a local abstract socket that adb forwards to 
 | `press key` | Mac to agent | One byte: the keypad key, as its character. Slice 7 |
 | `calls` | Agent to Mac | The phone's calls as the companion app describes them, in text: an entry for each call, `;` between them, each a state's letter (`r` rings, `a` active, `h` held, `d` dialling), `c` for a conference, `m` for a call that can take another into a conference, `:` and the number. Empty with no call. Sent on every change. Slice 12 |
 | `call request` | Mac to agent | One byte: 1 answers the call that rings and holds the active one, 2 declines the call that rings, 3 swaps the active call and the held one, 4 merges them. Slice 12 |
+| `clip chunk`, `share clipboard` | Both, Mac to agent | Carry copies between the two clipboards: see [Copy and paste](./clipboard.mdx) |
 
 ## Design of slice 2
 

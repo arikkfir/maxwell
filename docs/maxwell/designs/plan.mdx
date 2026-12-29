@@ -7,7 +7,7 @@ import { Badge } from '@astrojs/starlight/components';
 
 <Badge text="As of 29 Dec 2026" variant="note" /> · calls: [KFIRS-816](https://cobranch.app/kfirs/issues/KFIRS-816)
 
-Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feature the first plan rated hardest, work: a call on the Pixel is answered at the Mac and held through its speakers and microphone. Every call feature the owner listed, up to a second call, is built and passed his tests on real calls. Messages, notifications and the clipboard are not started.
+Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feature the first plan rated hardest, work: a call on the Pixel is answered at the Mac and held through its speakers and microphone. Every call feature the owner listed, up to a second call, is built and passed his tests on real calls. Copy and paste works in its owner's first try. Messages and notifications are not started.
 
 | Feature | State |
 | --- | --- |
@@ -23,7 +23,7 @@ Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feat
 | Calls: second call, with decline, hold, swap and merge | 🟢 Works with two real calls, [KFIRS-845](https://cobranch.app/kfirs/issues/KFIRS-845) |
 | Calls: installer and About page | 🟢 Work, tested by the owner, [KFIRS-824](https://cobranch.app/kfirs/issues/KFIRS-824), [KFIRS-825](https://cobranch.app/kfirs/issues/KFIRS-825) |
 | Calls: carrying WhatsApp and Meet calls, the half second of delay | 🔴 Open, [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836), [KFIRS-837](https://cobranch.app/kfirs/issues/KFIRS-837) |
-| Copy and paste | ⚪ Not started |
+| Copy and paste | 🟢 Works in the owner's first try, [design](./clipboard.mdx), [KFIRS-853](https://cobranch.app/kfirs/issues/KFIRS-853) |
 | Notifications | ⚪ Not started |
 | SMS and RCS | ⚪ Not started |
 
@@ -103,7 +103,7 @@ flowchart LR
 | # | Feature | Done when | Issue |
 |---|---------|-----------|-------|
 | 1 | Finish calls | The gaps above are closed, in the order the owner set: the delay, the call-key races, then the look of the banners | See the gaps |
-| 2 | Copy and paste | Copy on one, paste on the other, text and images, both ways | To be filed |
+| 2 | Copy and paste | Copy on one, paste on the other, text and images, both ways | [KFIRS-853](https://cobranch.app/kfirs/issues/KFIRS-853) |
 | 3 | Notifications | The Pixel's notifications show as macOS banners with their buttons, filtered by rules | To be filed |
 | 4 | SMS and RCS | Conversations are read and answered in a native window, without the Google Messages website | To be filed |
 
