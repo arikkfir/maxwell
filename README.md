@@ -3,10 +3,10 @@
 Makes a Google Pixel and a Mac work together: SMS and RCS in a native Mac app, filtered phone
 notifications, a shared clipboard, and phone calls on the Mac.
 
-**[Get Maxwell at getmaxwell.app](https://getmaxwell.app)**: a disk image for a Mac with Apple silicon and macOS 14.4 or
-later, signed and notarized, with the steps to connect the Pixel. It was tested on a Pixel 11 Pro XL with Android 17 and
-a MacBook Pro with macOS 27. Calls and the clipboard work today; notifications haven't been started. To build it
-yourself, see [Building from source](#building-from-source).
+**[Get Maxwell at getmaxwell.app](https://getmaxwell.app)**: a disk image, signed and notarized, with the steps to
+connect the Pixel. It needs a Pixel with Android 13 or later, and a Mac with Apple silicon and macOS 14.4 or later. It
+was tested on a Pixel 11 Pro XL with Android 17 and a MacBook Pro with macOS 27. Calls and the clipboard work today;
+notifications haven't been started. To build it yourself, see [Building from source](#building-from-source).
 
 The plan, and what works so far: [docs/maxwell/designs/plan.mdx](docs/maxwell/designs/plan.mdx).
 
@@ -51,5 +51,6 @@ goes against Google's terms, and the window says so before it connects ([design]
 
 ## Licence
 
-Maxwell is free software under the [GNU Affero General Public License, version 3](LICENSE): whoever ships a changed
-Maxwell, or lets others use one over a network, shares its source under the same licence.
+Maxwell is copyright © 2026 [Arik Kfir](https://arikkfir.dev) ([KFIRS](https://kfirs.com)), and free software under the
+[GNU Affero General Public License, version 3](LICENSE): whoever ships a changed Maxwell, or lets others use one over a
+network, shares its source under the same licence, and keeps the author's attribution in [`NOTICE`](NOTICE).
