@@ -14,7 +14,7 @@ tests included. Anything that takes over the Mac's built-in Bluetooth radio is r
 
 - `agent/` is the program that runs on the Pixel as the shell user, started over adb.
 - `mac/` is `maxwell`, the Mac's menu bar app.
-- `messages/` is `maxwell-messages`, the Go program that holds the Pixel's messages on the Mac. The app doesn't use it yet.
+- `messages/` is `maxwell-messages`, the Go program inside the app that holds the Pixel's messages.
 - `docs/maxwell/designs/` holds the designs, starting with [calls](docs/maxwell/designs/calls.mdx).
 - `spikes/` holds throwaway experiments that settle technical unknowns before the real apps.
 
@@ -26,7 +26,7 @@ goes into the call. Call… in its menu dials a contact of the Pixel's, or a num
 
 1. On the Pixel, turn on Developer options and USB debugging (or Wireless debugging, paired with
    the Mac), and check that `adb devices` lists it as `device`.
-2. Once, install Xcode 16 or newer (for Swift 6), a JDK and an Android SDK with `platforms;android-36` and `build-tools;36.0.0`,
+2. Once, install Xcode 16 or newer (for Swift 6), Go 1.27 or newer, a JDK and an Android SDK with `platforms;android-36` and `build-tools;36.0.0`,
    and set `ANDROID_HOME` to the SDK.
 3. Run `./install.sh`, which builds `/Applications/Maxwell.app` and starts it. `./package.sh` builds
    `mac/.build/Maxwell.dmg` instead, a disk image of the same app for a Mac without this repository. It opens at each
@@ -36,6 +36,11 @@ goes into the call. Call… in its menu dials a contact of the Pixel's, or a num
 macOS asks once to let Maxwell use the microphone, and once to let it control the Mac
 (Device Control and Data Access, or Accessibility before macOS 27), which it needs to pause what plays for a call. `./run.sh` runs the same program in
 a terminal instead, with its log on screen, for development.
+
+## Messages on the Mac
+
+Messages… in the menu opens the Pixel's SMS and RCS conversations, once Maxwell is connected to Google Messages. That
+goes against Google's terms, and the window says so before it connects ([design](docs/maxwell/designs/messages.mdx)).
 
 ## Licence
 
