@@ -79,9 +79,11 @@ final class MessagesModelTests: XCTestCase {
         defaults.removePersistentDomain(forName: "MessagesModelTests")
     }
 
-    /// Waits for what the model does on its own time.
+    /// Waits for what the model does on its own time. It can miss a state that passes, so a condition has to stay true once
+    /// it is.
     private func eventually(_ what: String, _ condition: () -> Bool) async {
-        for _ in 0..<1000 where !condition() {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !condition(), ContinuousClock.now < deadline {
             await Task.yield()
         }
         XCTAssertTrue(condition(), what)
@@ -104,7 +106,7 @@ final class MessagesModelTests: XCTestCase {
 
     func testABurstOfChangesListsAtMostTwice() async {
         model.reload()
-        await eventually("a load begins") { client.listCount == 1 }
+        await eventually("a load begins") { client.listCount >= 1 }
         for _ in 1...50 {
             model.handle(.conversationsChanged)
         }
