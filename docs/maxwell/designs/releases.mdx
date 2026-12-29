@@ -5,9 +5,9 @@ description: How every branch of Maxwell is built and tested, and how every merg
 
 import { Badge } from '@astrojs/starlight/components';
 
-<Badge text="As of 29 Dec 2026" variant="note" /> · [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850), [KFIRS-876](https://cobranch.app/kfirs/issues/KFIRS-876)
+<Badge text="As of 29 Dec 2026" variant="note" /> · [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850), [KFIRS-876](https://cobranch.app/kfirs/issues/KFIRS-876), [KFIRS-879](https://cobranch.app/kfirs/issues/KFIRS-879)
 
-**Decision**: three jobs build and test every branch, and the third rents a Mac from [NoMac](https://nomac.app) for the minutes the Mac app needs. A merge into `main` publishes that Mac's disk image to a public bucket, where [getmaxwell.app](https://getmaxwell.app) will find it, once `kfirs/website` reads the bucket's list. Cobranch needs no change.
+**Decision**: three jobs build and test every branch, and the third rents a Mac from [NoMac](https://nomac.app) for the minutes the Mac app needs. A merge into `main` publishes that Mac's disk image, signed with the owner's Developer ID and notarized by Apple, to a public bucket, where [getmaxwell.app](https://getmaxwell.app) will find it, once `kfirs/website` reads the bucket's list. Cobranch needs no change.
 
 ## Context and goal
 
@@ -21,6 +21,7 @@ flowchart LR
   P --> W[Job wire<br/>Linux pod]
   A -->|artifact pixel:<br/>jar and companion app| M[Job mac<br/>Linux pod]
   M -->|nomac run| N[A fresh Mac at NoMac<br/>test, build, sign, package]
+  N <-->|image and ticket| Y[Apple's notary]
   N -->|artifact image:<br/>disk image and release.json| M
   M --> Q[Merge queue<br/>same three jobs on the candidate]
   Q -->|main moves| D[Delivery to production]
@@ -32,7 +33,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | `agent` | Linux pod, Android SDK | Builds the Pixel's agent and the companion app | Artifact `pixel` |
 | `wire` | Linux pod, Swift | Tests the wire protocol on Linux | Nothing |
-| `mac` | Linux pod, which starts a Mac at NoMac | Takes `pixel`, runs every Swift test, builds and signs `Maxwell.app`, packages it | Artifact `image` |
+| `mac` | Linux pod, which starts a Mac at NoMac | Takes `pixel`, runs every Swift test, builds and signs `Maxwell.app`, packages it, has Apple notarize the image | Artifact `image` |
 
 `main` requires all three. Job `mac` runs one command, `nomac run`: it starts a fresh Mac, uploads the checkout and `pixel`, runs `mac/ci.sh` there, brings back folder `image` and deletes the Mac, whatever the result. `--max-cost 1` ends a run that would cost more than a dollar.
 
@@ -50,22 +51,42 @@ The bucket, its public reading and the grant that lets this repository's deliver
 
 ## Keys
 
-A release is signed with the keys the owner's own installation already uses, so his Mac keeps the permissions he gave Maxwell and his Pixel takes each new companion app as an update.
+The Mac app is signed with the owner's Developer ID, which Apple issued to him, and the image is notarized, so a Mac opens a download without a warning. macOS ties the permissions its owner gave Maxwell to that identity, so they hold across releases. The companion app is signed with the key the owner's Pixel already knows, so it takes each new one as an update.
 
 | Key | Signs | Kept | Read by |
 | --- | --- | --- | --- |
 | NoMac API key | Nothing: it starts and stops Macs on the account | Cobranch secret `NOMAC_API_KEY` | Job `mac` |
-| Mac identity `Maxwell Local Signing` | `Maxwell.app` | NoMac account secrets `MAXWELL_SIGNING_IDENTITY` and `MAXWELL_SIGNING_PASSWORD` | Every Mac the account starts |
+| Developer ID `Developer ID Application: Arye Kfir (9ARDRAN4L7)`, valid until 28 Jan 2028 | `Maxwell.app`, its `adb` and the disk image | NoMac account secrets `MAXWELL_DEVELOPER_ID_IDENTITY` (the `.p12` file) and `MAXWELL_DEVELOPER_ID_PASSWORD` | Every Mac the account starts |
+| App Store Connect API key | Nothing: it lets `notarytool` ask Apple's notary as the owner's team | NoMac account secrets `MAXWELL_NOTARY_KEY` (the `.p8` file), `MAXWELL_NOTARY_KEY_ID` and `MAXWELL_NOTARY_ISSUER_ID` | Every Mac the account starts |
+| `Maxwell Local Signing`, a key each Mac makes for itself | A build made by `install.sh` or `package.sh` outside a release | That Mac's login keychain | `mac/sign.sh` |
 | Companion keystore | The Pixel's companion app | Cobranch secret `COMPANION_KEYSTORE` | Job `agent` |
+
+### How a release is signed and notarized
+
+```mermaid
+flowchart LR
+  K[Keychain of the borrowed Mac<br/>Apple's G2 intermediate, Developer ID] --> S1[codesign adb, then the app<br/>hardened runtime, Apple's timestamp]
+  S1 --> I[hdiutil: Maxwell.dmg]
+  I --> S2[codesign the image]
+  S2 --> T[notarytool submit, wait]
+  T -->|Accepted| P[stapler: ticket on the image]
+  T -->|anything else| F[Apple's log is printed<br/>and the job fails]
+```
+
+`mac/ci.sh` puts Apple's intermediate certificate, pinned by its hash, and the Developer ID in the Mac's keychain, and names the identity to `mac/sign.sh`. The app runs under the hardened runtime, which the notary requires, with one entitlement, the microphone (`mac/Maxwell.entitlements`). The ticket is stapled to the image, so a Mac that is offline opens it too.
+
+A build made outside a release, by `install.sh`, is signed the same way with the Mac's own key and no timestamp, so it runs under the same hardened runtime as a release. To macOS it is another app than a release: a Mac that switches between the two grants Maxwell's permissions again. `MAXWELL_SIGNING_IDENTITY_NAME` names another identity of the keychain to sign with.
 
 ## Decisions
 
 | Decision | Why | Rejected |
 | --- | --- | --- |
 | Rent a Mac by the minute | A run needs about five minutes of a Mac. Nothing to own, patch or keep online | A Mac runner inside Cobranch: weeks of work for one repository. A Mac of our own: a machine to keep alive |
-| NoMac holds the Mac identity | The key is needed on the Mac, and the Mac exists for minutes. The owner agreed to it | Uploading it from the job on each run: the same exposure, and one more copy |
-| The owner's existing keys | His installation updates in place | New keys: he would grant every permission again and reinstall the companion app |
-| The identity is self-signed | A free Apple account can't notarize | Apple's paid programme: the way to end the warning below, when it is wanted |
+| NoMac holds the Developer ID and the notary's key | Both are needed on the Mac, and the Mac exists for minutes. The owner agreed to it | Uploading them from the job on each run: the same exposure, and one more copy |
+| A Developer ID and notarization | macOS refused the self-signed releases outright, and its owner had to allow each one in System Settings. The owner joined Apple's paid programme to end that | Staying self-signed: free, and every downloader meets the refusal |
+| The image is notarized, not the app by itself | One request covers the image and the app in it, and the image is what people download | Notarizing and stapling the app too: a second wait of minutes per run, for a Mac that is offline at the first start of an app copied from an image it never opened |
+| An API key for the notary | It is made for automation, can be revoked alone and opens nothing but App Store Connect's API | The owner's Apple ID with an app-specific password: tied to his account |
+| The companion app keeps its key | The owner's Pixel takes each release as an update | A new key: he would reinstall the companion app |
 | Every merge is a release | The house rule for an application. The commit names the release; `version` is the app's own, from `Info.plist`, and changes only when someone raises it | Version tags: nobody to push them |
 | No list of releases in a file | A job builds its artifact before its commit merges, so a list it copied and extended would drop a release whose delivery hadn't finished. A release writes only files of its own | `releases.json`, read from the bucket and extended by each run |
 | A bucket, not the website's own files | A disk image is large, and the website is delivered from another repository | Publishing through `kfirs/website`: two repositories for one release |
@@ -73,8 +94,10 @@ A release is signed with the keys the owner's own installation already uses, so 
 ## Security and failure modes
 
 - **Who reaches the keys.** A job is read from the tip of the branch it runs on, so anyone who can push a branch to this repository can change a job and read its secrets. Only the organization's members can push; a visitor to the public repository can't start a run. The NoMac key opens the whole account, the signing identity included.
-- **What a stolen key does.** With the Mac identity, someone can sign an app that the owner's Mac takes for Maxwell. With the companion keystore, an app his Pixel takes as an update. With the NoMac key, Macs at the account's expense: auto top-up stays off, so the loss stops at the balance.
-- **Gatekeeper warns every downloader**, because the image isn't notarized. The website says how to open it.
+- **What a stolen key does.** With the Developer ID, someone can sign an app that every Mac takes for the owner's, until he revokes the certificate at Apple, which also stops every release signed with it from opening on a new Mac. With the notary's key, someone can have Apple notarize as his team, until he revokes the key. With the companion keystore, an app his Pixel takes as an update. With the NoMac key, Macs at the account's expense: auto top-up stays off, so the loss stops at the balance.
+- **The first notarized release asks for permissions again**, on a Mac that ran a self-signed one: to macOS it is a new app.
+- **Apple's notary refuses or doesn't answer in 20 minutes.** Job `mac` prints Apple's log and fails, so nothing unnotarized is published.
+- **The Developer ID expires on 28 Jan 2028.** Job `mac` then finds no valid identity and fails. Releases signed before stay valid, by their timestamps. The owner makes a new certificate and replaces the two NoMac secrets.
 - **NoMac is down or out of credit.** Job `mac` fails, and nothing merges until it passes. Nothing is published half-way: the delivery runs only after the queue's jobs passed.
 - **A job fails after the Mac started.** NoMac deletes the Mac when the command ends, and `--max-cost` and the job's 45 minutes bound one that hangs.
 - **Two merges close together.** Each writes its own folder, so neither can lose the other. `latest/` holds whichever was delivered last, which is the newer unless an older delivery is run again by hand.
@@ -82,12 +105,12 @@ A release is signed with the keys the owner's own installation already uses, so 
 ## Rollout and manual steps
 
 1. `kfirs/infra` delivers the bucket and its grants.
-2. The owner creates the NoMac account and its API key, stores the Mac identity in NoMac, and stores the companion keystore in Cobranch.
-3. This branch merges. Its own merge publishes the first release.
+2. The owner creates the NoMac account and its API key, and stores the companion keystore in Cobranch.
+3. The owner makes a Developer ID Application certificate and an App Store Connect API key (role Developer) in his Apple account, and stores the five secrets of [Keys](#keys) in NoMac.
+4. The branch merges. Its own merge publishes the first notarized release. NoMac's secrets `MAXWELL_SIGNING_IDENTITY` and `MAXWELL_SIGNING_PASSWORD`, of the self-signed releases, can then be deleted.
 
 To roll back, revert the branch: published images stay, and nothing new is published.
 
 ## Open questions
 
-- Notarizing, once the warning costs users.
 - Version numbers people can name, beyond a commit.
