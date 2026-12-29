@@ -7,7 +7,7 @@ import { Badge } from '@astrojs/starlight/components';
 
 <Badge text="As of 29 Dec 2026" variant="note" /> · calls: [KFIRS-816](https://cobranch.app/kfirs/issues/KFIRS-816)
 
-Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feature the first plan rated hardest, work: a call on the Pixel is answered at the Mac and held through its speakers and microphone. Every call feature the owner listed, up to a second call, passed his tests on real calls, and so did the installer. Copy and paste works in his first try, which he called flawless without saying which steps he ran. All of it is in `main`. Messages come next, then notifications: neither is started.
+Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feature the first plan rated hardest, work: a call on the Pixel is answered at the Mac and held through its speakers and microphone. Every call feature the owner listed, up to a second call, passed his tests on real calls. The installer passed his tests too. Copy and paste works in his first try, which he called flawless without saying which steps he ran. All of it is in `main`. Messages come next, then notifications: neither is started.
 
 | Feature | State |
 | --- | --- |
@@ -71,7 +71,7 @@ timeline
 | Slices 7 to 12, [KFIRS-840](https://cobranch.app/kfirs/issues/KFIRS-840) to [KFIRS-846](https://cobranch.app/kfirs/issues/KFIRS-846) | A bank's menu driven from the Mac's keypad; a second call answered, held, swapped and merged from the Mac | 🟢 Merged |
 | Installer and About, [KFIRS-824](https://cobranch.app/kfirs/issues/KFIRS-824), [KFIRS-825](https://cobranch.app/kfirs/issues/KFIRS-825) | Maxwell installed from a disk image, signed with a key that stays on the Mac, so macOS keeps what the owner allowed across rebuilds | 🟢 Merged |
 | App calls left alone, [KFIRS-848](https://cobranch.app/kfirs/issues/KFIRS-848) | A WhatsApp call no longer rings the Mac or touches its music | 🟢 Merged |
-| Copy and paste, [KFIRS-853](https://cobranch.app/kfirs/issues/KFIRS-853) | Text and pictures copied on one device and pasted on the other, in the owner's first try | 🟢 Merged |
+| Copy and paste, [KFIRS-853](https://cobranch.app/kfirs/issues/KFIRS-853) | The owner called his first try of it flawless, without saying which steps he ran | 🟢 Merged |
 
 Also in place: `./install.sh` rebuilds both halves and installs an app that opens at login and finds the Pixel by itself, `./package.sh` makes the disk image, `./run.sh` runs Maxwell in a terminal for development, and the audio follows whichever speaker and microphone macOS has selected. Each later slice is in [Calls on the Mac](./calls.mdx).
 
