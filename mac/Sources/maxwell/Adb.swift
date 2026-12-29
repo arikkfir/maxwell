@@ -4,11 +4,17 @@ struct AdbError: Error, CustomStringConvertible {
     let description: String
 }
 
+/// PhoneNotSeenError says that no phone is on a cable and none announces itself on the Mac's
+/// network, which its owner mends, not Maxwell: the menu says so in its words.
+struct PhoneNotSeenError: Error, CustomStringConvertible {
+    let description = "no Pixel on this network or on a cable. The Mac must be on the Pixel's Wi-Fi network, with Wireless debugging on"
+}
+
 /// Adb runs Android's adb tool against one phone. maxwell reaches the Pixel only through it:
 /// to copy the agent over, to start it as the shell user, and to forward its socket.
 struct Adb {
     // No adb command that maxwell waits for takes this long on a phone that answers.
-    private static let commandTimeoutSeconds = 20.0
+    static let commandTimeoutSeconds = 20.0
 
     let executableURL: URL
     let serial: String?
@@ -31,30 +37,53 @@ struct Adb {
 
     /// The serial of the phone to use among those adb is connected to: the one on a cable when
     /// there is one, since a phone on a cable and on Wi-Fi is listed twice. When adb is connected
-    /// to none, it asks adb to join every phone that announces wireless debugging on the network,
-    /// and looks again. Throws when there is none.
-    static func preferredSerial(executableURL: URL) throws -> String {
+    /// to none, it asks adb to join each of wirelessAddresses, then every phone that adb itself
+    /// sees announce wireless debugging, and looks again. Throws when there is none: a
+    /// PhoneNotSeenError when none is announced either, to adb or, as phoneAnnounced says, to Maxwell.
+    static func preferredSerial(executableURL: URL, wirelessAddresses: [String], phoneAnnounced: Bool) throws -> String {
+        if let serial = try connectedSerial(executableURL: executableURL) {
+            return serial
+        }
+        let adb = Adb(executableURL: executableURL, serial: nil)
+        for address in wirelessAddresses {
+            adb.join(address)
+        }
         if let serial = try connectedSerial(executableURL: executableURL) {
             return serial
         }
         // adb joins by itself only a phone that was paired over Wi-Fi with a code. One that was
         // approved over the cable announces itself all the same, and joins when asked for by name.
-        let adb = Adb(executableURL: executableURL, serial: nil)
-        for line in try adb.run(["mdns", "services"]).split(separator: "\n") {
+        let announcedLines = try adb.run(["mdns", "services"]).split(separator: "\n")
+        for line in announcedLines {
             let fields = line.split(whereSeparator: { $0 == "\t" || $0 == " " })
             if fields.count >= 2, fields[1] == wirelessServiceType {
-                do {
-                    try adb.run(["connect", "\(fields[0]).\(wirelessServiceType)"])
-                } catch {
-                    // A phone that will not be joined is no reason to stop: the listing below decides.
-                    log("Could not join \(fields[0]) over wireless debugging: \(error)")
-                }
+                adb.join("\(fields[0]).\(wirelessServiceType)")
             }
         }
         guard let serial = try connectedSerial(executableURL: executableURL) else {
-            throw AdbError(description: "adb sees no phone, on a cable or over wireless debugging")
+            if !phoneAnnounced && announcedLines.isEmpty {
+                throw PhoneNotSeenError()
+            }
+            throw AdbError(description: "adb joined no phone, on a cable or over wireless debugging")
         }
         return serial
+    }
+
+    // A phone that answers joins within a second or two. One that left its address would hold every later try.
+    private static let joinTimeoutSeconds = 5.0
+
+    /// Asks adb to join a phone over wireless debugging, and logs why when it doesn't: the caller's
+    /// next listing decides, since a phone that will not be joined is no reason to stop.
+    private func join(_ address: String) {
+        do {
+            // adb ends well also when it joined nothing, and says so only in what it prints.
+            let answer = try run(["connect", address], timeoutSeconds: Self.joinTimeoutSeconds)
+            if !answer.contains("connected to") {
+                log("Could not join \(address) over wireless debugging: \(answer)")
+            }
+        } catch {
+            log("Could not join \(address) over wireless debugging: \(error)")
+        }
     }
 
     private static let wirelessServiceType = "_adb-tls-connect._tcp"
@@ -87,7 +116,7 @@ struct Adb {
     /// Runs adb to its end and returns what it printed, or throws with its error output. A command
     /// that outlasts the timeout is ended, and throws: a phone that left Wi-Fi can leave adb hanging.
     @discardableResult
-    func run(_ arguments: [String]) throws -> String {
+    func run(_ arguments: [String], timeoutSeconds: Double = Adb.commandTimeoutSeconds) throws -> String {
         let process = makeProcess(arguments)
         let output = Pipe()
         let errorOutput = Pipe()
@@ -95,7 +124,7 @@ struct Adb {
         process.standardError = errorOutput
         try process.run()
         let timeout = DispatchWorkItem { process.terminate() }
-        DispatchQueue.global().asyncAfter(deadline: .now() + Self.commandTimeoutSeconds, execute: timeout)
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeoutSeconds, execute: timeout)
         defer { timeout.cancel() }
         let outputData = output.fileHandleForReading.readDataToEndOfFile()
         let errorData = errorOutput.fileHandleForReading.readDataToEndOfFile()
@@ -103,7 +132,8 @@ struct Adb {
         let text = String(decoding: outputData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         guard process.terminationStatus == 0 else {
             let errorText = String(decoding: errorData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            throw AdbError(description: "adb \(arguments.joined(separator: " ")) failed: \(errorText.isEmpty ? text : errorText)")
+            let reason = errorText.isEmpty ? text : errorText
+            throw AdbError(description: "adb \(arguments.joined(separator: " ")) failed: \(reason.isEmpty ? "no answer in \(Int(timeoutSeconds)) seconds" : reason)")
         }
         return text
     }

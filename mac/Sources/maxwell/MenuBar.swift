@@ -57,6 +57,7 @@ final class MenuBar: NSObject {
     private var ringRequestSent = false
     private var ringsDuringCall = false
     private var phoneConnected = false
+    private var phoneSeen = true
     private static let aboutTitle = "About Maxwell"
     private var settingsSeparatorAdded = false
     private var callState = Wire.CallState.idle
@@ -144,8 +145,17 @@ final class MenuBar: NSObject {
     /// Call it on the main thread.
     func showPhone(connected: Bool) {
         phoneConnected = connected
+        phoneSeen = true
         callOnMac = false
         phoneCalls = []
+        show(.idle, ringingNumber: "")
+    }
+
+    /// Shows, while no phone is connected, whether one was seen at all: an owner whose Mac is on
+    /// another network than the phone would wait for a search that cannot end. Call it on the main thread.
+    func showPhoneSeen(_ seen: Bool) {
+        guard !phoneConnected, seen != phoneSeen else { return }
+        phoneSeen = seen
         show(.idle, ringingNumber: "")
     }
 
@@ -164,7 +174,7 @@ final class MenuBar: NSObject {
         switch callState {
         case .idle:
             statusItem.button?.title = missedCall == nil ? "☎︎" : "☎︎ Missed call"
-            stateItem.title = phoneConnected ? "No call" : "Looking for the Pixel…"
+            stateItem.title = phoneConnected ? "No call" : phoneSeen ? "Looking for the Pixel…" : "No Pixel on this network or on a cable"
         case .ringing:
             statusItem.button?.title = "☎︎ Ringing"
             stateItem.title = "\(caller) is calling"

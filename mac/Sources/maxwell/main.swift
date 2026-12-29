@@ -354,6 +354,7 @@ private final class Session {
 /// network, it looks again. main creates one, and every call to it runs on its queue.
 private final class Phone {
     private let adbExecutableURL: URL
+    private let wirelessPhones: WirelessPhones
     private let agentJarPath: String
     private let requestedSerial: String?
     private let queue: DispatchQueue
@@ -373,9 +374,12 @@ private final class Phone {
     private var clipboardShared = false
     /// Called on the queue with true once the agent has greeted, and with false when it is lost.
     var onConnected: ((Bool) -> Void)?
+    /// Called on the queue, each time no phone could be joined, with whether one was seen at all.
+    var onPhoneSeen: ((Bool) -> Void)?
 
-    init(adbExecutableURL: URL, agentJarPath: String, requestedSerial: String?, queue: DispatchQueue) {
+    init(adbExecutableURL: URL, agentJarPath: String, requestedSerial: String?, wirelessPhones: WirelessPhones, queue: DispatchQueue) {
         self.adbExecutableURL = adbExecutableURL
+        self.wirelessPhones = wirelessPhones
         self.agentJarPath = agentJarPath
         self.requestedSerial = requestedSerial
         self.queue = queue
@@ -383,7 +387,8 @@ private final class Phone {
 
     func connect() {
         do {
-            let serial = try requestedSerial ?? Adb.preferredSerial(executableURL: adbExecutableURL)
+            let serial = try requestedSerial ?? Adb.preferredSerial(executableURL: adbExecutableURL, wirelessAddresses: wirelessPhones.addresses,
+                                                                   phoneAnnounced: wirelessPhones.phoneAnnounced)
             let adb = Adb(executableURL: adbExecutableURL, serial: serial)
             let model = try adb.run(["shell", "getprop", "ro.product.model"])
             log("Phone: \(model) (\(serial))")
@@ -422,6 +427,7 @@ private final class Phone {
             loggedWaitReason = ""
             session.start(queue: queue)
         } catch {
+            onPhoneSeen?(!(error is PhoneNotSeenError))
             waitToConnect(reason: "\(error)")
         }
     }
@@ -520,8 +526,9 @@ private func run() throws {
     try refuseSecondMaxwell()
 
     let queue = DispatchQueue(label: "maxwell.session")
+    let wirelessPhones = WirelessPhones()
     let phone = Phone(adbExecutableURL: try Adb.locate(), agentJarPath: agentJarPath, requestedSerial: options.serial,
-                      queue: queue)
+                      wirelessPhones: wirelessPhones, queue: queue)
 
     // Quitting tidies up on the queue, which an adb command may hold for a while, so it also has a deadline.
     let quit = {
@@ -543,7 +550,7 @@ private func run() throws {
     let application = NSApplication.shared
     // A menu bar item only: no Dock icon, and it never takes the keyboard from the app in front.
     application.setActivationPolicy(.accessory)
-    let startupPermissions = StartupPermissions()
+    let startupPermissions = StartupPermissions(wirelessPhones: wirelessPhones)
     startupPermissions.ask()
     // Set once the menu bar exists, which is made after the dial window it opens.
     var onDialled: (String) -> Void = { _ in }
@@ -656,6 +663,9 @@ private func run() throws {
             dialWindow.phoneConnected = connected
             callHistoryWindow.phoneConnected = connected
         }
+    }
+    phone.onPhoneSeen = { seen in
+        DispatchQueue.main.async { menuBar.showPhoneSeen(seen) }
     }
     let phoneLinks = PhoneLinks(onNumber: { number in
         queue.async { phone.requestContacts() }
