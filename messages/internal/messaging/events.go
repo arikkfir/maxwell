@@ -8,6 +8,8 @@ type EventKind string
 const (
 	// EventConversationsChanged tells that the lists of conversations are out of date.
 	EventConversationsChanged EventKind = "conversationsChanged"
+	// EventStoreEmptied tells that the store holds no phone's messages anymore.
+	EventStoreEmptied EventKind = "storeEmptied"
 	// EventMessagesChanged tells that a conversation's messages are out of date.
 	EventMessagesChanged EventKind = "messagesChanged"
 	// EventMessageArrived tells of a message the owner may want to hear of now.

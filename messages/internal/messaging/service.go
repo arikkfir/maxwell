@@ -239,7 +239,7 @@ func (s *Service) Forget(ctx context.Context) error {
 	err := s.store.Clear(ctx)
 	// It may have failed after it emptied the store.
 	s.requestedAttachments.Clear()
-	s.notify(ctx, Event{Kind: EventConversationsChanged})
+	s.notify(ctx, Event{Kind: EventStoreEmptied})
 	return err
 }
 
@@ -258,7 +258,7 @@ func (s *Service) HandlePhone(ctx context.Context, phoneID string) error {
 	if isEmptied {
 		slog.InfoContext(ctx, "Another phone is paired, so the store begins anew")
 		s.requestedAttachments.Clear()
-		s.notify(ctx, Event{Kind: EventConversationsChanged})
+		s.notify(ctx, Event{Kind: EventStoreEmptied})
 		s.RequestCopy()
 	}
 	return err

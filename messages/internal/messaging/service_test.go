@@ -620,7 +620,7 @@ func TestAnEmptiedStoreIsToldOfWhateverFailsAfter(t *testing.T) {
 			check(t, os.Rename(directoryPath, directoryPath+"-moved"))
 			resetErr := reset(b)
 			check(t, os.Rename(directoryPath+"-moved", directoryPath))
-			if !errors.Is(resetErr, os.ErrNotExist) || len(b.events) != 1 {
+			if !errors.Is(resetErr, os.ErrNotExist) || len(b.events) != 1 || b.events[0].Kind != EventStoreEmptied {
 				t.Errorf("got error %v, and events %v", resetErr, b.events)
 			}
 		})
