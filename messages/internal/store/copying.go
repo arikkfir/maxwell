@@ -112,10 +112,7 @@ func scanCopyProgress(rows *sql.Rows) (CopyProgress, error) {
 func (s *Store) SaveNewestMessages(
 	ctx context.Context, conversationID string, messages []Message, filledTime time.Time, history *HistoryPosition,
 ) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
-		if err := saveMessages(ctx, tx, messages); err != nil {
-			return err
-		}
+	return s.writeMessages(ctx, messages, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, "UPDATE conversation SET filled_time_us = max(filled_time_us, ?) WHERE id = ?",
 			filledTime.UnixMicro(), conversationID)
 		if err != nil {
@@ -130,12 +127,28 @@ func (s *Store) SaveNewestMessages(
 
 // SaveOlderMessages writes a page of a conversation's history, and where the next page starts.
 func (s *Store) SaveOlderMessages(ctx context.Context, conversationID string, messages []Message, next HistoryPosition) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
-		if err := saveMessages(ctx, tx, messages); err != nil {
-			return err
-		}
+	return s.writeMessages(ctx, messages, func(tx *sql.Tx) error {
 		return saveHistoryPosition(ctx, tx, conversationID, next)
 	})
+}
+
+// writeMessages writes messages, together with how far that brings the copy.
+func (s *Store) writeMessages(ctx context.Context, messages []Message, saveProgress func(tx *sql.Tx) error) error {
+	var unusedFileNames []string
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		for _, message := range messages {
+			_, fileNames, err := saveMessage(ctx, tx, message)
+			if err != nil {
+				return fmt.Errorf("save message %s of conversation %s: %w", message.ID, message.ConversationID, err)
+			}
+			unusedFileNames = append(unusedFileNames, fileNames...)
+		}
+		return saveProgress(tx)
+	})
+	if err != nil {
+		return err
+	}
+	return s.removeAttachmentFiles(unusedFileNames)
 }
 
 func saveHistoryPosition(ctx context.Context, tx *sql.Tx, conversationID string, position HistoryPosition) error {

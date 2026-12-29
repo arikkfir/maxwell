@@ -100,16 +100,14 @@ func (s *Store) SaveConversations(ctx context.Context, conversations []Conversat
 
 // RemoveConversations deletes conversations with all they hold. An ID the store doesn't hold is ignored.
 func (s *Store) RemoveConversations(ctx context.Context, ids []string) error {
-	var attachments []Attachment
+	var unusedFileNames []string
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		for _, id := range ids {
-			ofConversation, err := queryAttachments(ctx, tx, "message.conversation_id = ?", id)
+			fileNames, err := queryAttachmentFileNames(ctx, tx, "message.conversation_id = ?", id)
 			if err != nil {
 				return err
 			}
-			for _, ofMessage := range ofConversation {
-				attachments = append(attachments, ofMessage...)
-			}
+			unusedFileNames = append(unusedFileNames, fileNames...)
 			if _, err := tx.ExecContext(ctx, "DELETE FROM conversation WHERE id = ?", id); err != nil {
 				return fmt.Errorf("delete conversation %s: %w", id, err)
 			}
@@ -119,7 +117,7 @@ func (s *Store) RemoveConversations(ctx context.Context, ids []string) error {
 	if err != nil {
 		return err
 	}
-	return s.removeAttachmentFiles(attachments)
+	return s.removeAttachmentFiles(unusedFileNames)
 }
 
 func queryConversations(ctx context.Context, tx *sql.Tx, where string, arguments ...any) ([]Conversation, error) {

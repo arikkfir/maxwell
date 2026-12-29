@@ -287,6 +287,70 @@ func TestPhonesCopyTakesThePendingMessagesPlace(t *testing.T) {
 	}
 }
 
+func TestConversationNamesItsNewestMessage(t *testing.T) {
+	store := openTestStore(t)
+	checkLast := func(what, wantID, wantText string, wantMinutes int) {
+		t.Helper()
+		conversation, err := store.GetConversation(t.Context(), "10")
+		check(t, err)
+		want := LastMessage{ID: wantID, Time: after(wantMinutes), Text: wantText}
+		if got := conversation.LastMessage; got.ID != want.ID || got.Text != want.Text || !got.Time.Equal(want.Time.Time) {
+			t.Errorf("%s: the last message is %+v, want %+v", what, got, want)
+		}
+	}
+	check(t, store.SaveConversations(t.Context(), []Conversation{testConversation("10", "Dana", FolderInbox, 0)}))
+	saveTestMessages(t, store, testMessage("m1", "10", "one", 1), testMessage("m2", "10", "two", 2))
+	notice := testMessage("n", "10", "Dana left", 3)
+	notice.State = MessageStateNotice
+	saveTestMessages(t, store, notice)
+	checkLast("after two messages and a notice", "m2", "two", 2)
+
+	pending, err := store.SavePendingMessage(t.Context(), Message{ConversationID: "10", RequestID: "r1", Text: "sent", SentTime: after(9)})
+	check(t, err)
+	checkLast("while a message is sent", pending.ID, "sent", 9)
+	copied := testMessage("m3", "10", "sent", 4)
+	copied.RequestID, copied.IsOutgoing, copied.State = "r1", true, MessageStateSent
+	saveTestMessages(t, store, copied)
+	checkLast("after the copy of a phone whose clock is behind", "m3", "sent", 4)
+	saveTestMessages(t, store, testMessage("m4", "10", "answer", 5))
+	checkLast("after an answer by that clock", "m4", "answer", 5)
+
+	check(t, store.RemoveMessages(t.Context(), []string{"m1"}))
+	checkLast("after an earlier message is deleted", "m4", "answer", 5)
+	check(t, store.RemoveMessages(t.Context(), []string{"m4", "m3"}))
+	checkLast("after the last two are deleted", "m2", "two", 2)
+	check(t, store.RemoveMessages(t.Context(), []string{"m2"}))
+	checkLast("after every message is deleted", "", "", 2)
+}
+
+func TestNoFileOutlivesItsMessage(t *testing.T) {
+	store := openTestStore(t)
+	checkFileCount := func(what string, want int) {
+		t.Helper()
+		files, err := os.ReadDir(store.attachmentDirectoryPath)
+		check(t, err)
+		if len(files) != want {
+			t.Errorf("%s: %d files, want %d", what, len(files), want)
+		}
+	}
+	check(t, store.SaveConversations(t.Context(), []Conversation{testConversation("10", "Dana", FolderInbox, 0)}))
+	message := testMessage("m1", "10", "look", 1)
+	saveAndFetch := func(attachment Attachment) {
+		t.Helper()
+		message.Attachments = []Attachment{attachment}
+		saveTestMessages(t, store, message)
+		_, err := store.SaveAttachmentFile(attachment, []byte("picture"))
+		check(t, err)
+	}
+	saveAndFetch(Attachment{Name: "picture.jpg", ThumbnailID: "small"})
+	saveAndFetch(Attachment{Name: "picture.jpg", ThumbnailID: "small", MediaID: "large"})
+	checkFileCount("with the thumbnail and the picture", 2)
+	saveAndFetch(Attachment{Name: "picture.jpg", ThumbnailID: "small", MediaID: "uploaded again"})
+	checkFileCount("after another upload", 2)
+	check(t, store.RemoveMessages(t.Context(), []string{"m1"}))
+	checkFileCount("after the message is deleted", 0)
+}
+
 func TestRemovingTakesTheFilesToo(t *testing.T) {
 	store := openTestStore(t)
 	check(t, store.SaveConversations(t.Context(), []Conversation{testConversation("10", "Dana", FolderInbox, 0)}))

@@ -10,26 +10,36 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
 // AttachmentPath is where an attachment's file belongs, fetched or not. It is empty for one the phone hasn't uploaded.
 func (s *Store) AttachmentPath(attachment Attachment) string {
-	mediaID := attachment.MediaID
-	if mediaID == "" {
-		mediaID = attachment.ThumbnailID
-	}
-	if mediaID == "" {
+	names := attachment.fileNames()
+	if len(names) == 0 {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(mediaID))
+	return filepath.Join(s.attachmentDirectoryPath, names[0])
+}
+
+// fileNames names the files an attachment may have: the whole one, and the thumbnail that was fetched before it.
+func (a Attachment) fileNames() []string {
 	// macOS opens a file by its extension.
-	extension := filepath.Ext(filepath.Base(attachment.Name))
+	extension := filepath.Ext(filepath.Base(a.Name))
 	if extension == "" {
-		_, subtype, _ := strings.Cut(attachment.MediaType, "/")
+		_, subtype, _ := strings.Cut(a.MediaType, "/")
 		extension = "." + filepath.Base(subtype)
 	}
-	return filepath.Join(s.attachmentDirectoryPath, hex.EncodeToString(sum[:16])+extension)
+	var names []string
+	for _, mediaID := range []string{a.MediaID, a.ThumbnailID} {
+		if mediaID == "" {
+			continue
+		}
+		sum := sha256.Sum256([]byte(mediaID))
+		names = append(names, hex.EncodeToString(sum[:16])+extension)
+	}
+	return names
 }
 
 // SaveAttachmentFile writes an attachment's file, whole or not at all, and answers its path.
@@ -50,6 +60,21 @@ func (s *Store) SaveAttachmentFile(attachment Attachment, content []byte) (strin
 		return "", errors.Join(fmt.Errorf("write an attachment: %w", err), os.Remove(file.Name()))
 	}
 	return path, nil
+}
+
+// queryAttachmentFileNames names the files that the attachments of the messages that match may have.
+func queryAttachmentFileNames(ctx context.Context, tx *sql.Tx, where string, arguments ...any) ([]string, error) {
+	attachments, err := queryAttachments(ctx, tx, where, arguments...)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, ofMessage := range attachments {
+		for _, attachment := range ofMessage {
+			names = append(names, attachment.fileNames()...)
+		}
+	}
+	return names, nil
 }
 
 // queryAttachments reads the attachments of the messages that match, by the messages' row numbers.
@@ -83,9 +108,16 @@ func queryAttachments(ctx context.Context, tx *sql.Tx, where string, arguments .
 	return attachments, nil
 }
 
-func saveAttachments(ctx context.Context, tx *sql.Tx, messageRowNumber int64, attachments []Attachment) error {
+// saveAttachments writes a message's attachments over those it had, and names the files that none of them has any more.
+func saveAttachments(
+	ctx context.Context, tx *sql.Tx, messageRowNumber int64, attachments []Attachment,
+) (unusedFileNames []string, err error) {
+	unusedFileNames, err = queryAttachmentFileNames(ctx, tx, "message_row_number = ?", messageRowNumber)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM attachment WHERE message_row_number = ?", messageRowNumber); err != nil {
-		return fmt.Errorf("clear the attachments: %w", err)
+		return nil, fmt.Errorf("clear the attachments: %w", err)
 	}
 	for position, a := range attachments {
 		_, err := tx.ExecContext(ctx, `INSERT INTO attachment (message_row_number, position, part_id, name, media_type,
@@ -94,10 +126,11 @@ func saveAttachments(ctx context.Context, tx *sql.Tx, messageRowNumber int64, at
 			messageRowNumber, position, a.PartID, a.Name, a.MediaType, a.ByteCount, a.Width, a.Height,
 			a.MediaID, nonNil(a.MediaKey), a.ThumbnailID, nonNil(a.ThumbnailKey))
 		if err != nil {
-			return fmt.Errorf("write attachment %d: %w", position, err)
+			return nil, fmt.Errorf("write attachment %d: %w", position, err)
 		}
+		unusedFileNames = slices.DeleteFunc(unusedFileNames, func(name string) bool { return slices.Contains(a.fileNames(), name) })
 	}
-	return nil
+	return unusedFileNames, nil
 }
 
 // nonNil keeps an absent key an empty one, since the driver writes nil as NULL.
@@ -108,15 +141,11 @@ func nonNil(bytes []byte) []byte {
 	return bytes
 }
 
-// removeAttachmentFiles deletes the files of attachments whose messages are gone. Most were never fetched.
-func (s *Store) removeAttachmentFiles(attachments []Attachment) error {
+// removeAttachmentFiles deletes the files that no attachment has any more. Most were never fetched.
+func (s *Store) removeAttachmentFiles(names []string) error {
 	var errs []error
-	for _, attachment := range attachments {
-		path := s.AttachmentPath(attachment)
-		if path == "" {
-			continue
-		}
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	for _, name := range names {
+		if err := os.Remove(filepath.Join(s.attachmentDirectoryPath, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			errs = append(errs, fmt.Errorf("delete an attachment: %w", err))
 		}
 	}

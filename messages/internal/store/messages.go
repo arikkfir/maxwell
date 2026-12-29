@@ -120,15 +120,16 @@ func (s *Store) SearchMessages(ctx context.Context, text string, folder Folder, 
 // SaveMessage writes a message over what the store held of it. It answers whether the message has only now arrived: the
 // store didn't hold it, or held it without what the phone had yet to download. Its conversation has to be in the store.
 func (s *Store) SaveMessage(ctx context.Context, message Message) (hasArrived bool, err error) {
+	var unusedFileNames []string
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		var err error
-		hasArrived, err = saveMessage(ctx, tx, message)
+		hasArrived, unusedFileNames, err = saveMessage(ctx, tx, message)
 		return err
 	})
 	if err != nil {
 		return false, fmt.Errorf("save message %s of conversation %s: %w", message.ID, message.ConversationID, err)
 	}
-	return hasArrived, nil
+	return hasArrived, s.removeAttachmentFiles(unusedFileNames)
 }
 
 // SavePendingMessage writes a message that is about to be sent, under an ID of the store's own. The phone's copy of it
@@ -167,26 +168,42 @@ func (s *Store) EndInterruptedMessages(ctx context.Context) error {
 
 // RemoveMessages deletes messages with their attachments. An ID the store doesn't hold is ignored.
 func (s *Store) RemoveMessages(ctx context.Context, ids []string) error {
-	var attachments []Attachment
+	var unusedFileNames []string
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		for _, id := range ids {
-			ofMessages, err := queryAttachments(ctx, tx, "message.id = ?", id)
+			fileNames, err := removeMessage(ctx, tx, id)
 			if err != nil {
-				return err
-			}
-			for _, ofMessage := range ofMessages {
-				attachments = append(attachments, ofMessage...)
-			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM message WHERE id = ?", id); err != nil {
 				return fmt.Errorf("delete message %s: %w", id, err)
 			}
+			unusedFileNames = append(unusedFileNames, fileNames...)
 		}
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	return s.removeAttachmentFiles(attachments)
+	return s.removeAttachmentFiles(unusedFileNames)
+}
+
+// removeMessage deletes a message, and names the files it leaves behind.
+func removeMessage(ctx context.Context, tx *sql.Tx, id string) (unusedFileNames []string, err error) {
+	unusedFileNames, err = queryAttachmentFileNames(ctx, tx, "message.id = ?", id)
+	if err != nil {
+		return nil, err
+	}
+	var conversationID string
+	err = tx.QueryRowContext(ctx, "DELETE FROM message WHERE id = ? RETURNING conversation_id", id).Scan(&conversationID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("delete its row: %w", err)
+	}
+	wasLast, err := clearLastMessage(ctx, tx, conversationID, id)
+	if err != nil {
+		return nil, err
+	}
+	return unusedFileNames, saveLastMessage(ctx, tx, conversationID, wasLast)
 }
 
 // queryMessages reads the messages of a FROM clause, with their attachments and reactions.
@@ -245,25 +262,18 @@ func queryReactions(ctx context.Context, tx *sql.Tx, messageRowNumber int64) ([]
 	return reactions, nil
 }
 
-func saveMessages(ctx context.Context, tx *sql.Tx, messages []Message) error {
-	for _, message := range messages {
-		if _, err := saveMessage(ctx, tx, message); err != nil {
-			return fmt.Errorf("save message %s of conversation %s: %w", message.ID, message.ConversationID, err)
-		}
-	}
-	return nil
-}
-
-func saveMessage(ctx context.Context, tx *sql.Tx, m Message) (hasArrived bool, err error) {
+// saveMessage writes a message, and names the files that its attachments no longer have.
+func saveMessage(ctx context.Context, tx *sql.Tx, m Message) (hasArrived bool, unusedFileNames []string, err error) {
+	wasLast := false
 	if m.RequestID != "" && !m.IsPending() {
-		if err := replacePending(ctx, tx, m); err != nil {
-			return false, err
+		if wasLast, err = replacePending(ctx, tx, m); err != nil {
+			return false, nil, err
 		}
 	}
 	var heldState MessageState
 	err = tx.QueryRowContext(ctx, "SELECT state FROM message WHERE id = ?", m.ID).Scan(&heldState)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false, fmt.Errorf("look for the message: %w", err)
+		return false, nil, fmt.Errorf("look for the message: %w", err)
 	}
 	hasArrived = heldState == "" || heldState == MessageStateDownloading || heldState == MessageStateUndownloaded
 	link := Link{}
@@ -283,29 +293,30 @@ func saveMessage(ctx context.Context, tx *sql.Tx, m Message) (hasArrived bool, e
 		m.ID, m.ConversationID, m.SenderID, m.IsOutgoing, m.State, m.StateText, m.SentTime.UnixMicro(), m.Subject, m.Text,
 		m.ReplyToID, m.RequestID, link.URL, link.Title, link.Description).Scan(&rowNumber)
 	if err != nil {
-		return false, fmt.Errorf("write the message: %w", err)
+		return false, nil, fmt.Errorf("write the message: %w", err)
 	}
-	if err := saveAttachments(ctx, tx, rowNumber, m.Attachments); err != nil {
-		return false, err
+	if unusedFileNames, err = saveAttachments(ctx, tx, rowNumber, m.Attachments); err != nil {
+		return false, nil, err
 	}
 	if err := saveReactions(ctx, tx, rowNumber, m.Reactions); err != nil {
-		return false, err
+		return false, nil, err
 	}
-	return hasArrived, saveLastMessage(ctx, tx, m)
+	return hasArrived, unusedFileNames, saveLastMessage(ctx, tx, m.ConversationID, wasLast)
 }
 
-// replacePending gives the message that this Mac was sending the ID the phone gave it.
-func replacePending(ctx context.Context, tx *sql.Tx, m Message) error {
+// replacePending gives the message that this Mac was sending the ID the phone gave it. It answers whether that was its
+// conversation's last message.
+func replacePending(ctx context.Context, tx *sql.Tx, m Message) (wasLast bool, err error) {
 	pendingID := pendingIDPrefix + m.RequestID
-	_, err := tx.ExecContext(ctx, "UPDATE message SET id = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM message WHERE id = ?)",
+	_, err = tx.ExecContext(ctx, "UPDATE message SET id = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM message WHERE id = ?)",
 		m.ID, pendingID, m.ID)
 	if err != nil {
-		return fmt.Errorf("name the pending message: %w", err)
+		return false, fmt.Errorf("name the pending message: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM message WHERE id = ?", pendingID); err != nil {
-		return fmt.Errorf("delete the pending message: %w", err)
+		return false, fmt.Errorf("delete the pending message: %w", err)
 	}
-	return nil
+	return clearLastMessage(ctx, tx, m.ConversationID, pendingID)
 }
 
 func saveReactions(ctx context.Context, tx *sql.Tx, messageRowNumber int64, reactions []Reaction) error {
@@ -322,15 +333,32 @@ func saveReactions(ctx context.Context, tx *sql.Tx, messageRowNumber int64, reac
 	return nil
 }
 
-// saveLastMessage keeps the list of conversations in step with a message that arrives before its conversation does.
-func saveLastMessage(ctx context.Context, tx *sql.Tx, m Message) error {
-	if m.State == MessageStateNotice {
-		return nil
+// clearLastMessage takes a message that is gone, or has another ID, off its conversation. It answers whether that was the
+// conversation's last one. The time stays, so that a conversation without messages keeps its place in the list.
+func clearLastMessage(ctx context.Context, tx *sql.Tx, conversationID, messageID string) (wasLast bool, err error) {
+	result, err := tx.ExecContext(ctx, `UPDATE conversation
+		SET last_message_id = '', last_message_text = '', last_message_is_outgoing = 0
+		WHERE id = ? AND last_message_id = ?`, conversationID, messageID)
+	if err != nil {
+		return false, fmt.Errorf("clear the conversation's last message: %w", err)
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE conversation SET last_message_id = ?, last_message_time_us = ?,
-			last_message_text = ?, last_message_is_outgoing = ?
-		WHERE id = ? AND last_message_time_us < ?`,
-		m.ID, m.SentTime.UnixMicro(), m.Text, m.IsOutgoing, m.ConversationID, m.SentTime.UnixMicro())
+	clearedCount, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("count the conversations without a last message: %w", err)
+	}
+	return clearedCount > 0, nil
+}
+
+// saveLastMessage has a conversation name its newest message in the store, if it names none or that one is later: a
+// message may arrive before its conversation does, and the phone's clock may be behind the Mac's.
+func saveLastMessage(ctx context.Context, tx *sql.Tx, conversationID string, isCleared bool) error {
+	_, err := tx.ExecContext(ctx, `UPDATE conversation SET last_message_id = newest.id,
+			last_message_time_us = newest.sent_time_us, last_message_text = newest.text,
+			last_message_is_outgoing = newest.is_outgoing
+		FROM (SELECT id, sent_time_us, text, is_outgoing FROM message WHERE conversation_id = ? AND state <> 'notice'
+			ORDER BY sent_time_us DESC, row_number DESC LIMIT 1) AS newest
+		WHERE conversation.id = ? AND (? OR last_message_time_us < newest.sent_time_us)`,
+		conversationID, conversationID, isCleared)
 	if err != nil {
 		return fmt.Errorf("write the conversation's last message: %w", err)
 	}
