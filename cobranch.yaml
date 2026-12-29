@@ -103,14 +103,16 @@ jobs:
           workingDir: /workspace
           # OpenSSH refuses to run as a user the image doesn't name, as the default one is.
           securityContext: {runAsUser: 0, runAsNonRoot: false}
-          # NoMac's command doesn't send a directory named build, so the Pixel's side travels as pixel/. exec, so that
-          # a cancelled run's signal reaches the command, which then stops the Mac. A run may spend a dollar at most.
+          # NoMac's command doesn't send a directory named build, so the Pixel's side travels as pixel/. It is
+          # installed and then exec'd, never run through npx: npx runs it under `sh -c`, which dies of a cancelled run's
+          # SIGTERM without passing it on, so the command never stops the Mac. A run may spend a dollar at most.
           command:
             - sh
             - -euc
             - |
               cp -R /pixel pixel
-              exec npx -y @nomac/cli@0.39.2 run --max-cost 1 --pull image -- sh mac/ci.sh "$COBRANCH_SHA"
+              npm install --no-save --no-fund --no-audit --prefix /tmp/nomac @nomac/cli@0.39.2
+              exec /tmp/nomac/node_modules/.bin/nomac run --max-cost 1 --pull image -- sh mac/ci.sh "$COBRANCH_SHA"
           env:
             # npm and NoMac's command keep their files under the home directory.
             - {name: HOME, value: /tmp}
