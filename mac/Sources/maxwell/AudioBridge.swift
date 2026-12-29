@@ -234,7 +234,8 @@ final class AudioBridge {
         guard let converter, !voiceSamples.isEmpty,
               let microphoneBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(voiceSamples.count)),
               let bufferSamples = microphoneBuffer.floatChannelData?[0] else { return }
-        if microphoneMuted {
+        // The echo canceller hears the microphone while it is muted too, and what it returns is not sent.
+        if microphoneMuted && echoCanceller == nil {
             bufferSamples.update(repeating: 0, count: voiceSamples.count)
         } else {
             voiceSamples.withUnsafeBufferPointer { bufferSamples.update(from: $0.baseAddress!, count: voiceSamples.count) }
@@ -273,16 +274,13 @@ final class AudioBridge {
             onUplinkFrame(frame)
             return
         }
-        if microphoneMuted {
-            echoCanceller.skip()
-            onUplinkFrame(frame)
-        } else {
-            let microphoneSamples = frame.withUnsafeBytes { bytes in
-                bytes.bindMemory(to: Int16.self).map { Int16(littleEndian: $0) }
-            }
-            let sentSamples = echoCanceller.cancel(microphoneSamples).map { $0.littleEndian }
-            onUplinkFrame(sentSamples.withUnsafeBufferPointer { Data(buffer: $0) })
+        let microphoneSamples = frame.withUnsafeBytes { bytes in
+            bytes.bindMemory(to: Int16.self).map { Int16(littleEndian: $0) }
         }
+        // Every frame goes through the canceller, muted or not: one it missed would leave what it
+        // learned out of step with what the speakers played, and the echo would return at each unmute.
+        let sentSamples = echoCanceller.cancel(microphoneSamples).map { $0.littleEndian }
+        onUplinkFrame(microphoneMuted ? Data(count: frame.count) : sentSamples.withUnsafeBufferPointer { Data(buffer: $0) })
         sentFrameCount += 1
         // How much of the far end goes back into the call, every five seconds of it.
         if sentFrameCount == Self.reportedFrameCount {

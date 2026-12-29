@@ -64,11 +64,6 @@ public final class EchoCanceller {
         return outputFrame
     }
 
-    /// Lets the far end's frame that a muted microphone's frame would have met go by, so that later frames stay in step.
-    public func skip() {
-        _ = takePlayedFrame()
-    }
-
     /// What the canceller did since the last report, for the call's log; nil when the far end was silent.
     public func report() -> String? {
         defer { meter = EchoMeter() }
