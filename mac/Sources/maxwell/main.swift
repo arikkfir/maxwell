@@ -374,8 +374,9 @@ private final class Phone {
     private var clipboardShared = false
     /// Called on the queue with true once the agent has greeted, and with false when it is lost.
     var onConnected: ((Bool) -> Void)?
-    /// Called on the queue, each time no phone could be joined, with whether one was seen at all.
-    var onPhoneSeen: ((Bool) -> Void)?
+    /// Called on the queue, each time no phone could be joined, with what the menu says of a
+    /// search that cannot end, or with nothing while it can.
+    var onSearchStopped: ((String) -> Void)?
 
     init(adbExecutableURL: URL, agentJarPath: String, requestedSerial: String?, wirelessPhones: WirelessPhones, queue: DispatchQueue) {
         self.adbExecutableURL = adbExecutableURL
@@ -387,8 +388,7 @@ private final class Phone {
 
     func connect() {
         do {
-            let serial = try requestedSerial ?? Adb.preferredSerial(executableURL: adbExecutableURL, wirelessAddresses: wirelessPhones.addresses,
-                                                                   phoneAnnounced: wirelessPhones.phoneAnnounced)
+            let serial = try requestedSerial ?? Adb.preferredSerial(executableURL: adbExecutableURL, wirelessPhones: wirelessPhones)
             let adb = Adb(executableURL: adbExecutableURL, serial: serial)
             let model = try adb.run(["shell", "getprop", "ro.product.model"])
             log("Phone: \(model) (\(serial))")
@@ -427,7 +427,7 @@ private final class Phone {
             loggedWaitReason = ""
             session.start(queue: queue)
         } catch {
-            onPhoneSeen?(!(error is PhoneNotSeenError))
+            onSearchStopped?((error as? PhoneSearchError)?.menuTitle ?? "")
             waitToConnect(reason: "\(error)")
         }
     }
@@ -664,8 +664,8 @@ private func run() throws {
             callHistoryWindow.phoneConnected = connected
         }
     }
-    phone.onPhoneSeen = { seen in
-        DispatchQueue.main.async { menuBar.showPhoneSeen(seen) }
+    phone.onSearchStopped = { title in
+        DispatchQueue.main.async { menuBar.showSearchStopped(title) }
     }
     let phoneLinks = PhoneLinks(onNumber: { number in
         queue.async { phone.requestContacts() }

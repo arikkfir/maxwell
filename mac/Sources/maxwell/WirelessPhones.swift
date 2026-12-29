@@ -6,6 +6,20 @@ import Network
 /// to notice a phone and joins it by name only after long tries. It is also what makes macOS ask
 /// about the local network: macOS asks for an app's own looking, and refuses a helper's without a word.
 final class WirelessPhones {
+    /// What the looking says of phones on the Mac's network.
+    enum Sight {
+        /// At least one announces wireless debugging.
+        case announced
+        /// None does, after time enough for one to answer.
+        case none
+        /// The looking began too recently to say.
+        case notYetKnown
+        /// macOS keeps Maxwell from looking, or the Mac is on no network.
+        case refused
+    }
+
+    // A phone on the network answers a browse within a second or two, and a sleeping one a little later.
+    private static let settleSeconds = 10.0
     private static let lastAddressKey = "lastWirelessPhoneAddress"
     // Enough for a phone on the same network to answer, and short beside the wait it saves.
     private static let resolveTimeoutSeconds = 5.0
@@ -13,6 +27,9 @@ final class WirelessPhones {
     private let queue = DispatchQueue(label: "maxwell.wireless-phones")
     private let browser = NWBrowser(for: .bonjour(type: "_adb-tls-connect._tcp", domain: nil), using: .tcp)
     private var announcedEndpoints: Set<NWEndpoint> = []
+    private var lookingRefused = false
+    private var loggedAddress = ""
+    private var lookingSince = Date.distantFuture
     private var addressesByEndpoint: [NWEndpoint: String] = [:]
     private var resolvingConnections: [NWEndpoint: NWConnection] = [:]
 
@@ -27,22 +44,42 @@ final class WirelessPhones {
         }
     }
 
-    /// Whether a phone announces wireless debugging on the Mac's network now.
-    var phoneAnnounced: Bool {
-        queue.sync { !announcedEndpoints.isEmpty }
+    var sight: Sight {
+        queue.sync {
+            if !announcedEndpoints.isEmpty {
+                return .announced
+            }
+            if lookingRefused {
+                return .refused
+            }
+            return Date().timeIntervalSince(lookingSince) < Self.settleSeconds ? .notYetKnown : .none
+        }
+    }
+
+    /// Drops an address that adb could not join, and asks for it again: a phone keeps its
+    /// announcement's name when its address or port changes.
+    func forget(_ address: String) {
+        queue.async {
+            self.addressesByEndpoint = self.addressesByEndpoint.filter { $0.value != address }
+            self.keep(self.announcedEndpoints)
+        }
     }
 
     /// Looks for as long as this object lives.
     func start() {
         // A refusal shows only here: adb, kept off the network, says no more than that it sees no phone.
-        browser.stateUpdateHandler = { state in
+        browser.stateUpdateHandler = { [weak self] state in
             switch state {
             case .waiting(let error), .failed(let error):
+                self?.lookingRefused = true
                 log("Maxwell may not look for the Pixel on the local network (\(error)). Allow it under Privacy & Security, Local Network.")
+            case .ready:
+                self?.lookingRefused = false
             default:
                 break
             }
         }
+        queue.sync { lookingSince = Date() }
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             self?.keep(Set(results.map(\.endpoint)))
         }
@@ -81,7 +118,11 @@ final class WirelessPhones {
             }
             self.addressesByEndpoint[endpoint] = address
             UserDefaults.standard.set(address, forKey: Self.lastAddressKey)
-            log("A phone announces wireless debugging at \(address).")
+            // Once for each address: one that adb cannot join is read again every few seconds.
+            if address != self.loggedAddress {
+                self.loggedAddress = address
+                log("A phone announces wireless debugging at \(address).")
+            }
         }
         connection.stateUpdateHandler = { state in
             switch state {

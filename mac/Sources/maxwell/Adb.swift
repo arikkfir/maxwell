@@ -4,10 +4,20 @@ struct AdbError: Error, CustomStringConvertible {
     let description: String
 }
 
-/// PhoneNotSeenError says that no phone is on a cable and none announces itself on the Mac's
-/// network, which its owner mends, not Maxwell: the menu says so in its words.
-struct PhoneNotSeenError: Error, CustomStringConvertible {
-    let description = "no Pixel on this network or on a cable. The Mac must be on the Pixel's Wi-Fi network, with Wireless debugging on"
+/// PhoneSearchError says why no phone can be found when its owner mends that, not Maxwell: the
+/// menu shows menuTitle in place of a search that could not end.
+struct PhoneSearchError: Error, CustomStringConvertible {
+    let menuTitle: String
+    let description: String
+
+    /// No phone is on a cable and none announces itself on the Mac's network.
+    static let notSeen = PhoneSearchError(
+        menuTitle: "No Pixel on this network or on a cable",
+        description: "no Pixel on this network or on a cable. The Mac must be on the Pixel's Wi-Fi network, with Wireless debugging on")
+    /// No phone is on a cable, and macOS keeps Maxwell from looking on the network.
+    static let lookingRefused = PhoneSearchError(
+        menuTitle: "Maxwell may not look for the Pixel",
+        description: "no Pixel on a cable, and Maxwell may not look on the local network. Allow it in System Settings, Privacy & Security, Local Network")
 }
 
 /// Adb runs Android's adb tool against one phone. maxwell reaches the Pixel only through it:
@@ -37,15 +47,19 @@ struct Adb {
 
     /// The serial of the phone to use among those adb is connected to: the one on a cable when
     /// there is one, since a phone on a cable and on Wi-Fi is listed twice. When adb is connected
-    /// to none, it asks adb to join each of wirelessAddresses, then every phone that adb itself
+    /// to none, it asks adb to join each address wirelessPhones has, then every phone that adb itself
     /// sees announce wireless debugging, and looks again. Throws when there is none: a
-    /// PhoneNotSeenError when none is announced either, to adb or, as phoneAnnounced says, to Maxwell.
-    static func preferredSerial(executableURL: URL, wirelessAddresses: [String], phoneAnnounced: Bool) throws -> String {
+    /// PhoneSearchError when none is announced either, to adb or to wirelessPhones.
+    static func preferredSerial(executableURL: URL, wirelessPhones: WirelessPhones) throws -> String {
         if let serial = try connectedSerial(executableURL: executableURL) {
             return serial
         }
         let adb = Adb(executableURL: executableURL, serial: nil)
-        for address in wirelessAddresses where adb.join(address) {
+        for address in wirelessPhones.addresses {
+            guard adb.join(address) else {
+                wirelessPhones.forget(address)
+                continue
+            }
             if let serial = try connectedSerial(executableURL: executableURL) {
                 return serial
             }
@@ -61,8 +75,12 @@ struct Adb {
             }
         }
         guard let serial = try connectedSerial(executableURL: executableURL) else {
-            if !phoneAnnounced && !adbSawPhone {
-                throw PhoneNotSeenError()
+            if !adbSawPhone {
+                switch wirelessPhones.sight {
+                case .none: throw PhoneSearchError.notSeen
+                case .refused: throw PhoneSearchError.lookingRefused
+                case .announced, .notYetKnown: break
+                }
             }
             throw AdbError(description: "adb joined no phone, on a cable or over wireless debugging")
         }
