@@ -65,8 +65,8 @@ jobs:
       - source: /workspace/messages/build
         name: helper
     timeout: 15m
-  # Tests the wire protocol's Swift package on Linux, where a run costs nothing and a failure shows in a minute. Job
-  # mac runs the same tests again with the app's own.
+  # Tests the Swift that needs no Mac, the wire protocol and what the Messages window shows, on Linux, where a run costs
+  # nothing and a failure shows in a minute. Job mac runs the same tests again with the app's own.
   wire:
     on:
       # Not main: the merge queue already tested the commit main moves to.
