@@ -86,7 +86,8 @@ private final class Session {
     private var link: AgentLink?
     private var audioBridge: AudioBridge?
     private var queue: DispatchQueue?
-    private let audioStartQueue = DispatchQueue(label: "maxwell.audio-start")
+    // Concurrent, so that a start a stuck device still holds does not keep the next call's start waiting.
+    private let audioStartQueue = DispatchQueue(label: "maxwell.audio-start", attributes: .concurrent)
     private var audioStartCount = 0
     /// The number of the audio start whose result the call still waits for, or nil when it waits for none.
     private var awaitedAudioStartNumber: Int?
@@ -226,7 +227,8 @@ private final class Session {
                 let bridge = try AudioBridge(sampleRate: sampleRate, frameMillis: frameMillis) { [weak self] frame in
                     self?.link?.sendUplinkFrame(frame)
                 }
-                try bridge.start()
+                // A start the call no longer waits for stops before its second try, which a stuck device holds as long as the first.
+                try bridge.start(wanted: { queue.sync { self?.awaitedAudioStartNumber == audioStartNumber } })
                 return bridge
             }
             queue.async {

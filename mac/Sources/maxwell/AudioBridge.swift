@@ -70,7 +70,8 @@ final class AudioBridge {
         return (name(kAudioHardwarePropertyDefaultOutputDevice), name(kAudioHardwarePropertyDefaultInputDevice))
     }
 
-    func start() throws {
+    /// Starts the call's audio. wanted says whether the call still waits for it, and is asked before the second try.
+    func start(wanted: () -> Bool) throws {
         // Echo cancelling may be what delays the far end's voice; this runs a call without it, to compare.
         if ProcessInfo.processInfo.environment["MAXWELL_ECHO_CANCELLING"] == "off" {
             log("Echo cancellation is off, as MAXWELL_ECHO_CANCELLING asks.")
@@ -82,8 +83,11 @@ final class AudioBridge {
         do {
             try startEngine(voiceProcessing: true)
         } catch {
-            log("Echo cancellation is off: voice processing would not start with these audio devices (\(error)).")
             stop()
+            guard wanted() else {
+                throw AudioBridgeError(description: "given up after voice processing would not start (\(error))")
+            }
+            log("Apple's voice processing is off: it would not start with these audio devices (\(error)). Maxwell's own echo canceller still runs.")
             engine = AVAudioEngine()
             player = AVAudioPlayerNode()
             try startEngine(voiceProcessing: false)

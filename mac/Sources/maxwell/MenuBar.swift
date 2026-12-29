@@ -66,6 +66,9 @@ final class MenuBar: NSObject {
     var callOnMac = false {
         didSet {
             if callOnMac != oldValue {
+                if callOnMac {
+                    dismissAudioStartFailure()
+                }
                 show(callState, ringingNumber: ringingNumber)
             }
         }
@@ -220,6 +223,7 @@ final class MenuBar: NSObject {
         case .idle:
             partyNumber = ""
             callBanner.hide()
+            dismissAudioStartFailure()
         case .ringing:
             if !ringsDuringCall {
                 callBanner.hide()
@@ -287,7 +291,7 @@ final class MenuBar: NSObject {
     }
 
     /// Tells the owner that a call went back to the phone because the Mac's sound would not start,
-    /// which nothing else on screen explains. Call it on the main thread.
+    /// which nothing else on screen explains. The notice goes when the call ends or reaches the Mac. Call it on the main thread.
     func noteAudioStartFailed() {
         audioStartFailurePanel?.close()
         let panel = Banner.makePanel(content: Banner.makeContent(
