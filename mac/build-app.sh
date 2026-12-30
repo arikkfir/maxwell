@@ -33,6 +33,7 @@ cp "$pixel_path/maxwell-agent.jar" "$app_path/Contents/Resources/maxwell-agent.j
 cp "$pixel_path/maxwell-companion.apk" "$app_path/Contents/Resources/maxwell-companion.apk"
 # -L: Homebrew's adb is a link into its own directories.
 cp -L "$adb_path" "$app_path/Contents/Resources/adb"
+cp LICENSE NOTICE "$app_path/Contents/Resources/"
 cp mac/Info.plist "$app_path/Contents/Info.plist"
 # The About window names the commit the app was built from, by its first seven characters, as Git abbreviates it.
 /usr/libexec/PlistBuddy -c "Add :MaxwellCommit string $(printf '%s' "$commit" | cut -c1-7)" "$app_path/Contents/Info.plist"
