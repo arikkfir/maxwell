@@ -68,6 +68,27 @@ func TestTokensExpire(t *testing.T) {
 	}
 }
 
+func TestRefreshTokenThatComesTwiceSignsTheAgentOut(t *testing.T) {
+	s, accountID := newTestService(t), uuid.New()
+	first := signIn(t, s, accountID)
+	refresh := TokenRequest{GrantType: "refresh_token", ClientID: "https://agent.example/client", RefreshToken: first.Refresh}
+	second, err := s.Trade(t.Context(), refresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tokenErr *TokenError
+	if _, err := s.Trade(t.Context(), refresh); !errors.As(err, &tokenErr) || tokenErr.Code != "invalid_grant" {
+		t.Errorf("the second refresh with the same token: %v", err)
+	}
+	if s.isSignedIn(t.Context(), t, second) {
+		t.Error("the agent whose refresh token came twice is still signed in")
+	}
+	refresh.RefreshToken = second.Refresh
+	if _, err := s.Trade(t.Context(), refresh); !errors.As(err, &tokenErr) {
+		t.Errorf("a refresh with the newest token: %v", err)
+	}
+}
+
 func TestCleanupDeletesOnlyWhatExpired(t *testing.T) {
 	s, idleID, activeID := newTestService(t), uuid.New(), uuid.New()
 	s.now = func() time.Time { return time.Now().Add(-refreshTokenTTL - time.Minute) }

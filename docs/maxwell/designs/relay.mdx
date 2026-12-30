@@ -76,7 +76,7 @@ sequenceDiagram
 
 ## A Mac joins
 
-The Mac signs in on the same page, as the built-in app `maxwell-mac`, whose answer goes to `app.maxwell.mac:/connected`, an address macOS hands to Maxwell. The code is good only for `POST /v1/macs`, together with the PKCE verifier that Maxwell kept, the public half of an Ed25519 key pair it just made, and the Mac's name. A Mac that joins takes the place of the one before, which the page names.
+The Mac signs in on the same page, as the built-in app `maxwell-mac`, whose answer goes to `app.maxwell.mac:/connected`, an address macOS hands to Maxwell. The code is good only for `POST /v1/macs`, together with the PKCE verifier that Maxwell kept, the public half of an Ed25519 key pair it just made, and the Mac's name. A Mac that joins takes the place of the one before, which the page names. Joining ends that one's pulls at once. If the code comes a second time, it was in two hands, so the Mac that it joined is forgotten, and the owner connects again.
 
 From then on every request carries a token that the Mac signs for that request alone:
 

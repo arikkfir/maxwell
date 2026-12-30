@@ -41,7 +41,8 @@ type JoiningMac struct {
 }
 
 // JoinMac makes a Mac the one that answers for the owner's account, and answers it with the owner's address at Google,
-// which the relay doesn't keep. A code that is no good is a *TokenError.
+// which the relay doesn't keep. A code that is no good is a *TokenError. One that comes twice takes away the Mac that it
+// joined.
 func (s *Service) JoinMac(ctx context.Context, joining JoiningMac) (_ Mac, email string, err error) {
 	ctx, end := telemetry.StartSpan(ctx, tracer, "accounts.JoinMac")
 	defer func() { end(err) }()
@@ -50,12 +51,13 @@ func (s *Service) JoinMac(ctx context.Context, joining JoiningMac) (_ Mac, email
 		return Mac{}, "", ErrInvalidMac
 	}
 	var mac Mac
+	macID := uuid.New()
 	trade := TokenRequest{ClientID: macClientID, Code: joining.Code, CodeVerifier: joining.CodeVerifier}
-	err = s.useCode(ctx, trade, uuid.Nil, func(signIn signInState) error {
+	err = s.useCode(ctx, trade, func(signIn signInState) (undo, error) {
 		email = signIn.Email
-		return s.database.InTransaction(ctx, signIn.AccountID, "join a Mac", func(ctx context.Context, q *queries.Queries) error {
+		err := s.database.InTransaction(ctx, signIn.AccountID, "join a Mac", func(ctx context.Context, q *queries.Queries) error {
 			row, err := q.UpsertMac(ctx, queries.UpsertMacParams{
-				AccountID: signIn.AccountID, ID: uuid.New(), Name: name, PublicKey: joining.PublicKey, JoinTime: s.now(),
+				AccountID: signIn.AccountID, ID: macID, Name: name, PublicKey: joining.PublicKey, JoinTime: s.now(),
 			})
 			if err != nil {
 				return fmt.Errorf("write the account's Mac: %w", err)
@@ -63,8 +65,27 @@ func (s *Service) JoinMac(ctx context.Context, joining JoiningMac) (_ Mac, email
 			mac = macOf(row)
 			return nil
 		})
+		return func(ctx context.Context) error { return s.deleteMac(ctx, signIn.AccountID, macID) }, err
 	})
 	return mac, email, err
+}
+
+// deleteMac forgets a Mac, but not its account's agents.
+func (s *Service) deleteMac(ctx context.Context, accountID, macID uuid.UUID) error {
+	return s.database.InTransaction(ctx, accountID, "delete a Mac", func(ctx context.Context, q *queries.Queries) error {
+		return deleteMac(ctx, q, macID)
+	})
+}
+
+func deleteMac(ctx context.Context, q *queries.Queries, macID uuid.UUID) error {
+	deletedCount, err := q.DeleteMac(ctx, macID)
+	if err == nil && deletedCount == 0 {
+		err = ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("delete Mac %s: %w", macID, err)
+	}
+	return nil
 }
 
 // AuthenticateMac answers the Mac that signed a request, or ErrUnauthenticated. Every other method that takes a Mac takes
@@ -114,12 +135,8 @@ func (s *Service) DisconnectMac(ctx context.Context, mac Mac) (err error) {
 	ctx, end := telemetry.StartSpan(ctx, tracer, "accounts.DisconnectMac", telemetry.OfAccount(mac.AccountID))
 	defer func() { end(err) }()
 	return s.database.InTransaction(ctx, mac.AccountID, "disconnect a Mac", func(ctx context.Context, q *queries.Queries) error {
-		deletedCount, err := q.DeleteMac(ctx, mac.ID)
-		if err != nil {
-			return fmt.Errorf("delete Mac %s: %w", mac.ID, err)
-		}
-		if deletedCount == 0 {
-			return fmt.Errorf("the Mac %s: %w", mac.ID, ErrNotFound)
+		if err := deleteMac(ctx, q, mac.ID); err != nil {
+			return err
 		}
 		if err := q.DeleteAgents(ctx); err != nil {
 			return fmt.Errorf("sign out the agents: %w", err)

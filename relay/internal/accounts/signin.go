@@ -75,10 +75,10 @@ type signInState struct {
 type authorizationCode struct {
 	signIn     signInState
 	expiryTime time.Time
-	// tradeMutex has a second trade of the code wait for the first, so that it finds the agent to sign out.
+	// tradeMutex has a second trade of the code wait for the first, so that it finds what to undo.
 	tradeMutex sync.Mutex
-	isTraded   bool
-	agentID    uuid.UUID
+	// undoTrade is nil until the code is traded.
+	undoTrade undo
 }
 
 // StartSignIn checks an app's request, and answers the sign-in with the address at Google where the browser goes next. It

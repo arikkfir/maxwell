@@ -78,6 +78,8 @@ type TokenPair struct {
 type TokenError struct {
 	Code        string
 	Description string
+	// EndedAccountID is the account whose agent or Mac was signed out, as its code or token came twice, or zero.
+	EndedAccountID uuid.UUID
 }
 
 func (e *TokenError) Error() string { return e.Code + ": " + e.Description }
@@ -110,9 +112,9 @@ func (s *Service) tradeCode(ctx context.Context, request TokenRequest) (TokenPai
 	}
 	agentID := uuid.New()
 	var pair TokenPair
-	err := s.useCode(ctx, request, agentID, func(signIn signInState) error {
+	err := s.useCode(ctx, request, func(signIn signInState) (undo, error) {
 		now := s.now()
-		return s.database.InTransaction(ctx, signIn.AccountID, "sign an agent in", func(ctx context.Context, q *queries.Queries) error {
+		err := s.database.InTransaction(ctx, signIn.AccountID, "sign an agent in", func(ctx context.Context, q *queries.Queries) error {
 			err := q.InsertAgent(ctx, queries.InsertAgentParams{
 				ID: agentID, AccountID: signIn.AccountID, ClientID: signIn.Client.ID, Name: signIn.Client.Name,
 				SignInTime: now, ExpiryTime: now.Add(refreshTokenTTL),
@@ -126,12 +128,16 @@ func (s *Service) tradeCode(ctx context.Context, request TokenRequest) (TokenPai
 			pair, err = issueTokens(ctx, q, signIn.AccountID, agentID, now)
 			return err
 		})
+		return func(ctx context.Context) error { return s.deleteAgent(ctx, signIn.AccountID, agentID, nil) }, err
 	})
 	return pair, err
 }
 
-// useCode checks who trades a code, and does what it is good for, once. A second trade signs out the agent of the first.
-func (s *Service) useCode(ctx context.Context, request TokenRequest, agentID uuid.UUID, do func(signInState) error) error {
+// undo signs out whoever a code signed in: ErrNotFound if that happened already.
+type undo func(ctx context.Context) error
+
+// useCode checks who trades a code, and does what it is good for, once. A second trade undoes the first.
+func (s *Service) useCode(ctx context.Context, request TokenRequest, do func(signInState) (undo, error)) error {
 	s.mutex.Lock()
 	code := s.codes[string(hashOf(request.Code))]
 	s.mutex.Unlock()
@@ -150,13 +156,14 @@ func (s *Service) useCode(ctx context.Context, request TokenRequest, agentID uui
 	}
 	code.tradeMutex.Lock()
 	defer code.tradeMutex.Unlock()
-	if code.isTraded {
-		return s.endReused(ctx, signIn.AccountID, code.agentID, "the code was traded already")
+	if code.undoTrade != nil {
+		return endReused(ctx, signIn.AccountID, code.undoTrade, "the code was traded already")
 	}
-	if err := do(signIn); err != nil {
+	undoTrade, err := do(signIn)
+	if err != nil {
 		return err
 	}
-	code.isTraded, code.agentID = true, agentID
+	code.undoTrade = undoTrade
 	return nil
 }
 
@@ -201,17 +208,18 @@ func (s *Service) refresh(ctx context.Context, request TokenRequest) (TokenPair,
 		return err
 	})
 	if err == nil && reusedAgentID != uuid.Nil {
-		return TokenPair{}, s.endReused(ctx, accountID, reusedAgentID, "the refresh token was used already")
+		signOut := func(ctx context.Context) error { return s.deleteAgent(ctx, accountID, reusedAgentID, nil) }
+		return TokenPair{}, endReused(ctx, accountID, signOut, "the refresh token was used already")
 	}
 	return pair, err
 }
 
-// endReused signs out the agent whose code or refresh token came twice, and refuses the second.
-func (s *Service) endReused(ctx context.Context, accountID, agentID uuid.UUID, description string) error {
-	if err := s.deleteAgent(ctx, accountID, agentID, nil); err != nil && !errors.Is(err, ErrNotFound) {
-		return fmt.Errorf("sign out agent %s, whose token came twice: %w", agentID, err)
+// endReused signs out the agent or the Mac whose code or refresh token came twice, and refuses the second.
+func endReused(ctx context.Context, accountID uuid.UUID, signOut undo, description string) error {
+	if err := signOut(ctx); err != nil && !errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("sign out who used a code or token that came twice, of account %s: %w", accountID, err)
 	}
-	return invalidGrant(description)
+	return &TokenError{Code: "invalid_grant", Description: description, EndedAccountID: accountID}
 }
 
 func issueTokens(ctx context.Context, q *queries.Queries, accountID, agentID uuid.UUID, now time.Time) (TokenPair, error) {

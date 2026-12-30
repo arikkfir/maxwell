@@ -143,6 +143,29 @@ func TestSignInIsRefused(t *testing.T) {
 	}
 }
 
+func TestMacWhoseCodeComesTwiceIsForgotten(t *testing.T) {
+	s := newSignInService(t)
+	joining := JoiningMac{
+		Code: allow(t, s, "dana", requestOf(macClientID, macRedirectURI)), CodeVerifier: testVerifier,
+		PublicKey: make(ed25519.PublicKey, ed25519.PublicKeySize), Name: "The first to come",
+	}
+	first, _, err := s.JoinMac(t.Context(), joining)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tokenErr *TokenError
+	if _, _, err := s.JoinMac(t.Context(), joining); !errors.As(err, &tokenErr) || tokenErr.EndedAccountID != first.AccountID {
+		t.Errorf("the second Mac with the same code: %v", err)
+	}
+	if hasMac, err := s.HasMac(t.Context(), first.AccountID); err != nil || hasMac {
+		t.Errorf("the account still has a Mac: %t, %v", hasMac, err)
+	}
+	joining.Code = allow(t, s, "dana", requestOf(macClientID, macRedirectURI))
+	if _, _, err := s.JoinMac(t.Context(), joining); err != nil {
+		t.Errorf("a Mac with a new code: %v", err)
+	}
+}
+
 func TestMacJoinsAndDisconnects(t *testing.T) {
 	s := newSignInService(t)
 	publicKey, key, err := ed25519.GenerateKey(nil)
