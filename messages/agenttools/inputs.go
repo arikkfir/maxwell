@@ -90,7 +90,7 @@ type ConversationFilter struct {
 	IsUnread          *bool          `json:"isUnread,omitempty"`
 	IsGroup           *bool          `json:"isGroup,omitempty"`
 	Protocol          Protocol       `json:"protocol,omitempty"`
-	Participants      []string       `json:"participants,omitempty" jsonschema:"With any of these people: part of a name, a number, or a contact's ID"`
+	Participants      []string       `json:"participants,omitempty" jsonschema:"With any of these people: part of a name, a number, or a contact's ID. Part of a group's name matches too"`
 	SenderKinds       []SenderKind   `json:"senderKinds,omitempty" jsonschema:"The other side is of any of these kinds. A name is a business that sends under a name instead of a number"`
 	IsAnswered        *bool          `json:"isAnswered,omitempty" jsonschema:"Whether the owner ever wrote in it"`
 	LastMessageAfter  *time.Time     `json:"lastMessageAfter,omitempty"`

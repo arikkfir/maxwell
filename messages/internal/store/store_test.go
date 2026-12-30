@@ -482,6 +482,7 @@ func TestAnotherPhoneEmptiesTheStore(t *testing.T) {
 func TestClearLeavesNothing(t *testing.T) {
 	store := openTestStore(t)
 	check(t, store.SaveConversations(t.Context(), []Conversation{testConversation("10", "Dana", FolderInbox, 0)}))
+	check(t, store.SetHiddenFromAgents(t.Context(), []string{"10"}, true))
 	message := testMessage("m", "10", "the secret", 0)
 	message.Attachments = []Attachment{{PartID: "p", MediaID: "media", MediaType: "image/png"}}
 	saveTestMessages(t, store, message)
@@ -493,5 +494,9 @@ func TestClearLeavesNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the attachment is still there: %v", err)
+	}
+	check(t, store.SaveConversations(t.Context(), []Conversation{testConversation("10", "Dana", FolderInbox, 0)}))
+	if conversation, err := store.GetConversation(t.Context(), "10"); err != nil || conversation.IsHiddenFromAgents {
+		t.Errorf("the conversation of the next copy is %+v, %v", conversation, err)
 	}
 }

@@ -63,6 +63,9 @@ type Conversation struct {
 	IsReadOnly   bool          `json:"isReadOnly"`
 	LastMessage  LastMessage   `json:"lastMessage"`
 	Participants []Participant `json:"participants"`
+	// The owner chooses these on the Mac, through SetHiddenFromAgents and SetMuted alone.
+	IsHiddenFromAgents bool `json:"isHiddenFromAgents"`
+	IsMuted            bool `json:"isMuted"`
 }
 
 // LastMessage is what a list of conversations shows of a conversation's newest message.
