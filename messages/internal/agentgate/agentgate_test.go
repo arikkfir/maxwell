@@ -29,6 +29,8 @@ type testPhone struct {
 	lock      sync.Mutex
 	done      []string
 	failingID string
+	// startedNumbers are those that a conversation was asked for with.
+	startedNumbers []string
 	// heldUp keeps every change and send waiting until it is closed.
 	heldUp chan struct{}
 	// sendErr is what a send ends with, before the phone copies the message back.
@@ -65,6 +67,9 @@ func (p *testPhone) DeleteMessage(ctx context.Context, messageID string) error {
 }
 
 func (p *testPhone) StartConversation(ctx context.Context, numbers []string) (store.Conversation, error) {
+	p.lock.Lock()
+	p.startedNumbers = append(p.startedNumbers, numbers...)
+	p.lock.Unlock()
 	conversation, err := p.store.GetConversation(ctx, map[string]string{"+972501111111": "1", "+972509999999": "hidden"}[numbers[0]])
 	if errors.Is(err, store.ErrNotFound) {
 		return conversation, errRefused
@@ -289,7 +294,20 @@ func TestAgentSends(t *testing.T) {
 		batch := call[testBatch](g, agenttools.SendMessages, outgoing(id, rest))
 		g.checkText(rest, batch.outcomes(), id.String()+" "+want)
 	}
+	g.check(g.store.RemoveConversations(t.Context(), []string{"hidden"}))
+	id := uuid.New()
+	batch := call[testBatch](g, agenttools.SendMessages, outgoing(id, `"numbers": ["+972 50-999-9999"], "text": "after its conversation is gone"`))
+	g.checkText("a number of the past", batch.outcomes(), id.String()+" failed The owner keeps this number from agents.")
 	g.checkText("sent", strings.Join(g.phone.Done(), "; "), "send an answer; send to Eli; send to a number")
+	g.phone.lock.Lock()
+	defer g.phone.lock.Unlock()
+	g.checkText("numbers that the phone was asked for", strings.Join(slices.Sorted(slices.Values(g.phone.startedNumbers)), "; "), "+972501111111; 1")
+}
+
+func TestStoreKeepsLittleOfMadeUpIDs(t *testing.T) {
+	g := openGate(t)
+	batch := call[testBatch](g, agenttools.UpdateConversations, `{"conversationIDs": ["`+strings.Repeat("1", 1000)+`"], "folder": "archive"}`)
+	g.checkText("results", batch.outcomes(), strings.Repeat("1", maxItemIDRuneCount)+"… failed There is no such conversation.")
 }
 
 func TestMessagesGoOutInTheirOrder(t *testing.T) {

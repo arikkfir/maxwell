@@ -20,7 +20,7 @@ import (
 const (
 	errNoConversation refusal = "There is no such conversation."
 	errNoMessage      refusal = "There is no such message."
-	errNoBatch        refusal = "There is no such batch. A batch's results are kept for a day."
+	errNoBatch        refusal = "There is no such batch. A batch's results are kept for a day at most."
 )
 
 type batchBody struct {
@@ -48,7 +48,12 @@ func (s *Service) runBatch(
 	ctx context.Context, call Call, details string, itemIDs []string, work func(ctx context.Context, save saveItem),
 ) (any, error) {
 	batchID := uuid.New().String()
-	if err := s.store.AddAgentBatch(ctx, batchID, itemIDs); err != nil {
+	var keptIDs []string
+	for _, id := range itemIDs {
+		// A made-up ID may be of any length.
+		keptIDs = append(keptIDs, cutAt(id, maxItemIDRuneCount, "…"))
+	}
+	if err := s.store.AddAgentBatch(ctx, batchID, keptIDs); err != nil {
 		return nil, err
 	}
 	recordID := s.record(ctx, call, details, "", false)

@@ -5,21 +5,22 @@ ALTER TABLE conversation ADD COLUMN is_muted INTEGER NOT NULL DEFAULT 0;
 -- What the owner chose for the conversations that are gone. One may come back, as from the phone's trash.
 CREATE TABLE removed_conversation_choice (
     conversation_id TEXT PRIMARY KEY,
+    -- The number of the person it was with, or empty for a group.
+    number TEXT NOT NULL,
     is_hidden_from_agents INTEGER NOT NULL,
     is_muted INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;
 
-CREATE TRIGGER conversation_choice_keep AFTER DELETE ON conversation
-WHEN old.is_hidden_from_agents OR old.is_muted BEGIN
-    INSERT INTO removed_conversation_choice (conversation_id, is_hidden_from_agents, is_muted)
-    VALUES (old.id, old.is_hidden_from_agents, old.is_muted);
-END;
-CREATE TRIGGER conversation_choice_return AFTER INSERT ON conversation BEGIN
-    UPDATE conversation SET is_hidden_from_agents = choice.is_hidden_from_agents, is_muted = choice.is_muted
-    FROM removed_conversation_choice AS choice
-    WHERE conversation.id = new.id AND choice.conversation_id = new.id;
-    DELETE FROM removed_conversation_choice WHERE conversation_id = new.id;
-END;
+-- The number of the person that each conversation is with, but for groups.
+CREATE VIEW person_number AS
+SELECT conversation.id AS conversation_id, participant.number, conversation.is_hidden_from_agents
+FROM conversation JOIN participant ON participant.conversation_id = conversation.id
+WHERE NOT conversation.is_group AND NOT participant.is_self AND participant.number <> '';
+
+-- The numbers that the owner keeps from agents.
+CREATE VIEW hidden_number AS
+SELECT number FROM person_number WHERE is_hidden_from_agents
+UNION ALL SELECT number FROM removed_conversation_choice WHERE is_hidden_from_agents AND number <> '';
 
 CREATE INDEX message_by_request ON message (request_id) WHERE request_id <> '';
 CREATE INDEX message_by_sent_time ON message (sent_time_us DESC, id DESC);

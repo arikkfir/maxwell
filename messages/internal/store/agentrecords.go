@@ -16,27 +16,34 @@ const (
 	agentActivityLifetime = 30 * 24 * time.Hour
 	// An agent that reads all day long doesn't fill the store.
 	maxAgentActivityCount = 1000
+	maxAgentBatchCount    = 200
 )
 
 // ErrOtherMessage is returned for a request ID that an agent has used for another message.
 var ErrOtherMessage = errors.New("this request ID was used for another message")
 
-// SetHiddenFromAgents hides conversations from agents, or shows them again. An ID the store doesn't hold is ignored.
+// SetHiddenFromAgents hides conversations from agents, or shows them again, their person's earlier ones that are gone
+// included. An ID the store doesn't hold is ignored.
 func (s *Store) SetHiddenFromAgents(ctx context.Context, conversationIDs []string, isHidden bool) error {
-	return s.choose(ctx, "UPDATE conversation SET is_hidden_from_agents = ? WHERE id = ?", conversationIDs, isHidden)
+	return s.choose(ctx, conversationIDs, isHidden, "UPDATE conversation SET is_hidden_from_agents = ? WHERE id = ?",
+		`UPDATE removed_conversation_choice SET is_hidden_from_agents = FALSE
+			WHERE NOT ? AND number IN (SELECT number FROM person_number WHERE conversation_id = ?)`)
 }
 
 // SetMuted keeps the banners of conversations from showing, or has them show again. An ID the store doesn't hold is
 // ignored.
 func (s *Store) SetMuted(ctx context.Context, conversationIDs []string, isMuted bool) error {
-	return s.choose(ctx, "UPDATE conversation SET is_muted = ? WHERE id = ?", conversationIDs, isMuted)
+	return s.choose(ctx, conversationIDs, isMuted, "UPDATE conversation SET is_muted = ? WHERE id = ?")
 }
 
-func (s *Store) choose(ctx context.Context, statement string, conversationIDs []string, choice bool) error {
+// choose writes a choice with statements that each take it and a conversation's ID.
+func (s *Store) choose(ctx context.Context, conversationIDs []string, choice bool, statements ...string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		for _, id := range conversationIDs {
-			if _, err := tx.ExecContext(ctx, statement, choice, id); err != nil {
-				return fmt.Errorf("write the owner's choice for conversation %s: %w", id, err)
+			for _, statement := range statements {
+				if _, err := tx.ExecContext(ctx, statement, choice, id); err != nil {
+					return fmt.Errorf("write the owner's choice for conversation %s: %w", id, err)
+				}
 			}
 		}
 		return nil
@@ -123,7 +130,7 @@ type AgentBatchItem struct {
 	ConversationID string
 }
 
-// AddAgentBatch keeps a batch for a day, with every item waiting.
+// AddAgentBatch keeps a batch for a day, with every item waiting, unless many more come after it.
 func (s *Store) AddAgentBatch(ctx context.Context, batchID string, itemIDs []string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		if err := deleteBefore(ctx, tx, "DELETE FROM agent_batch WHERE create_time_us <= ?", agentBatchLifetime); err != nil {
@@ -139,6 +146,11 @@ func (s *Store) AddAgentBatch(ctx context.Context, batchID string, itemIDs []str
 			if err != nil {
 				return fmt.Errorf("write item %d of batch %s: %w", position, batchID, err)
 			}
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM agent_batch WHERE id NOT IN (
+			SELECT id FROM agent_batch ORDER BY create_time_us DESC LIMIT ?)`, maxAgentBatchCount)
+		if err != nil {
+			return fmt.Errorf("delete the oldest batches: %w", err)
 		}
 		return nil
 	})

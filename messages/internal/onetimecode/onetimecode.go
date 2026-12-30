@@ -50,10 +50,19 @@ func Hide(texts ...string) []string {
 			keywordTextCount++
 		}
 	}
+	var codes []string
 	for index, text := range texts {
 		isKeywordInAnother := keywordTextCount > 1 || keywordTextCount == 1 && len(keywordSpans[index]) == 0
 		if hasDigit(text) && (isKeywordInAnother || len(keywordSpans[index]) > 0) {
-			shown[index] = hideIn(text, keywordSpans[index], isKeywordInAnother)
+			var textCodes []string
+			shown[index], textCodes = hideIn(text, keywordSpans[index], isKeywordInAnother)
+			codes = append(codes, textCodes...)
+		}
+	}
+	// A link may hold the same code among letters, where it doesn't look like one.
+	for index := range shown {
+		for _, code := range codes {
+			shown[index] = strings.ReplaceAll(shown[index], code, Placeholder)
 		}
 	}
 	return shown
@@ -61,7 +70,8 @@ func Hide(texts ...string) []string {
 
 func hasDigit(text string) bool { return strings.ContainsAny(text, "0123456789") }
 
-func hideIn(text string, keywordSpans [][]int, isKeywordInAnother bool) string {
+// hideIn answers one text without its codes, and the codes.
+func hideIn(text string, keywordSpans [][]int, isKeywordInAnother bool) (shownText string, codes []string) {
 	phoneNumberSpans := findPhoneNumbers(text)
 	var shown strings.Builder
 	shownEnd := 0
@@ -78,10 +88,11 @@ func hideIn(text string, keywordSpans [][]int, isKeywordInAnother bool) string {
 		}
 		shown.WriteString(text[shownEnd:start])
 		shown.WriteString(Placeholder)
+		codes = append(codes, text[start:end])
 		shownEnd = end
 	}
 	shown.WriteString(text[shownEnd:])
-	return shown.String()
+	return shown.String(), codes
 }
 
 // isCode tells whether a candidate has a code's shape, and what is around it doesn't make it something else.

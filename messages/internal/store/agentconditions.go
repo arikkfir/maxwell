@@ -17,6 +17,10 @@ import (
 const (
 	// messageCountExpression counts a conversation's messages but for notices.
 	messageCountExpression = "(SELECT count(*) FROM message WHERE conversation_id = conversation.id AND state <> 'notice')"
+	// isPersonHiddenExpression tells whether the owner keeps the number of a conversation's person from agents. It looks
+	// each number up by itself, since the join of the two views reads every conversation.
+	isPersonHiddenExpression = `EXISTS (SELECT 1 FROM person_number WHERE person_number.conversation_id = conversation.id
+		AND EXISTS (SELECT 1 FROM hidden_number WHERE hidden_number.number = person_number.number))`
 	// senderKindExpression tells what a participant is to the owner. A business sends under a name in place of a number.
 	senderKindExpression = `CASE
 		WHEN EXISTS (SELECT 1 FROM contact WHERE contact.number = participant.number

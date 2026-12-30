@@ -49,6 +49,7 @@ func TestHideInTextsOfOneMessage(t *testing.T) {
 		"far from the word":  {[]string{"Your code", farAway + "774201"}, []string{"Your code", farAway + "[code hidden]"}},
 		"a word in none":     {[]string{"See you at", "flat 1204"}, []string{"See you at", "flat 1204"}},
 		"a currency between": {[]string{"Your PIN, not $", "7742"}, []string{"Your PIN, not $", "[code hidden]"}},
+		"among letters":      {[]string{"Code: 774201", "https://bank.example/v774201x"}, []string{"Code: [code hidden]", "https://bank.example/v[code hidden]x"}},
 		"no texts":           {nil, []string{}},
 	} {
 		if got := Hide(test.texts...); !slices.Equal(got, test.want) {

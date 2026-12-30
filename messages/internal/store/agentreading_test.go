@@ -238,12 +238,43 @@ func TestAgentMayNotWriteToAHiddenNumber(t *testing.T) {
 	again.Participants[0].Number = "+972541111111"
 	group := testConversation("group", "Clinic", FolderInbox, 81)
 	group.IsGroup, group.Participants[0].Number = true, "+972541111111"
-	check(t, s.SaveConversations(t.Context(), []Conversation{again, group}))
-	for conversationID, want := range map[string]error{"hidden": ErrNumberHidden, "again": ErrNumberHidden, "group": nil, "dana": nil} {
-		if err := s.ForAgents(false).CheckRecipient(t.Context(), conversationID); !errors.Is(err, want) {
-			t.Errorf("%s: got %v", conversationID, err)
+	agents := s.ForAgents(false)
+	checkRecipients := func(when string, wants map[string]error) {
+		for conversationID, want := range wants {
+			if err := agents.CheckRecipient(t.Context(), conversationID); !errors.Is(err, want) {
+				t.Errorf("%s, conversation %s: got %v", when, conversationID, err)
+			}
 		}
 	}
+	checkNumbers := func(when string, want error, numbers ...string) {
+		for _, number := range numbers {
+			if err := agents.CheckNumbers(t.Context(), []string{"+972501234567", number}); !errors.Is(err, want) {
+				t.Errorf("%s, number %s: got %v", when, number, err)
+			}
+		}
+	}
+	number := "+972541111111"
+	checkNumbers("hidden", ErrNumberHidden, number, "972 54-111-1111", "054-1111111")
+	checkNumbers("hidden", nil, "+972541111112", "1111", "Doctor")
+
+	// The owner deletes the conversation on the phone, and the person writes again.
+	check(t, s.RemoveConversations(t.Context(), []string{"hidden"}))
+	checkNumbers("deleted", ErrNumberHidden, number)
+	check(t, s.SaveConversations(t.Context(), []Conversation{again, group}))
+	checkRecipients("deleted", map[string]error{"again": ErrNumberHidden, "group": nil, "dana": nil})
+	if _, err := agents.GetConversation(t.Context(), "again"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the person's new conversation: %v", err)
+	}
+	hidden := testConversation("hidden", "Doctor", FolderInbox, 60)
+	hidden.Participants[0].Number = number
+	check(t, s.SaveConversations(t.Context(), []Conversation{hidden}))
+	checkRecipients("back from the trash", map[string]error{"hidden": ErrNumberHidden, "again": ErrNumberHidden})
+
+	check(t, s.RemoveConversations(t.Context(), []string{"hidden"}))
+	check(t, s.SetHiddenFromAgents(t.Context(), []string{"again"}, false))
+	check(t, s.SaveConversations(t.Context(), []Conversation{hidden}))
+	checkRecipients("shown", map[string]error{"hidden": nil, "again": nil})
+	checkNumbers("shown", nil, number)
 }
 
 func TestAgentSeesNoCode(t *testing.T) {
@@ -265,13 +296,11 @@ func TestAgentSeesNoCode(t *testing.T) {
 	for index, want := range map[int]Message{
 		1: {Text: "Here it is", Link: &Link{"https://bank.example", "Your code: [code hidden]", "Password [code hidden]"}},
 		2: {Text: "Click this link to verify", Link: &Link{URL: "https://bank.example/v/[code hidden]", Title: "Leumi [code hidden]"}},
+		3: {Text: "Sign in: https://bank.example/v/[code hidden]", Link: &Link{URL: "https://bank.example/v/[code hidden]", Title: "Leumi"}},
 	} {
 		if got := messages[index]; got.Text != want.Text || got.Link == nil || *got.Link != *want.Link {
 			t.Errorf("a code beside a link: got %q, %+v, want %q, %+v", got.Text, got.Link, want.Text, want.Link)
 		}
-	}
-	if m := messages[3]; m.Text != "Sign in: https://bank.example/v/[code hidden]" || m.Link != nil {
-		t.Errorf("a code in a link: %q, %+v", m.Text, m.Link)
 	}
 	conversation, err := s.ForAgents(false).GetConversation(t.Context(), "bank")
 	check(t, err)
@@ -390,6 +419,14 @@ func TestInterruptedBatchDoesNotGoOn(t *testing.T) {
 
 func TestOldRecordsOfAgentsGo(t *testing.T) {
 	s := openTestStore(t)
+	for i := range maxAgentBatchCount + 1 {
+		check(t, s.AddAgentBatch(t.Context(), "many"+strconv.Itoa(i), []string{"1"}))
+	}
+	for batchID, want := range map[string]error{"many0": ErrNotFound, "many1": nil} {
+		if _, err := s.ListAgentBatchItems(t.Context(), batchID); !errors.Is(err, want) {
+			t.Errorf("batch %s got %v", batchID, err)
+		}
+	}
 	_, err := s.AddAgentMessage(t.Context(), "r1", []byte("one"))
 	check(t, err)
 	check(t, s.AddAgentBatch(t.Context(), "b1", []string{"1"}))

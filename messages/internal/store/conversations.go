@@ -143,11 +143,44 @@ func (s *Store) RemoveConversations(ctx context.Context, ids []string) error {
 		if err != nil {
 			return nil, err
 		}
+		if err := keepChoices(ctx, tx, id); err != nil {
+			return nil, err
+		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM conversation WHERE id = ?", id); err != nil {
 			return nil, fmt.Errorf("delete conversation %s: %w", id, err)
 		}
 		return unusedFileNames, nil
 	})
+}
+
+// keepChoices keeps what the owner chose for a conversation that is about to go.
+func keepChoices(ctx context.Context, tx *sql.Tx, conversationID string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO removed_conversation_choice (conversation_id, number, is_hidden_from_agents, is_muted)
+		SELECT id, coalesce((SELECT number FROM person_number WHERE conversation_id = conversation.id), ''), is_hidden_from_agents, is_muted
+		FROM conversation WHERE id = ? AND (is_hidden_from_agents OR is_muted)`, conversationID)
+	if err != nil {
+		return fmt.Errorf("keep the owner's choices for conversation %s: %w", conversationID, err)
+	}
+	return nil
+}
+
+// takeUpChoices has a conversation that just came start with what the owner chose for it before it went, and hidden if
+// they keep its person from agents.
+func takeUpChoices(ctx context.Context, tx *sql.Tx, conversationID string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE conversation SET
+			is_hidden_from_agents = EXISTS (SELECT 1 FROM removed_conversation_choice AS choice
+					WHERE choice.conversation_id = conversation.id AND choice.is_hidden_from_agents)
+				OR `+isPersonHiddenExpression+`,
+			is_muted = EXISTS (SELECT 1 FROM removed_conversation_choice AS choice
+				WHERE choice.conversation_id = conversation.id AND choice.is_muted)
+		WHERE id = ?`, conversationID)
+	if err != nil {
+		return fmt.Errorf("take up the owner's choices: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM removed_conversation_choice WHERE conversation_id = ?", conversationID); err != nil {
+		return fmt.Errorf("clear the choices that were taken up: %w", err)
+	}
+	return nil
 }
 
 // checkConversation answers ErrNotFound for a conversation that the store doesn't hold.
@@ -205,6 +238,10 @@ func queryParticipants(ctx context.Context, tx *sql.Tx, conversationID string) (
 }
 
 func saveConversation(ctx context.Context, tx *sql.Tx, c Conversation) error {
+	var isHeld bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM conversation WHERE id = ?)", c.ID).Scan(&isHeld); err != nil {
+		return fmt.Errorf("look for the conversation: %w", err)
+	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO conversation (`+conversationColumns+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET name = excluded.name, is_group = excluded.is_group, protocol = excluded.protocol,
@@ -227,6 +264,9 @@ func saveConversation(ctx context.Context, tx *sql.Tx, c Conversation) error {
 		if err != nil {
 			return fmt.Errorf("write participant %s: %w", p.ID, err)
 		}
+	}
+	if !isHeld {
+		return takeUpChoices(ctx, tx, c.ID)
 	}
 	return nil
 }

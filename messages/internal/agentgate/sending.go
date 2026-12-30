@@ -118,6 +118,9 @@ func (s *Service) findRecipient(ctx context.Context, message agenttools.Outgoing
 	}
 	conversationID := message.ConversationID
 	if conversationID == "" {
+		if err := s.agents().CheckNumbers(ctx, message.Numbers); err != nil {
+			return "", err
+		}
 		started, err := s.messages.StartConversation(ctx, message.Numbers)
 		if err != nil {
 			return "", err

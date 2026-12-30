@@ -20,6 +20,9 @@ var (
 	ErrNumberHidden = errors.New("the owner keeps this number from agents")
 )
 
+// minLocalDigitCount is how much two numbers must share at their ends to be one, when either lacks its country code.
+const minLocalDigitCount = 7
+
 // AgentReader reads the store as agents may: without the conversations that the owner hid, and without one-time codes.
 // Nothing else reads the store for agents.
 type AgentReader struct {
@@ -103,18 +106,45 @@ func (r AgentReader) GetConversation(ctx context.Context, id string) (AgentConve
 	return conversations[0], nil
 }
 
+// CheckNumbers answers ErrNumberHidden if the owner keeps any of the numbers from agents. The numbers are as people write
+// them, so one that it doesn't recognize may still lead to a conversation that CheckRecipient refuses.
+func (r AgentReader) CheckNumbers(ctx context.Context, numbers []string) error {
+	var hiddenNumbers []string
+	err := r.store.read(ctx, func(tx *sql.Tx) error {
+		var err error
+		hiddenNumbers, err = queryStrings(ctx, tx, "SELECT number FROM hidden_number")
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("check whether agents may write to %d numbers: %w", len(numbers), err)
+	}
+	for _, number := range numbers {
+		if slices.ContainsFunc(hiddenNumbers, func(hiddenNumber string) bool { return isSameNumber(number, hiddenNumber) }) {
+			return ErrNumberHidden
+		}
+	}
+	return nil
+}
+
+// isSameNumber compares two numbers as people write them, of which either may lack its country code.
+func isSameNumber(one, other string) bool {
+	shorter, longer := numberDigits(one), numberDigits(other)
+	if shorter == "" || longer == "" {
+		return strings.EqualFold(strings.TrimSpace(one), strings.TrimSpace(other))
+	}
+	if len(shorter) > len(longer) {
+		shorter, longer = longer, shorter
+	}
+	return shorter == longer || len(shorter) >= minLocalDigitCount && strings.HasSuffix(longer, shorter)
+}
+
 // CheckRecipient answers ErrNumberHidden for a conversation that agents may not write to: the owner hid it, or hid
-// another one with the same person.
+// another one with the same person, which may be gone.
 func (r AgentReader) CheckRecipient(ctx context.Context, conversationID string) error {
 	var isHidden bool
 	err := r.store.read(ctx, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, `SELECT EXISTS (
-			SELECT 1 FROM conversation AS hidden JOIN conversation AS recipient ON recipient.id = ?
-			WHERE hidden.is_hidden_from_agents AND (hidden.id = recipient.id OR NOT hidden.is_group AND NOT recipient.is_group
-				AND EXISTS (
-					SELECT 1 FROM participant JOIN participant AS hidden_participant USING (number)
-					WHERE participant.conversation_id = recipient.id AND hidden_participant.conversation_id = hidden.id
-					AND NOT participant.is_self AND NOT hidden_participant.is_self AND number <> '')))`, conversationID).Scan(&isHidden)
+		return tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM conversation WHERE id = ? AND is_hidden_from_agents)
+			OR EXISTS (SELECT 1 FROM conversation WHERE id = ? AND `+isPersonHiddenExpression+")", conversationID, conversationID).Scan(&isHidden)
 	})
 	if err == nil && isHidden {
 		err = ErrNumberHidden
@@ -271,17 +301,10 @@ func (r AgentReader) queryMessages(ctx context.Context, source, where string, ar
 // hideCodes takes the one-time codes out of a message.
 func hideCodes(m *Message) {
 	shown := onetimecode.Hide(textsOf(*m)...)
-	hasHidden := shown[0] != m.Subject || shown[1] != m.Text
 	m.Subject, m.Text = shown[0], shown[1]
-	if m.Link == nil {
-		return
+	if m.Link != nil {
+		m.Link = &Link{URL: shown[2], Title: shown[3], Description: shown[4]}
 	}
-	if hasHidden && !strings.Contains(m.Text, m.Link.URL) {
-		// The code is in the link itself, or may be.
-		m.Link = nil
-		return
-	}
-	m.Link = &Link{URL: shown[2], Title: shown[3], Description: shown[4]}
 }
 
 // textsOf answers all that a message says: its subject, its text, and its link's address, title and description.

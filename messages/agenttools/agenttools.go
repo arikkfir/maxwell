@@ -126,7 +126,7 @@ var Tools = []Tool{
 		Title:       "Get a batch's results",
 		InputSchema: schemaFor[GetBatchInput](nil),
 		IsReadOnly:  true,
-		Description: "Returns the results so far of a call that answered with a batchID. They are kept for a day.",
+		Description: "Returns the results so far of a call that answered with a batchID. They are kept for a day at most.",
 	},
 }
 
