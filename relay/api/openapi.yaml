@@ -1,0 +1,268 @@
+# What a Mac asks of the relay, written first: the relay generates its server from it and Maxwell its client. Agents don't
+# use it: they speak MCP and OAuth (docs/maxwell/designs/messages.mdx, "From agents to the Mac").
+openapi: 3.0.3
+info:
+  title: Maxwell relay
+  version: v1
+  description: >-
+    Every request but joinMac carries `Authorization: Bearer` with a JWT that the Mac signs for that one request, over its
+    method, path and body (package tunnelauth). Every error is a problem (RFC 9457).
+  license:
+    name: AGPL-3.0-only
+    url: https://www.gnu.org/licenses/agpl-3.0.html
+servers:
+  - url: https://mcp.getmaxwell.app
+security:
+  - mac: []
+paths:
+  /v1/macs:
+    post:
+      operationId: joinMac
+      summary: Makes a Mac the one that answers for an account, in place of the one that did.
+      description: >-
+        The owner signs in in the browser first, as an OAuth client does (`/oauth/authorize` with client `maxwell-mac`). The
+        code that Maxwell then gets proves which account the Mac joins.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JoiningMac"
+      responses:
+        "201":
+          description: The Mac joined.
+          headers:
+            Location:
+              schema: {type: string}
+            ETag:
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinedMac"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/macs/{macID}:
+    parameters:
+      - $ref: "#/components/parameters/macID"
+    get:
+      operationId: getMac
+      summary: The Mac itself. One that another Mac replaced gets 401.
+      parameters:
+        - $ref: "#/components/parameters/ifNoneMatch"
+      responses:
+        "200":
+          description: The Mac.
+          headers:
+            ETag:
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Mac"
+        "304":
+          description: It is still what If-None-Match names.
+          headers:
+            ETag:
+              schema: {type: string}
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: disconnectMac
+      summary: Forgets the Mac and signs out every agent. Nothing of the account is left.
+      parameters:
+        - $ref: "#/components/parameters/ifMatch"
+      responses:
+        "204":
+          description: It is forgotten.
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/agents:
+    get:
+      operationId: listAgents
+      summary: The agents that are signed in to the account, newest first. There are at most 50, so all come at once.
+      parameters:
+        - $ref: "#/components/parameters/ifNoneMatch"
+      responses:
+        "200":
+          description: The agents.
+          headers:
+            ETag:
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Agent"
+        "304":
+          description: They are still what If-None-Match names.
+          headers:
+            ETag:
+              schema: {type: string}
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/agents/{agentID}:
+    delete:
+      operationId: signOutAgent
+      summary: Signs an agent out. Its tokens stop working at once.
+      parameters:
+        - name: agentID
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: "#/components/parameters/ifMatch"
+      responses:
+        "204":
+          description: It is signed out.
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/tunnel/next:
+    post:
+      operationId: nextRequest
+      summary: Waits up to 25 seconds for an agent's request, and takes it.
+      description: The relay takes the Mac for offline when it closes this call, or makes none for a minute.
+      responses:
+        "200":
+          description: An agent's request, which the Mac answers with answerRequest.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentRequest"
+        "204":
+          description: None came. The Mac asks again.
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/tunnel/answers/{requestID}:
+    post:
+      operationId: answerRequest
+      summary: Answers an agent's request, within 40 seconds of when the agent made it.
+      parameters:
+        - name: requestID
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Answer"
+      responses:
+        "204":
+          description: The agent has it.
+        default:
+          $ref: "#/components/responses/Problem"
+components:
+  securitySchemes:
+    mac:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    macID:
+      name: macID
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    ifMatch:
+      name: If-Match
+      in: header
+      description: The ETag of what the change was decided on, or `*`. Without it the answer is 428.
+      schema: {type: string}
+    ifNoneMatch:
+      name: If-None-Match
+      in: header
+      schema: {type: string}
+  responses:
+    Problem:
+      description: Why not.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    JoiningMac:
+      type: object
+      required: [code, codeVerifier, publicKey, name]
+      properties:
+        code:
+          type: string
+          description: The authorization code that the sign-in ended with.
+        codeVerifier:
+          type: string
+          description: The PKCE verifier of the sign-in.
+        publicKey:
+          type: string
+          format: byte
+          description: The Mac's Ed25519 public key, 32 bytes.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: The Mac's name, which the owner sees when another Mac replaces it.
+    Mac:
+      type: object
+      required: [id, accountID, name, joinTime]
+      properties:
+        id: {type: string, format: uuid}
+        accountID: {type: string, format: uuid}
+        name: {type: string}
+        joinTime: {type: string, format: date-time}
+    JoinedMac:
+      type: object
+      required: [mac, email]
+      properties:
+        mac:
+          $ref: "#/components/schemas/Mac"
+        email:
+          type: string
+          description: The Google account that agents sign in with. Only the Mac keeps it.
+    Agent:
+      type: object
+      required: [id, name, clientID, signInTime, expiryTime, eTag]
+      properties:
+        id: {type: string, format: uuid}
+        name:
+          type: string
+          description: What the agent's app calls itself.
+        clientID:
+          type: string
+          description: The address of the document that describes the app, whose host says whose it is.
+        signInTime: {type: string, format: date-time}
+        expiryTime:
+          type: string
+          format: date-time
+          description: When the agent is signed out, unless it is used before.
+        eTag:
+          type: string
+          description: What signOutAgent takes as If-Match.
+    AgentRequest:
+      type: object
+      required: [id, agentID, agentName, tool, arguments]
+      properties:
+        id: {type: string, format: uuid}
+        agentID: {type: string, format: uuid}
+        agentName: {type: string}
+        tool: {type: string}
+        arguments:
+          description: The tool's arguments, as the agent gave them.
+          x-go-type: json.RawMessage
+    Answer:
+      type: object
+      required: [text, isError]
+      properties:
+        text:
+          type: string
+          description: What the agent reads, at most 1 MB.
+        isError: {type: boolean}
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: {type: string, format: uri-reference}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+        traceID: {type: string}

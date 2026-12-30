@@ -13,4 +13,8 @@ go test -race ./...
 golangci-lint run ./...
 ```
 
-`go generate ./...` writes the queries of [`internal/database/queries.sql`](internal/database/queries.sql) again. Job `relay` fails when that changes anything.
+`go generate ./...` writes the server of [`api/openapi.yaml`](api/openapi.yaml) and the queries of [`internal/database/queries.sql`](internal/database/queries.sql) again. Job `relay` fails when that changes anything.
+
+## Running
+
+It reads its configuration from the variables of `config` in [`main.go`](main.go).
