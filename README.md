@@ -6,7 +6,7 @@ notifications, a shared clipboard, and phone calls on the Mac.
 **[Get Maxwell at getmaxwell.app](https://getmaxwell.app)**: a disk image, signed and notarized, with the steps to
 connect the Pixel. It needs a Pixel with Android 13 or later, and a Mac with Apple silicon and macOS 14.4 or later. It
 was tested on a Pixel 11 Pro XL with Android 17 and a MacBook Pro with macOS 27. Calls and the clipboard work today,
-messages are new and still being tested, and notifications haven't been started. To build it yourself, see
+messages are new and still being tested, and notifications are new and not yet tested. To build it yourself, see
 [Building from source](#building-from-source).
 
 The plan, and what works so far: [docs/maxwell/designs/plan.mdx](docs/maxwell/designs/plan.mdx).

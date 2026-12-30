@@ -7,10 +7,10 @@ import java.io.IOException;
 /**
  * Wire is the agent's side of the protocol it speaks with the Mac: messages of a one-byte
  * type, a two-byte length and a body, in both directions on one socket. The design page
- * docs/maxwell/designs/calls.mdx lists them, and clipboard.mdx the two that carry copies.
+ * docs/maxwell/designs/calls.mdx lists them, clipboard.mdx the two that carry copies, and notifications.mdx the two of notifications.
  */
 final class Wire {
-    static final int PROTOCOL_VERSION = 11;
+    static final int PROTOCOL_VERSION = 12;
 
     static final int TYPE_HELLO = 1;
     static final int TYPE_CALL_STARTED = 2;
@@ -36,6 +36,10 @@ final class Wire {
     static final int TYPE_CALL_REQUEST = 22;
     static final int TYPE_CLIP_CHUNK = 23;
     static final int TYPE_SHARE_CLIPBOARD = 24;
+    /** A chunk of one of the phone's notification events, a line of JSON; notifications.mdx lists them. */
+    static final int TYPE_NOTIFICATION_EVENT = 25;
+    /** A request of the Mac's for one notification, a line of JSON. */
+    static final int TYPE_NOTIFICATION_REQUEST = 26;
 
     static final int CALL_PLACE_PHONE = 0;
     static final int CALL_PLACE_MAC = 1;
@@ -81,6 +85,29 @@ final class Wire {
                 output.writeShort(CLIP_CHUNK_HEADER_BYTE_COUNT + byteCount);
                 output.writeByte((last ? CLIP_FLAG_LAST : 0) | (concealed ? CLIP_FLAG_CONCEALED : 0));
                 output.writeByte(kind);
+                output.write(bytes, offset, byteCount);
+                output.flush();
+            }
+            offset += byteCount;
+            if (!last) {
+                Thread.sleep(CLIP_CHUNK_PAUSE_MILLIS);
+            }
+        } while (offset < bytes.length);
+    }
+
+    static final int CHUNK_FLAG_LAST = 1;
+    private static final int CHUNK_BYTE_COUNT = 32000;
+
+    /** Writes bytes as chunks of a flag and up to 32,000 bytes, the last of them flagged so. */
+    static void writeChunked(DataOutputStream output, int type, byte[] bytes) throws IOException, InterruptedException {
+        int offset = 0;
+        do {
+            int byteCount = Math.min(CHUNK_BYTE_COUNT, bytes.length - offset);
+            boolean last = offset + byteCount == bytes.length;
+            synchronized (output) {
+                output.writeByte(type);
+                output.writeShort(1 + byteCount);
+                output.writeByte(last ? CHUNK_FLAG_LAST : 0);
                 output.write(bytes, offset, byteCount);
                 output.flush();
             }

@@ -115,6 +115,13 @@ public final class Agent {
     private volatile boolean callRequested;
     // Whether the Mac's owner has copies cross. Off until the Mac says so on each connection.
     private volatile boolean clipboardShared;
+    private final Notifications notifications = new Notifications();
+    // One thread for the Mac's requests of notifications: a reply takes a moment, and requests keep their order.
+    private final ExecutorService notificationRequests = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "notification requests");
+        thread.setDaemon(true);
+        return thread;
+    });
     // One thread for the Mac's copies: setting a picture takes a moment, the voice must not wait for it, and copies keep their order.
     private final ExecutorService clipboardRequests = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "clipboard requests");
@@ -165,6 +172,7 @@ public final class Agent {
         new Thread(() -> sendAlive(output, reader), "alive").start();
         new Thread(() -> reportCalls(output, reader), "calls").start();
         new Thread(() -> shareClipboard(output, reader), "clipboard").start();
+        new Thread(() -> notifications.share(output, reader), "notifications").start();
         reportedCallState = -1;
         try {
             while (reader.isAlive()) {
@@ -231,6 +239,9 @@ public final class Agent {
                     new Thread(() -> sendContacts(output), "contacts").start();
                 } else if (message.type == Wire.TYPE_LIST_CALLS) {
                     new Thread(() -> sendRecentCalls(output), "recent calls").start();
+                } else if (message.type == Wire.TYPE_NOTIFICATION_REQUEST) {
+                    String request = new String(message.body, StandardCharsets.UTF_8);
+                    notificationRequests.execute(() -> requestOfNotification(request));
                 } else if (message.type == Wire.TYPE_SHARE_CLIPBOARD && message.body.length == 1) {
                     boolean shared = message.body[0] != 0;
                     if (shared && !clipboardShared) {
@@ -287,6 +298,38 @@ public final class Agent {
             Thread.currentThread().interrupt();
         } catch (IOException e) {
             log("Telling the Mac the agent is alive ended: " + describe(e));
+        }
+    }
+
+    // An open wakes the screen first: the app opens behind the lock otherwise. When the companion could not open the
+    // notification's own screen, the app's first one opens, which the shell user may start from the background.
+    private void requestOfNotification(String request) {
+        try {
+            org.json.JSONObject parsed = new org.json.JSONObject(request);
+            boolean open = "open".equals(parsed.optString("act"));
+            if (open) {
+                runQuietly("input", "keyevent", "KEYCODE_WAKEUP");
+            }
+            boolean done = notifications.act(request);
+            log("The Mac asked to " + parsed.optString("act") + " a notification of " + parsed.optString("package")
+                    + (done ? "." : ", which the companion could not do."));
+            if (open && !done && !parsed.optString("package").isEmpty()) {
+                runQuietly("monkey", "-p", parsed.getString("package"), "-c", "android.intent.category.LAUNCHER", "1");
+            }
+        } catch (org.json.JSONException e) {
+            log("The Mac sent a request of a notification that is not JSON: " + describe(e));
+        }
+    }
+
+    private static void runQuietly(String... command) {
+        try {
+            java.lang.Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            process.getInputStream().readAllBytes();
+            process.waitFor();
+        } catch (IOException e) {
+            log("Could not run " + command[0] + ": " + describe(e));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 

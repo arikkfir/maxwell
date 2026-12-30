@@ -7,6 +7,9 @@ var targets: [Target] = [
     // The Messages window's client of the helper in messages/, and what it shows.
     .target(name: "MaxwellMessages", path: "Sources/MaxwellMessages"),
     .testTarget(name: "MaxwellMessagesTests", dependencies: ["MaxwellMessages"], path: "Tests/MaxwellMessagesTests"),
+    // The phone's notifications as the companion app sends them, and the owner's rules for them.
+    .target(name: "MaxwellNotifications", path: "Sources/MaxwellNotifications"),
+    .testTarget(name: "MaxwellNotificationsTests", dependencies: ["MaxwellNotifications"], path: "Tests/MaxwellNotificationsTests"),
     // SpeexDSP's echo canceller, which removes the echo that Apple's voice processing leaves behind.
     .target(name: "SpeexDSP", path: "Sources/SpeexDSP", exclude: ["COPYING", "README.md"],
             cSettings: [.define("FLOATING_POINT"), .define("USE_KISS_FFT"), .define("EXPORT", to: "")]),
@@ -16,7 +19,7 @@ var targets: [Target] = [
 // The app needs AppKit, so only a Mac builds it. The repository's test job runs on Linux, where the package is what needs no Mac.
 #if os(macOS)
 targets.append(.target(name: "MaxwellExceptions", path: "Sources/MaxwellExceptions"))
-targets.append(.executableTarget(name: "maxwell", dependencies: ["MaxwellWire", "MaxwellAudio", "MaxwellMessages", "MaxwellExceptions"], path: "Sources/maxwell"))
+targets.append(.executableTarget(name: "maxwell", dependencies: ["MaxwellWire", "MaxwellAudio", "MaxwellMessages", "MaxwellNotifications", "MaxwellExceptions"], path: "Sources/maxwell"))
 targets.append(.testTarget(name: "MaxwellTests", dependencies: ["maxwell", "MaxwellMessages"], path: "Tests/MaxwellTests"))
 #endif
 

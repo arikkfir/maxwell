@@ -90,6 +90,15 @@ final class AgentLink {
         send(Wire.callRequest(callRequest))
     }
 
+    func sendNotificationRequest(_ json: Data) {
+        // One message carries at most 65,535 bytes; only a notification with an enormous key outgrows it.
+        guard json.count <= 65_535 else {
+            log("A request of a notification was too long to send to the phone.")
+            return
+        }
+        send(Wire.notificationRequest(json))
+    }
+
     func sendShareClipboard(_ shared: Bool) {
         send(Wire.shareClipboard(shared))
     }

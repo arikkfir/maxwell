@@ -20,6 +20,8 @@
     <true/>
     <key>NSMicrophoneUsageDescription</key>
     <string>Maxwell sends the Mac's microphone into phone calls on the Pixel.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Maxwell listens for the Pixel's Bluetooth signal to tell whether you are at the Mac. It connects to nothing.</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Maxwell finds the Pixel on your network and connects to it over wireless debugging.</string>
     <key>NSBonjourServices</key>
