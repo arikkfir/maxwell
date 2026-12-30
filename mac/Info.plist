@@ -18,8 +18,6 @@
     <string>14.4</string>
     <key>CFBundleIconFile</key>
     <string>Maxwell</string>
-    <key>CFBundleIconName</key>
-    <string>Maxwell</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Maxwell sends the Mac's microphone into phone calls on the Pixel.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
