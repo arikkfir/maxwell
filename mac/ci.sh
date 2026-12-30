@@ -58,6 +58,11 @@ unzip -q "$work_path/platform-tools.zip" platform-tools/adb -d "$work_path"
 
 MAXWELL_PIXEL_PATH=pixel MAXWELL_MESSAGES_PATH=helper MAXWELL_ADB_PATH="$work_path/platform-tools/adb" \
   MAXWELL_COMMIT="$commit" MAXWELL_SIGNING_IDENTITY_NAME="$identity_name" ./package.sh
+# A release must carry the layered icon, which the Dock tints; without it a tinted Dock shows a plain square.
+if [ ! -f mac/.build/Maxwell.app/Contents/Resources/Assets.car ]; then
+  echo "Maxwell.app has no Assets.car: actool did not compile mac/icon/Maxwell.icon." >&2
+  exit 1
+fi
 
 # Apple's notary checks the image and the app in it, and its ticket is stapled to the image, so that a Mac
 # opens it without asking Apple first.
@@ -82,11 +87,6 @@ xcrun stapler staple mac/.build/Maxwell.dmg
 # is published. The image's signature names its file, so only the app's is checked for Maxwell's identifier.
 team_requirement='anchor apple generic and certificate leaf[subject.OU] = "9ARDRAN4L7"'
 codesign --verify --strict --deep -R "=$team_requirement and identifier \"app.maxwell.mac\"" mac/.build/Maxwell.app
-# A release must carry the layered icon, which the Dock tints; without it a tinted Dock shows a plain square.
-if [ ! -f mac/.build/Maxwell.app/Contents/Resources/Assets.car ]; then
-  echo "Maxwell.app has no Assets.car: actool did not compile mac/icon/Maxwell.icon." >&2
-  exit 1
-fi
 codesign --verify -R "=$team_requirement and notarized" mac/.build/Maxwell.dmg
 
 version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" mac/Info.plist)
