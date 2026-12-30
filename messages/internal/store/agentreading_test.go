@@ -314,12 +314,14 @@ func TestAgentSeesNoCode(t *testing.T) {
 	// The word that gives this one away is in the link's title alone.
 	inTitle := testMessage("b6", "bank", "Use 662841 today", 25)
 	inTitle.Link = &Link{URL: "https://bank.example", Title: "Confirm your sign-in"}
-	saveTestMessages(t, s, inTitle)
 	bank := testConversation("bank", "Leumi", FolderInbox, 25)
 	bank.LastMessage = LastMessage{ID: "b6", Time: after(25), Text: "Use 662841"}
 	check(t, s.SaveConversations(t.Context(), []Conversation{bank}))
-	if conversation, err = s.ForAgents(false).GetConversation(t.Context(), "bank"); err != nil || conversation.LastMessage.Text != "Use [code hidden]" {
-		t.Errorf("a code in the last message, of a link: %q, %v", conversation.LastMessage.Text, err)
+	for _, when := range []string{"before the message comes", "once it is there"} {
+		if conversation, err = s.ForAgents(false).GetConversation(t.Context(), "bank"); err != nil || conversation.LastMessage.Text != "Use [code hidden]" {
+			t.Errorf("a code in the last message, of a link, %s: %q, %v", when, conversation.LastMessage.Text, err)
+		}
+		saveTestMessages(t, s, inTitle)
 	}
 	found, err := s.ForAgents(false).SearchMessages(t.Context(), agenttools.MessageFilter{Text: "6628"}, nil, nil, 10)
 	check(t, err)

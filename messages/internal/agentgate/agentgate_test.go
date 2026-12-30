@@ -363,6 +363,11 @@ func TestAgentIsToldHowASendEnded(t *testing.T) {
 
 func TestRefusedCalls(t *testing.T) {
 	g := openGate(t)
+	batchID := uuid.New()
+	g.check(g.store.AddAgentBatch(t.Context(), batchID.String(), []string{"1"}))
+	batchFrom := func(position int) string {
+		return `{"batchID": "` + batchID.String() + `", "cursor": "` + encodeCursor(position) + `"}`
+	}
 	readFrom := func(place readCursor) string {
 		return `{"conversationIDs": ["1"], "messagesPerConversation": 5, "cursor": "` + encodeCursor(place) + `"}`
 	}
@@ -378,6 +383,8 @@ func TestRefusedCalls(t *testing.T) {
 		"a place before the first":  {agenttools.ReadConversations, readFrom(readCursor{Position: -1}), "nextCursor"},
 		"more read than asked for":  {agenttools.ReadConversations, readFrom(readCursor{ConversationID: "1", ReadCount: 6}), "nextCursor"},
 		"less than none read":       {agenttools.ReadConversations, readFrom(readCursor{ConversationID: "1", ReadCount: -1}), "nextCursor"},
+		"past a batch's end":        {agenttools.GetBatch, batchFrom(2), "nextCursor"},
+		"before a batch's start":    {agenttools.GetBatch, batchFrom(-1), "nextCursor"},
 		"an unknown batch":          {agenttools.GetBatch, `{"batchID": "` + uuid.New().String() + `"}`, "no such batch"},
 		"kinds before contacts":     {agenttools.ListConversations, `{"filter": {"senderKinds": ["contact"]}}`, "still copying"},
 	} {

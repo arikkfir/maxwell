@@ -135,10 +135,13 @@ func (s *Service) batchBody(ctx context.Context, batchID string, position int) (
 	if err != nil {
 		return batchBody{}, err
 	}
+	if position < 0 || position > len(items) {
+		return batchBody{}, errOtherCursor
+	}
 	counts := countOutcomes(items)
 	body := batchBody{Counts: counts, IsComplete: counts[store.BatchOutcomeWaiting]+counts[store.BatchOutcomeStarted] == 0}
 	p := newPage()
-	for index := max(0, position); index < len(items); index++ {
+	for index := position; index < len(items); index++ {
 		isAdded, err := p.add(batchItemBody(items[index]))
 		if err != nil {
 			return batchBody{}, err

@@ -195,6 +195,10 @@ func hideLastCode(ctx context.Context, tx *sql.Tx, last *LastMessage) error {
 	for _, message := range messages {
 		texts = append(texts, textsOf(message)...)
 	}
+	if len(messages) == 0 {
+		// A conversation is copied before its messages. Until this one is there to tell, all that looks like a code is one.
+		texts = append(texts, "code")
+	}
 	last.Text = onetimecode.Hide(texts...)[0]
 	return nil
 }
