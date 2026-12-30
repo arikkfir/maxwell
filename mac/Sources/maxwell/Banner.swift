@@ -7,6 +7,7 @@ enum Banner {
     private static let cornerRadius: CGFloat = 22
     static let minimumWidth: CGFloat = 420
     private static let buttonDiameter: CGFloat = 42
+    private static let avatarDiameter: CGFloat = 44
     private static let screenMargin: CGFloat = 12
     private static let edgeWidth: CGFloat = 2.5
     private static let droppedTopRightKey = "bannerDroppedTopRight"
@@ -119,8 +120,9 @@ enum Banner {
         lowerPanel.orderFrontRegardless()
     }
 
-    /// A banner's content: two lines of text at the left, which take the spare width, and round buttons at the right.
-    static func makeContent(titleLabel: NSTextField, detailLabel: NSTextField, buttons: [NSButton]) -> NSStackView {
+    /// A banner's content: a round picture at the left when there is one, two lines of text, which take the spare
+    /// width, and round buttons at the right.
+    static func makeContent(titleLabel: NSTextField, detailLabel: NSTextField, buttons: [NSButton], avatar: NSView? = nil) -> NSStackView {
         titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
         titleLabel.lineBreakMode = .byTruncatingTail
         detailLabel.font = .monospacedDigitSystemFont(ofSize: 14, weight: .regular)
@@ -131,40 +133,209 @@ enum Banner {
         labels.spacing = 3
         // The labels take the spare width, which keeps the buttons at the right edge.
         labels.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let content = NSStackView(views: [labels] + buttons)
+        let content = NSStackView(views: (avatar.map { [$0] } ?? []) + [labels] + buttons)
         content.orientation = .horizontal
         content.alignment = .centerY
         content.distribution = .fill
         content.spacing = 12
         content.setCustomSpacing(24, after: labels)
-        content.edgeInsets = NSEdgeInsets(top: 18, left: 20, bottom: 18, right: 18)
+        content.edgeInsets = NSEdgeInsets(top: 18, left: avatar == nil ? 20 : 16, bottom: 18, right: 18)
         // A stack view gives up its insets for views that are taller than the others, such as a text of three lines.
         content.heightAnchor.constraint(greaterThanOrEqualTo: labels.heightAnchor, constant: 36).isActive = true
         return content
     }
 
-    static func makeRoundButton(symbolName: String, color: NSColor, label: String, target: AnyObject, action: Selector) -> NSButton {
-        let button = NSButton(title: "", target: target, action: action)
-        button.isBordered = false
-        button.wantsLayer = true
-        button.layer?.cornerRadius = buttonDiameter / 2
-        button.contentTintColor = .white
-        button.translatesAutoresizingMaskIntoConstraints = false
+    /// A round picture of who a banner is about: their initials on a colour of their own, or symbolName when the name
+    /// has no letters, as a bare number has none.
+    static func makeAvatar(name: String, symbolName: String = "person.fill") -> NSView {
+        let initials = name.split(separator: " ").prefix(2).compactMap { $0.first(where: \.isLetter) }.map { String($0).uppercased() }.joined()
+        // The same name always gets the same colour, so a caller looks the same on each banner.
+        let colors: [NSColor] = [.systemBlue, .systemIndigo, .systemPurple, .systemPink, .systemOrange, .systemTeal, .systemGreen]
+        let color = initials.isEmpty ? NSColor.systemGray : colors[name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 7919 } % colors.count]
+        let avatar = NSView()
+        avatar.wantsLayer = true
+        let gradient = CAGradientLayer()
+        gradient.colors = [(color.blended(withFraction: 0.25, of: .white) ?? color).cgColor, (color.blended(withFraction: 0.2, of: .black) ?? color).cgColor]
+        gradient.cornerRadius = avatarDiameter / 2
+        gradient.frame = NSRect(x: 0, y: 0, width: avatarDiameter, height: avatarDiameter)
+        avatar.layer?.addSublayer(gradient)
+        let mark: NSView
+        if initials.isEmpty {
+            let imageView = NSImageView(image: NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 20, weight: .semibold)) ?? NSImage())
+            imageView.contentTintColor = .white
+            mark = imageView
+        } else {
+            let label = NSTextField(labelWithString: initials)
+            label.font = .systemFont(ofSize: 17, weight: .semibold)
+            label.textColor = .white
+            mark = label
+        }
+        mark.translatesAutoresizingMaskIntoConstraints = false
+        avatar.addSubview(mark)
+        avatar.translatesAutoresizingMaskIntoConstraints = false
+        avatar.setAccessibilityElement(false)
         NSLayoutConstraint.activate([
-            button.widthAnchor.constraint(equalToConstant: buttonDiameter),
-            button.heightAnchor.constraint(equalToConstant: buttonDiameter),
+            avatar.widthAnchor.constraint(equalToConstant: avatarDiameter),
+            avatar.heightAnchor.constraint(equalToConstant: avatarDiameter),
+            mark.centerXAnchor.constraint(equalTo: avatar.centerXAnchor),
+            mark.centerYAnchor.constraint(equalTo: avatar.centerYAnchor),
         ])
+        return avatar
+    }
+
+    static func makeRoundButton(symbolName: String, color: NSColor, label: String, target: AnyObject, action: Selector) -> RoundButton {
+        let button = RoundButton(diameter: buttonDiameter, target: target, action: action)
         style(button, symbolName: symbolName, color: color, label: label)
         return button
     }
 
     /// Gives a round button its symbol, colour and name, at its making and whenever what it does changes.
-    static func style(_ button: NSButton, symbolName: String, color: NSColor, label: String) {
-        button.layer?.backgroundColor = color.cgColor
+    static func style(_ button: RoundButton, symbolName: String, color: NSColor, label: String) {
+        button.color = color
         button.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: label)?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
         button.toolTip = label
         button.setAccessibilityLabel(label)
+    }
+}
+
+/// RoundButton is a banner's round button. It answers the owner's hand at once: lighter under the
+/// pointer, darker while pressed and for a moment after, and, while what it asked of the phone is on
+/// its way, a ring that turns around it until the phone answers (KFIRS-847). A pending button takes
+/// no second click, so one press reaches the phone once.
+final class RoundButton: NSButton {
+    // How long a press stays visible after the mouse is let go: a quick click would show nothing.
+    private static let pressShownSeconds = 0.18
+    private let diameter: CGFloat
+    private let ringLayer = CAShapeLayer()
+    private var isHovered = false
+    private var isPressed = false
+    private var pendingTimeoutWork: DispatchWorkItem?
+
+    /// The button's colour, which a hover lightens and a press darkens.
+    var color = NSColor.systemGray {
+        didSet { showState() }
+    }
+
+    /// The colour of the button's symbol or title.
+    var symbolColor = NSColor.white {
+        didSet { showState() }
+    }
+
+    /// Whether the button's request is on its way to the phone.
+    private(set) var isPending = false
+
+    init(diameter: CGFloat, target: AnyObject?, action: Selector?) {
+        self.diameter = diameter
+        super.init(frame: NSRect(x: 0, y: 0, width: diameter, height: diameter))
+        self.target = target
+        self.action = action
+        title = ""
+        isBordered = false
+        wantsLayer = true
+        layer?.cornerRadius = diameter / 2
+        contentTintColor = .white
+        imagePosition = .imageOnly
+        translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: diameter),
+            heightAnchor.constraint(equalToConstant: diameter),
+        ])
+        ringLayer.fillColor = nil
+        ringLayer.strokeColor = NSColor.white.withAlphaComponent(0.9).cgColor
+        ringLayer.lineWidth = 3
+        ringLayer.lineCap = .round
+        ringLayer.strokeEnd = 0.3
+        ringLayer.isHidden = true
+        layer?.addSublayer(ringLayer)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
+        showState()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("RoundButton is made in code")
+    }
+
+    /// Shows that the button's request is on its way, or that it arrived. A request the phone never answers stops
+    /// showing after timeoutSeconds, when given, so the owner may ask again.
+    func setPending(_ pending: Bool, timeoutSeconds: Double? = nil) {
+        pendingTimeoutWork?.cancel()
+        pendingTimeoutWork = nil
+        isPending = pending
+        ringLayer.isHidden = !pending
+        ringLayer.removeAllAnimations()
+        if pending && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+            spin.fromValue = 0
+            spin.toValue = -2 * Double.pi
+            spin.duration = 0.9
+            spin.repeatCount = .infinity
+            spin.isRemovedOnCompletion = false
+            ringLayer.add(spin, forKey: "spin")
+        }
+        if pending, let timeoutSeconds {
+            let work = DispatchWorkItem { [weak self] in self?.setPending(false) }
+            pendingTimeoutWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeoutSeconds, execute: work)
+        }
+        showState()
+    }
+
+    override func layout() {
+        super.layout()
+        // Around the button, just inside its edge, turning about its centre.
+        let ringRect = bounds.insetBy(dx: 2.5, dy: 2.5)
+        ringLayer.bounds = CGRect(origin: .zero, size: ringRect.size)
+        ringLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        ringLayer.path = CGPath(ellipseIn: ringLayer.bounds, transform: nil)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        showState()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        showState()
+    }
+
+    // The banner never becomes the key window, so a button must take the first click.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled, !isPending else { return }
+        isPressed = true
+        showState()
+        // Tracks the mouse until it is let go, and sends the action if that was over the button.
+        super.mouseDown(with: event)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.pressShownSeconds) { [weak self] in
+            self?.isPressed = false
+            self?.showState()
+        }
+    }
+
+    override var isEnabled: Bool {
+        didSet { showState() }
+    }
+
+    private func showState() {
+        let shownColor: NSColor?
+        if isPressed {
+            shownColor = color.blended(withFraction: 0.35, of: .black)
+        } else if isHovered && isEnabled && !isPending {
+            shownColor = color.blended(withFraction: 0.18, of: .white)
+        } else {
+            shownColor = color
+        }
+        layer?.backgroundColor = (shownColor ?? color).cgColor
+        alphaValue = isEnabled ? 1 : 0.45
+        // The symbol makes room for the ring, which says more than it while the request is on its way.
+        contentTintColor = isPending ? symbolColor.withAlphaComponent(0.6) : symbolColor
     }
 }
 
