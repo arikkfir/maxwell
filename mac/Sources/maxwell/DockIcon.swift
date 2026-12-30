@@ -14,10 +14,10 @@ final class DockIcon: NSObject, NSApplicationDelegate {
         super.init()
     }
 
-    // A window that shows comes to the front by itself, as AppKit brings it. Banners are non-activating panels that
-    // count as visible windows, yet can't be switched to, so they don't stand in for a window.
+    // A window that shows comes to the front by itself, as AppKit brings it. Only a titled window counts: the
+    // banners and the menu bar item are borderless windows that AppKit counts as visible, yet can't be switched to.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if !sender.windows.contains(where: { $0.isVisible && !$0.styleMask.contains(.nonactivatingPanel) }) {
+        if !sender.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) }) {
             onOpenWindow()
         }
         return true
