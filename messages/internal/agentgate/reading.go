@@ -127,6 +127,9 @@ func (s *Service) readConversations(ctx context.Context, call Call) (any, error)
 	}
 	r := reading{agents: s.agents(), input: input, page: newPage()}
 	if place != nil {
+		if place.Position < 0 || place.ReadCount < 0 || place.ReadCount > input.MessagesPerConversation {
+			return nil, errOtherCursor
+		}
 		r.place = *place
 	}
 	for {

@@ -115,6 +115,14 @@ func TestAgentListsAndSearches(t *testing.T) {
 	}
 }
 
+func TestOwnerReadsTheStartOfALongSearch(t *testing.T) {
+	g := openGate(t)
+	call[testConversations](g, agenttools.SearchMessages, `{"messages": {"text": "`+strings.Repeat("א", 100_000)+`"}}`)
+	activities, err := g.ListActivity(t.Context(), 1)
+	g.check(err)
+	g.checkText("details", activities[0].Details, strings.Repeat("א", maxDetailsRuneCount)+"…")
+}
+
 func TestManyConversationsAreListedInPages(t *testing.T) {
 	g := openGate(t)
 	for i := range 700 {

@@ -258,6 +258,9 @@ func TestAgentSeesNoCode(t *testing.T) {
 	}
 	conversation, err := s.ForAgents(false).GetConversation(t.Context(), "bank")
 	check(t, err)
+	if conversation.LastMessage.Text != "[code hidden]" {
+		t.Errorf("a code in the last message, of a subject: %q", conversation.LastMessage.Text)
+	}
 	saveTestMessages(t, s, testMessage("b5", "bank", "Code: 990011", 24))
 	if conversation, err = s.ForAgents(false).GetConversation(t.Context(), "bank"); err != nil || conversation.LastMessage.Text != "Code: [code hidden]" {
 		t.Errorf("a code in the last message: %q, %v", conversation.LastMessage.Text, err)

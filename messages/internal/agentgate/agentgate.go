@@ -154,7 +154,7 @@ func (s *Service) agents() store.AgentReader { return s.store.ForAgents(s.areCod
 func (s *Service) record(ctx context.Context, call Call, details, outcome string, isProblem bool) int64 {
 	id, err := s.store.AddAgentActivity(ctx, store.AgentActivity{
 		AgentID: call.AgentID, AgentName: call.AgentName, Tool: string(call.Tool), Time: store.Timestamp{Time: time.Now()},
-		Details: details, Outcome: outcome, IsProblem: isProblem,
+		Details: cutAt(details, maxDetailsRuneCount, "…"), Outcome: outcome, IsProblem: isProblem,
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "Could not write an agent's call down", "err", err)

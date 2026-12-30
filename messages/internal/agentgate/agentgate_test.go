@@ -345,6 +345,9 @@ func TestAgentIsToldHowASendEnded(t *testing.T) {
 
 func TestRefusedCalls(t *testing.T) {
 	g := openGate(t)
+	readFrom := func(place readCursor) string {
+		return `{"conversationIDs": ["1"], "messagesPerConversation": 5, "cursor": "` + encodeCursor(place) + `"}`
+	}
 	for name, test := range map[string]struct {
 		tool            agenttools.Name
 		arguments, want string
@@ -354,6 +357,9 @@ func TestRefusedCalls(t *testing.T) {
 		"nothing to change":         {agenttools.UpdateConversations, `{"conversationIDs": ["1"]}`, "Say what to change"},
 		"IDs and a filter":          {agenttools.ReadConversations, `{"conversationIDs": ["1"], "filter": {}}`, "either conversationIDs or a filter"},
 		"another tool's cursor":     {agenttools.ListConversations, `{"cursor": "abc"}`, "nextCursor"},
+		"a place before the first":  {agenttools.ReadConversations, readFrom(readCursor{Position: -1}), "nextCursor"},
+		"more read than asked for":  {agenttools.ReadConversations, readFrom(readCursor{ConversationID: "1", ReadCount: 6}), "nextCursor"},
+		"less than none read":       {agenttools.ReadConversations, readFrom(readCursor{ConversationID: "1", ReadCount: -1}), "nextCursor"},
 		"an unknown batch":          {agenttools.GetBatch, `{"batchID": "` + uuid.New().String() + `"}`, "no such batch"},
 		"kinds before contacts":     {agenttools.ListConversations, `{"filter": {"senderKinds": ["contact"]}}`, "still copying"},
 	} {

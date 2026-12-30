@@ -134,13 +134,15 @@ func (r AgentReader) queryConversations(ctx context.Context, where string, argum
 			return err
 		}
 		for _, conversation := range rows {
-			if !r.areCodesShown {
-				conversation.LastMessage.Text = onetimecode.Hide(conversation.LastMessage.Text)
-			}
 			row := AgentConversation{Conversation: conversation}
-			err := tx.QueryRowContext(ctx, "SELECT "+messageCountExpression+" FROM conversation WHERE id = ?", row.ID).Scan(&row.MessageCount)
+			var lastSubject string
+			err := tx.QueryRowContext(ctx, "SELECT "+messageCountExpression+`, coalesce((SELECT subject FROM message WHERE id = last_message_id), '')
+				FROM conversation WHERE id = ?`, row.ID).Scan(&row.MessageCount, &lastSubject)
 			if err != nil {
-				return fmt.Errorf("count the messages of conversation %s: %w", row.ID, err)
+				return fmt.Errorf("look at the messages of conversation %s: %w", row.ID, err)
+			}
+			if !r.areCodesShown {
+				_, row.LastMessage.Text = hideCodesIn(lastSubject, row.LastMessage.Text)
 			}
 			conversations = append(conversations, row)
 		}
