@@ -3,6 +3,7 @@ module cobranch.app/kfirs/maxwell/messages
 go 1.27.0
 
 require (
+	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/google/jsonschema-go v0.4.4
 	github.com/google/uuid v1.6.0
 	github.com/kelseyhightower/envconfig v1.4.0
