@@ -99,7 +99,7 @@ final class DialWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
     }
 
     /// Opens the window in front, ready for typing, with a number already in its field, or none.
-    /// Maxwell has no Dock icon, so it activates itself.
+    /// A click in the menu bar does not make Maxwell the active app, so it activates itself.
     func show(number: String) {
         searchField.stringValue = number
         reloadRows()

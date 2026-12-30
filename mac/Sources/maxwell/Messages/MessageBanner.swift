@@ -32,7 +32,7 @@ final class MessageBanner: NSObject {
         let panel = Banner.makePanel(content: Banner.makeContent(titleLabel: titleLabel, detailLabel: textLabel, buttons: [
             Banner.makeRoundButton(symbolName: "xmark", color: .systemGray, label: "Dismiss", target: self, action: #selector(dismiss)),
             Banner.makeRoundButton(symbolName: "message.fill", color: .systemGreen, label: "Open", target: self, action: #selector(open)),
-        ]))
+        ], avatar: Banner.makeAvatar(name: conversation.name, symbolName: conversation.isGroup ? "person.2.fill" : "person.fill")))
         self.panel = panel
         if let upperPanel {
             // A call's banner keeps its place.

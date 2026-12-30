@@ -129,7 +129,8 @@ final class MessagesPart: NSObject {
 
     // MARK: Showing
 
-    @objc private func openWindow() {
+    /// openWindow shows the Messages window, from the menu bar's item and from a click on the Dock icon.
+    @objc func openWindow() {
         window.show()
     }
 

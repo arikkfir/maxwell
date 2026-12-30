@@ -30,7 +30,7 @@ Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feat
 | Copy and paste | 🟢 Works in the owner's first try, [design](./clipboard.mdx), [KFIRS-853](https://cobranch.app/kfirs/issues/KFIRS-853) |
 | Notifications | 🟡 Designed with the owner, being built ([design](./notifications.mdx)) |
 | Focus sync | ⚪ Not started, [KFIRS-874](https://cobranch.app/kfirs/issues/KFIRS-874) |
-| A Dock icon beside the menu bar item | ⚪ Not started, [KFIRS-893](https://cobranch.app/kfirs/issues/KFIRS-893) |
+| A Dock icon beside the menu bar item | 🟡 Built, waiting for the owner's test, [KFIRS-893](https://cobranch.app/kfirs/issues/KFIRS-893) |
 | Browsing the Pixel's files and photos from the Mac | ⚪ Not started, [KFIRS-978](https://cobranch.app/kfirs/issues/KFIRS-978) |
 | SMS and RCS, also for agents through MCP | 🟡 The Mac window passed the owner's test, with a few checks left; agents through MCP are not started, [design](./messages.mdx), [KFIRS-881](https://cobranch.app/kfirs/issues/KFIRS-881) |
 
@@ -106,10 +106,11 @@ Also in place: `./install.sh` rebuilds both halves and installs an app that open
 | Every branch is built and tested before it merges, the Mac app on a rented Mac, and every merge publishes a disk image ([design](./releases.mdx)). The image is signed with the owner's Developer ID and notarized by Apple, so a Mac opens it without a warning | 🟢 Closed | [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850), [KFIRS-876](https://cobranch.app/kfirs/issues/KFIRS-876), [KFIRS-879](https://cobranch.app/kfirs/issues/KFIRS-879) |
 | The far end can hear itself echo. A person the owner called reported it; the echo check found Apple's voice processing audible on the HECATE, and WebRTC's canceller removing it on both speakers ([design](./calls.mdx)) | 🟡 WebRTC's canceller built, the owner's test left | [KFIRS-896](https://cobranch.app/kfirs/issues/KFIRS-896) |
 | The messages window passed the owner's test; Hebrew and a dropped file in the release of `c62e019`, the sign-in code banner, sleep and wake, a week of texting and disconnecting are left to check | 🟢 Tested, checks left | [KFIRS-882](https://cobranch.app/kfirs/issues/KFIRS-882) |
+| A call sounded quieter than YouTube at the same Mac volume: the caller's voice is now raised to the loudness of media, by at most 18 dB, and the log says its level every 5 seconds ([design](./calls.mdx)) | 🟡 Built, waiting for the owner's test | [KFIRS-1051](https://cobranch.app/kfirs/issues/KFIRS-1051) |
 | The far end arrives about half a second late, in both directions | 🔴 Accepted for now | [KFIRS-837](https://cobranch.app/kfirs/issues/KFIRS-837) |
 | WhatsApp and Meet calls are left alone: they stay on the Pixel, and Maxwell does not carry them | 🔴 Set aside | [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836) |
 | Wireless debugging turns off when the Pixel restarts, until one visit to the cable | 🟡 By design | [Calls on the Mac](./calls.mdx) |
-| Buttons give no sign of a press, and the banners look bland | 🟡 For the end of calls | [KFIRS-847](https://cobranch.app/kfirs/issues/KFIRS-847) |
+| Buttons give no sign of a press, and the banners look bland | 🟡 Built: a press shows at once, a request on its way turns a ring, and each banner has a round picture of the caller; waiting for the owner's test | [KFIRS-847](https://cobranch.app/kfirs/issues/KFIRS-847) |
 | A late or repeated click can press a call key after the call is gone | ⚠️ Never seen | [KFIRS-834](https://cobranch.app/kfirs/issues/KFIRS-834) |
 | Three rare failures on the Pixel could disturb a call: a hung command, a refused audio mode, two keys at once | ⚠️ Never seen | [KFIRS-852](https://cobranch.app/kfirs/issues/KFIRS-852) |
 | A copy made on both devices within half a second can come back as the Pixel's own | ⚠️ Never seen | [KFIRS-854](https://cobranch.app/kfirs/issues/KFIRS-854) |
@@ -142,9 +143,9 @@ flowchart LR
 | 4c | Messages: reachable by agents through MCP, in batches | ⚪ Not started | High | Claude sorts out the owner's spam and answers a conversation, with the messages kept on the Mac | [KFIRS-883](https://cobranch.app/kfirs/issues/KFIRS-883) |
 | 5 | Notifications | 🟡 Now: being built | Medium | A normal day with every wanted banner and no junk | [KFIRS-981](https://cobranch.app/kfirs/issues/KFIRS-981) |
 | 6 | Focus sync: a Focus on the Mac and Do Not Disturb on the Pixel turn on and off together | ⚪ Not started | Medium, unproven on the Mac | One switch on either device quiets both | [KFIRS-874](https://cobranch.app/kfirs/issues/KFIRS-874) |
-| — | Maxwell in the Dock as well as in the menu bar. Not urgent: it rides along with one of the next versions | ⚪ Backlog | Low | A running Maxwell has a Dock icon that brings its window to the front | [KFIRS-893](https://cobranch.app/kfirs/issues/KFIRS-893) |
+| — | Maxwell in the Dock as well as in the menu bar | 🟡 Built, waiting for the owner's test | Low | A running Maxwell has a Dock icon that brings its window to the front | [KFIRS-893](https://cobranch.app/kfirs/issues/KFIRS-893) |
 | — | Files and photos: the Pixel's folders and photos browsed from the Mac, and a file put on the Pixel. The owner asked for it on 30 December, for the backlog | ⚪ Backlog | Medium, unproven | A file on the Pixel is opened from the Mac with no cable and no other tool | [KFIRS-978](https://cobranch.app/kfirs/issues/KFIRS-978) |
-| 7a | Calls: livelier banners, a sign of each press | ⚪ Later | Low | A click shows at once | [KFIRS-847](https://cobranch.app/kfirs/issues/KFIRS-847) |
+| 7a | Calls: livelier banners, a sign of each press | 🟡 Built, waiting for the owner's test | Low | A click shows at once | [KFIRS-847](https://cobranch.app/kfirs/issues/KFIRS-847) |
 | 7b | Calls: the half second of delay | ⚪ Later | High | The far end no longer arrives late | [KFIRS-837](https://cobranch.app/kfirs/issues/KFIRS-837) |
 | 7c | Calls and clipboard: rare failures | ⚪ Later | Low | The never-seen gaps above are closed | [KFIRS-834](https://cobranch.app/kfirs/issues/KFIRS-834), [KFIRS-852](https://cobranch.app/kfirs/issues/KFIRS-852), [KFIRS-854](https://cobranch.app/kfirs/issues/KFIRS-854) |
 | 7d | Calls: WhatsApp and Meet calls through the Mac | ⏸️ Set aside | High, unproven | Their audio plays on the Mac | [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836) |

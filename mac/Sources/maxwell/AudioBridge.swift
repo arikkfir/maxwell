@@ -40,6 +40,8 @@ final class AudioBridge {
     // Read and written on the capture queue.
     private var microphoneMuted = false
     private var sentFrameCount = 0
+    // Used by play alone, which the agent link calls on one queue.
+    private var downlinkLevel = DownlinkLevel()
 
     init(sampleRate: Double, frameMillis: Int, onUplinkFrame: @escaping (Data) -> Void) throws {
         guard let wireFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: true),
@@ -191,13 +193,17 @@ final class AudioBridge {
         lock.unlock()
         if let report {
             log(report)
+            if let levelReport = downlinkLevel.report() {
+                log(levelReport)
+            }
         }
         if queueFull {
             return
         }
-        let wireSamples = frame.withUnsafeBytes { bytes in
+        // The canceller must learn what the speakers play, so the level is set first.
+        let wireSamples = downlinkLevel.apply(frame.withUnsafeBytes { bytes in
             bytes.bindMemory(to: Int16.self).map { Int16(littleEndian: $0) }
-        }
+        })
         for index in 0..<sampleCount {
             samples[index] = Float(wireSamples[index]) / 32768
         }

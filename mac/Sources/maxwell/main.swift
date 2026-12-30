@@ -572,8 +572,8 @@ private func run() throws {
     }
 
     let application = NSApplication.shared
-    // A menu bar item only: no Dock icon, and it never takes the keyboard from the app in front.
-    application.setActivationPolicy(.accessory)
+    // An icon in the Dock as well as the menu bar item (KFIRS-893). Its banners are panels that never take the keyboard.
+    application.setActivationPolicy(.regular)
     let startupPermissions = StartupPermissions(wirelessPhones: wirelessPhones)
     startupPermissions.ask()
     // Set once the menu bar exists, which is made after the dial window it opens.
@@ -720,10 +720,21 @@ private func run() throws {
     phone.onPhoneEvent = { event in
         DispatchQueue.main.async { MainActor.assumeIsolated { phoneNotifications.handle(event) } }
     }
+    let dockIcon = DockIcon(
+        onOpenWindow: {
+            if let messagesPart {
+                MainActor.assumeIsolated { messagesPart.openWindow() }
+            } else {
+                queue.async { phone.requestContacts() }
+                dialWindow.show(number: "")
+            }
+        },
+        onQuit: quit)
+    application.delegate = dockIcon
     offerOpensAtLoginOnce()
     queue.async { phone.connect() }
-    // Held to the end of the run: the Apple event manager does not retain its handler.
-    withExtendedLifetime((phoneLinks, stopSources, clipboardShare, messagesPart, startupPermissions, phoneNotifications, updater)) {
+    // Held to the end of the run: the Apple event manager does not retain its handler, nor NSApplication its delegate.
+    withExtendedLifetime((phoneLinks, stopSources, clipboardShare, messagesPart, startupPermissions, phoneNotifications, updater, dockIcon)) {
         application.run()
     }
 }

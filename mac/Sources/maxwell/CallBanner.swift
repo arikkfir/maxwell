@@ -6,7 +6,11 @@ import MaxwellWire
 /// the call between the Mac and the Pixel, and to hang up. Without it the owner would open the menu for each of these, and could not
 /// see the call at all. MenuBar shows and hides it with the phone's call state, on the main thread.
 final class CallBanner: NSObject {
-    private static let keyButtonWidth: CGFloat = 56
+    private static let keyButtonDiameter: CGFloat = 48
+    // A move or a hang-up the phone has not acted on by then may be asked for again.
+    private static let requestTimeoutSeconds = 10.0
+    // The keypad shows this many of the keys pressed last, as a phone's dialler does.
+    private static let shownKeyCount = 16
 
     private let partyLabel = NSTextField(labelWithString: "")
     private let durationLabel = NSTextField(labelWithString: "")
@@ -14,10 +18,15 @@ final class CallBanner: NSObject {
     private let onKey: (Character) -> Void
     private let onMoveCall: (Bool) -> Void
     private let onEndCall: () -> Void
-    private var muteButton: NSButton?
-    private var keypadButton: NSButton?
+    private var muteButton: RoundButton?
+    private var keypadButton: RoundButton?
     private var keypadPanel: NSPanel?
-    private var moveButton: NSButton?
+    private let pressedKeysLabel = NSTextField(labelWithString: "")
+    private var moveButton: RoundButton?
+    private var endButton: RoundButton?
+    // Holds the round picture of who the call is with, which changes when a contact names the number.
+    private let avatarHolder = NSView()
+    private var party = ""
     private var panel: NSPanel?
     private var durationTimer: Timer?
     private var startTime = Date()
@@ -46,7 +55,11 @@ final class CallBanner: NSObject {
             self.muteButton = muteButton
             self.keypadButton = keypadButton
             self.moveButton = moveButton
-            let content = Banner.makeContent(titleLabel: partyLabel, detailLabel: durationLabel, buttons: [muteButton, keypadButton, moveButton, endButton])
+            self.endButton = endButton
+            self.party = ""
+            avatarHolder.translatesAutoresizingMaskIntoConstraints = false
+            let content = Banner.makeContent(titleLabel: partyLabel, detailLabel: durationLabel, buttons: [muteButton, keypadButton, moveButton, endButton],
+                                             avatar: avatarHolder)
             let panel = Banner.makePanel(content: content, edgeColor: .systemGreen)
             self.panel = panel
             panel.orderFrontRegardless()
@@ -59,9 +72,24 @@ final class CallBanner: NSObject {
         if callOnMac != self.callOnMac {
             // The Mac's audio starts unmuted each time the call comes to it, and Maxwell never mutes the Pixel's microphone.
             microphoneMuted = false
+            // The phone moved the call, which is what the button asked.
+            moveButton?.setPending(false)
         }
         self.callOnMac = callOnMac
         partyLabel.stringValue = party
+        if party != self.party {
+            self.party = party
+            avatarHolder.subviews.forEach { $0.removeFromSuperview() }
+            let avatar = Banner.makeAvatar(name: party == "Conference call" ? "" : party,
+                                           symbolName: party == "Conference call" ? "person.2.fill" : "person.fill")
+            avatarHolder.addSubview(avatar)
+            NSLayoutConstraint.activate([
+                avatarHolder.widthAnchor.constraint(equalTo: avatar.widthAnchor),
+                avatarHolder.heightAnchor.constraint(equalTo: avatar.heightAnchor),
+                avatar.centerXAnchor.constraint(equalTo: avatarHolder.centerXAnchor),
+                avatar.centerYAnchor.constraint(equalTo: avatarHolder.centerYAnchor),
+            ])
+        }
         showButtons()
         showDuration()
     }
@@ -85,6 +113,7 @@ final class CallBanner: NSObject {
         muteButton = nil
         keypadButton = nil
         moveButton = nil
+        endButton = nil
         callOnMac = false
     }
 
@@ -122,41 +151,55 @@ final class CallBanner: NSObject {
             return
         }
         guard let panel else { return }
-        let keyButtons = Wire.keypadKeys.map { key -> NSButton in
-            let button = NSButton(title: String(key), target: self, action: #selector(pressKey(_:)))
-            button.bezelStyle = .rounded
-            button.font = .systemFont(ofSize: 16, weight: .medium)
-            button.translatesAutoresizingMaskIntoConstraints = false
-            button.widthAnchor.constraint(equalToConstant: Self.keyButtonWidth).isActive = true
+        let keyButtons = Wire.keypadKeys.map { key -> RoundButton in
+            let button = RoundButton(diameter: Self.keyButtonDiameter, target: self, action: #selector(pressKey(_:)))
+            button.color = NSColor.labelColor.withAlphaComponent(0.12)
+            button.symbolColor = .labelColor
+            button.imagePosition = .noImage
+            button.attributedTitle = NSAttributedString(string: String(key), attributes: [.font: NSFont.systemFont(ofSize: 22, weight: .regular)])
+            button.setAccessibilityLabel(String(key))
             return button
         }
         let rows = stride(from: 0, to: keyButtons.count, by: 3).map { Array(keyButtons[$0..<$0 + 3]) }
         let grid = NSGridView(views: rows)
-        grid.rowSpacing = 6
-        grid.columnSpacing = 6
-        let content = NSStackView(views: [grid])
-        content.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+        grid.rowSpacing = 10
+        grid.columnSpacing = 14
+        // The keys pressed so far, which a press adds to, so the owner sees each one register.
+        pressedKeysLabel.stringValue = " "
+        pressedKeysLabel.font = .monospacedDigitSystemFont(ofSize: 20, weight: .medium)
+        pressedKeysLabel.alignment = .center
+        pressedKeysLabel.lineBreakMode = .byTruncatingHead
+        let content = NSStackView(views: [pressedKeysLabel, grid])
+        content.orientation = .vertical
+        content.spacing = 10
+        content.edgeInsets = NSEdgeInsets(top: 14, left: 18, bottom: 18, right: 18)
+        pressedKeysLabel.widthAnchor.constraint(equalTo: grid.widthAnchor).isActive = true
         let keypadPanel = Banner.makePanel(content: content, minimumWidth: 0)
         Banner.show(keypadPanel, below: panel)
         self.keypadPanel = keypadPanel
+        keypadButton?.color = .systemBlue
     }
 
     private func hideKeypad() {
         keypadPanel?.close()
         keypadPanel = nil
+        keypadButton?.color = .systemGray
     }
 
     @objc private func pressKey(_ button: NSButton) {
-        if let key = button.title.first {
-            onKey(key)
-        }
+        guard let key = button.attributedTitle.string.first else { return }
+        pressedKeysLabel.stringValue = String((pressedKeysLabel.stringValue.trimmingCharacters(in: .whitespaces) + String(key)).suffix(Self.shownKeyCount))
+        onKey(key)
     }
 
     @objc private func moveCall() {
+        moveButton?.setPending(true, timeoutSeconds: Self.requestTimeoutSeconds)
         onMoveCall(!callOnMac)
     }
 
     @objc private func endCall() {
+        // The banner goes when the call ends.
+        endButton?.setPending(true, timeoutSeconds: Self.requestTimeoutSeconds)
         onEndCall()
     }
 }

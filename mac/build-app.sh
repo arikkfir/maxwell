@@ -37,6 +37,16 @@ cp -L "$adb_path" "$app_path/Contents/Resources/adb"
 cp LICENSE NOTICE "$app_path/Contents/Resources/"
 cp -R mac/.build/webrtc/licenses "$app_path/Contents/Resources/licenses"
 cp mac/Info.plist "$app_path/Contents/Info.plist"
+# The Dock's icon, in every size macOS asks for, from mac/icon/maxwell-icon.png, which mac/icon/maxwell-icon.svg draws.
+iconset_path="mac/.build/Maxwell.iconset"
+rm -rf "$iconset_path"
+mkdir -p "$iconset_path"
+for size in 16 32 128 256 512; do
+  sips -z "$size" "$size" mac/icon/maxwell-icon.png --out "$iconset_path/icon_${size}x${size}.png" >/dev/null
+  double_size=$((size * 2))
+  sips -z "$double_size" "$double_size" mac/icon/maxwell-icon.png --out "$iconset_path/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset_path" -o "$app_path/Contents/Resources/Maxwell.icns"
 # The About window names the commit the app was built from, by its first seven characters, as Git abbreviates it.
 /usr/libexec/PlistBuddy -c "Add :MaxwellCommit string $(printf '%s' "$commit" | cut -c1-7)" "$app_path/Contents/Info.plist"
 mac/sign.sh "$app_path"
