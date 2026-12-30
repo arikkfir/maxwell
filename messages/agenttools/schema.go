@@ -11,14 +11,15 @@ import (
 
 // valueSchemas are the schemas of the types that take only some values.
 var valueSchemas = map[reflect.Type]*jsonschema.Schema{
-	reflect.TypeFor[Folder]():     enum(FolderInbox, FolderArchive, FolderSpam, FolderBlocked),
-	reflect.TypeFor[SenderKind](): enum(SenderKindContact, SenderKindNumber, SenderKindShortCode, SenderKindName),
-	reflect.TypeFor[Protocol]():   enum(ProtocolSMS, ProtocolRCS),
-	reflect.TypeFor[Order]():      enum(OrderNewest, OrderOldest, OrderMostMessages),
-	reflect.TypeFor[Direction]():  enum(DirectionSent, DirectionReceived),
-	reflect.TypeFor[ReadState]():  enum(ReadStateRead, ReadStateUnread),
-	reflect.TypeFor[uuid.UUID]():  {Type: "string", Format: "uuid"},
-	reflect.TypeFor[time.Time]():  {Type: "string", Format: "date-time"},
+	reflect.TypeFor[Folder]():       enum(FolderInbox, FolderArchive, FolderSpam, FolderBlocked),
+	reflect.TypeFor[TargetFolder](): enum(TargetFolderInbox, TargetFolderArchive, TargetFolderBlocked),
+	reflect.TypeFor[SenderKind]():   enum(SenderKindContact, SenderKindNumber, SenderKindShortCode, SenderKindName),
+	reflect.TypeFor[Protocol]():     enum(ProtocolSMS, ProtocolRCS),
+	reflect.TypeFor[Order]():        enum(OrderNewest, OrderOldest, OrderMostMessages),
+	reflect.TypeFor[Direction]():    enum(DirectionSent, DirectionReceived),
+	reflect.TypeFor[ReadState]():    enum(ReadStateRead, ReadStateUnread),
+	reflect.TypeFor[uuid.UUID]():    {Type: "string", Format: "uuid"},
+	reflect.TypeFor[time.Time]():    {Type: "string", Format: "date-time"},
 }
 
 // bounds are the least and the most that a list holds or a number is.

@@ -29,6 +29,7 @@ func TestDecodeRefusesWhatTheSchemaDoesNotTake(t *testing.T) {
 	}{
 		"an unknown field":          {ListConversations, `{"fliter": {}}`},
 		"an unknown folder":         {ListConversations, `{"filter": {"folders": ["trash"]}}`},
+		"a move to the spam":        {UpdateConversations, `{"conversationIDs": ["1"], "folder": "spam"}`},
 		"too many IDs":              {ReportSpam, `{"conversationIDs": [` + ids + `]}`},
 		"no ID":                     {DeleteMessages, `{"messageIDs": []}`},
 		"a missing list":            {UpdateConversations, `{"readState": "read"}`},

@@ -26,6 +26,16 @@ const (
 	FolderBlocked Folder = "blocked"
 )
 
+// TargetFolder is a folder that update_conversations moves a conversation to. Only a report moves one to the spam.
+type TargetFolder string
+
+// Every folder but the spam.
+const (
+	TargetFolderInbox   TargetFolder = "inbox"
+	TargetFolderArchive TargetFolder = "archive"
+	TargetFolderBlocked TargetFolder = "blocked"
+)
+
 // SenderKind is what the other side of a conversation is to the owner.
 type SenderKind string
 
@@ -148,10 +158,10 @@ type OutgoingMessage struct {
 
 // UpdateConversationsInput is what update_conversations takes. A field left out changes nothing.
 type UpdateConversationsInput struct {
-	ConversationIDs []string  `json:"conversationIDs"`
-	ReadState       ReadState `json:"readState,omitempty" jsonschema:"Marks them as read or unread, on the phone too"`
-	Folder          Folder    `json:"folder,omitempty" jsonschema:"Moves them to the inbox or the archive, or blocks them. The inbox unblocks"`
-	IsMuted         *bool     `json:"isMuted,omitempty" jsonschema:"Whether the Mac shows no banner for their new messages"`
+	ConversationIDs []string     `json:"conversationIDs"`
+	ReadState       ReadState    `json:"readState,omitempty" jsonschema:"Marks them as read or unread, on the phone too"`
+	Folder          TargetFolder `json:"folder,omitempty" jsonschema:"Moves them to the inbox or the archive, or blocks them. The inbox unblocks"`
+	IsMuted         *bool        `json:"isMuted,omitempty" jsonschema:"Whether the Mac shows no banner for their new messages"`
 }
 
 // ConversationIDsInput is what report_spam and delete_conversations take.
