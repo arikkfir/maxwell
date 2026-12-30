@@ -87,4 +87,9 @@ final class NotificationRulesTests: XCTestCase {
         let request = NotificationRequest(act: .reply, key: "k", package: "p", text: String(repeating: "\u{1}", count: 100_000))
         XCTAssertLessThan(request.json.count, 65_536)
     }
+
+    func testAnOrderNumberIsNoSignInCode() {
+        XCTAssertNil(SignInCode.find(in: "Your order 12345 is shipping"))
+        XCTAssertEqual(SignInCode.find(in: "Your PIN is 4821"), "4821")
+    }
 }

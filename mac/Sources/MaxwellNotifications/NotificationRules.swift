@@ -165,14 +165,15 @@ public enum MacApps {
 
 /// SignInCode finds a one-time code in a notification's text, for its Copy button.
 public enum SignInCode {
-    private static let hints = ["code", "otp", "passcode", "verification", "verify", "pin", "קוד", "סיסמה"]
+    // Whole words, so that "shipping" is no "pin".
+    private static let hint = try! NSRegularExpression(pattern: "\\b(codes?|otp|passcode|verification|verify|pin)\\b|קוד|סיסמה",
+                                                       options: .caseInsensitive)
     // Four to eight digits, maybe split in two by a space or a dash, as "482 913".
     private static let pattern = try! NSRegularExpression(pattern: "(?<![\\d])(\\d{3,4}[ -]?\\d{3,4}|\\d{4,8})(?![\\d])")
 
     public static func find(in text: String) -> String? {
-        let lowered = text.lowercased()
-        guard hints.contains(where: lowered.contains) else { return nil }
         let range = NSRange(text.startIndex..., in: text)
+        guard hint.firstMatch(in: text, range: range) != nil else { return nil }
         guard let match = pattern.firstMatch(in: text, range: range), let codeRange = Range(match.range(at: 1), in: text) else { return nil }
         let code = text[codeRange].filter(\.isNumber)
         return (4...8).contains(code.count) ? String(code) : nil

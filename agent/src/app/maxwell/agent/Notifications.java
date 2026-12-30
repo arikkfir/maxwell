@@ -144,16 +144,20 @@ final class Notifications {
     private synchronized Object[] provider() throws ReflectiveOperationException {
         if (provider == null) {
             Object activityManager = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
-            Method getProvider = activityManager.getClass().getMethod("getContentProviderExternal",
+            // Looked up on the interfaces: the objects are of AIDL's proxy classes, which aren't public.
+            Method getProvider = Class.forName("android.app.IActivityManager").getMethod("getContentProviderExternal",
                     String.class, int.class, IBinder.class, String.class);
+            getProvider.setAccessible(true);
             Object holder = getProvider.invoke(activityManager, AUTHORITY, USER_ID, token, "maxwell");
             if (holder == null) {
                 throw new IllegalStateException("the phone has no provider " + AUTHORITY);
             }
             Field providerField = holder.getClass().getField("provider");
+            providerField.setAccessible(true);
             provider = providerField.get(holder);
-            callMethod = provider.getClass().getMethod("call", AttributionSource.class, String.class, String.class,
-                    String.class, Bundle.class);
+            callMethod = Class.forName("android.content.IContentProvider").getMethod("call", AttributionSource.class,
+                    String.class, String.class, String.class, Bundle.class);
+            callMethod.setAccessible(true);
         }
         return new Object[] {provider, callMethod};
     }
