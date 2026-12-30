@@ -25,6 +25,7 @@ final class ComposerViewTests: XCTestCase {
     override func setUp() async throws {
         model.open(Conversation(
             id: "7", name: "Dana", isGroup: false, protocol: .sms, folder: .inbox, isUnread: false, isPinned: false, isReadOnly: false,
+            isHiddenFromAgents: false, isMuted: false,
             lastMessage: LastMessage(id: "last", time: .now, text: "", isOutgoing: false), participants: []
         ))
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 80), styleMask: [.titled], backing: .buffered, defer: false)

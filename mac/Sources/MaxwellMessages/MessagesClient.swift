@@ -64,14 +64,18 @@ private struct MessagesAnswer: Decodable { var messages: [Message] }
 private struct ContactsAnswer: Decodable { var contacts: [MessageContact] }
 private struct BatchAnswer: Decodable { var failures: [ItemFailure] }
 private struct FileAnswer: Decodable { var path: String }
+private struct SignInAnswer: Decodable { var signInURL: URL }
+private struct AgentDisconnectionAnswer: Decodable { var relayProblem: String? }
+private struct AgentsAnswer: Decodable { var agents: [Agent] }
+private struct ActivityAnswer: Decodable { var activity: [AgentActivity] }
 
 /// The requests that the helper answers (messages/internal/server).
 extension MessagesClient {
-    private func ask<Result: Decodable>(_ kind: String, _ parameters: some Encodable & Sendable) async throws -> Result {
+    fileprivate func ask<Result: Decodable>(_ kind: String, _ parameters: some Encodable & Sendable) async throws -> Result {
         try MessagesLines.decoder.decode(ResultLine<Result>.self, from: try await send(kind, parameters)).result
     }
 
-    private func tell(_ kind: String, _ parameters: some Encodable & Sendable) async throws {
+    fileprivate func tell(_ kind: String, _ parameters: some Encodable & Sendable) async throws {
         _ = try await send(kind, parameters)
     }
 
@@ -143,6 +147,16 @@ extension MessagesClient {
         try await failures("changeConversations", ["conversationIDs": .strings(conversationIDs), "change": .string(change.rawValue)])
     }
 
+    /// Keeps the banners of conversations from showing on this Mac, or has them show again.
+    public func muteConversations(_ conversationIDs: [String], isMuted: Bool) async throws {
+        try await tell("muteConversations", ["conversationIDs": .strings(conversationIDs), "isMuted": .bool(isMuted)] as Parameters)
+    }
+
+    /// Keeps conversations from agents, or has agents find them again.
+    public func hideFromAgents(_ conversationIDs: [String], isHidden: Bool) async throws {
+        try await tell("hideFromAgents", ["conversationIDs": .strings(conversationIDs), "isHidden": .bool(isHidden)] as Parameters)
+    }
+
     public func deleteMessages(_ messageIDs: [String]) async throws -> [ItemFailure] {
         try await failures("deleteMessages", ["messageIDs": .strings(messageIDs)])
     }
@@ -156,6 +170,54 @@ extension MessagesClient {
     public func fetchAttachment(messageID: String, partID: String) async throws -> String {
         let file: FileAnswer = try await ask("fetchAttachment", ["messageID": .string(messageID), "partID": .string(partID)] as Parameters)
         return file.path
+    }
+}
+
+/// The requests about agents.
+extension MessagesClient {
+    /// Answers the address where the owner signs in, in a browser, to have their agents reach this Mac.
+    public func startConnectingAgents(macName: String) async throws -> URL {
+        let answer: SignInAnswer = try await ask("startConnectingAgents", ["macName": .string(macName)] as Parameters)
+        return answer.signInURL
+    }
+
+    /// Takes the address that the browser came back with.
+    public func finishConnectingAgents(callbackURL: URL) async throws {
+        try await tell("finishConnectingAgents", ["callbackURL": .string(callbackURL.absoluteString)] as Parameters)
+    }
+
+    public func connectAgents(session: String) async throws {
+        try await tell("connectAgents", ["session": .string(session)] as Parameters)
+    }
+
+    public func pauseAgents(_ isPaused: Bool) async throws {
+        try await tell("pauseAgents", ["isPaused": .bool(isPaused)] as Parameters)
+    }
+
+    public func showCodesToAgents(_ areShown: Bool) async throws {
+        try await tell("showCodesToAgents", ["areShown": .bool(areShown)] as Parameters)
+    }
+
+    /// Has this Mac answer no agent any more, and answers why the relay couldn't be told, or nil.
+    public func disconnectAgents() async throws -> String? {
+        let answer: AgentDisconnectionAnswer = try await ask("disconnectAgents", Parameters())
+        return answer.relayProblem
+    }
+
+    public func listAgents() async throws -> [Agent] {
+        let answer: AgentsAnswer = try await ask("listAgents", Parameters())
+        return answer.agents
+    }
+
+    /// Signs an agent out, if it is still as it was listed.
+    public func signOutAgent(_ agent: Agent) async throws {
+        try await tell("signOutAgent", ["agentID": .string(agent.id), "eTag": .string(agent.eTag)] as Parameters)
+    }
+
+    /// Lists the agents' latest calls, the latest one first.
+    public func listAgentActivity(limit: Int) async throws -> [AgentActivity] {
+        let answer: ActivityAnswer = try await ask("listAgentActivity", ["limit": .int(limit)] as Parameters)
+        return answer.activity
     }
 }
 
