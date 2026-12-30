@@ -170,8 +170,12 @@ public struct NotificationRequest: Encodable, Equatable, Sendable {
         self.key = key
         self.package = package
         self.index = index
-        self.text = text
+        // A request crosses in one message of at most 64 KB, which a long paste would outgrow; 8,000
+        // characters stay below it even when every one is escaped.
+        self.text = text.map { String($0.prefix(Self.textCharacterLimit)) }
     }
+
+    public static let textCharacterLimit = 8_000
 
     public var json: Data {
         // Encoding a struct of strings and numbers cannot fail.

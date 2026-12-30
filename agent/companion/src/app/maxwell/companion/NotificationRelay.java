@@ -32,6 +32,8 @@ public final class NotificationRelay extends NotificationListenerService {
         snapshot();
     }
 
+    private static final Object SNAPSHOT_LOCK = new Object();
+
     @Override
     public void onListenerDisconnected() {
         if (connected == this) {
@@ -42,19 +44,30 @@ public final class NotificationRelay extends NotificationListenerService {
 
     @Override
     public void onNotificationPosted(StatusBarNotification notification, RankingMap rankingMap) {
-        JSONObject event = NotificationEvents.posted(this, notification, rankingMap);
-        if (event != null) {
-            NotificationEvents.add(event);
+        synchronized (SNAPSHOT_LOCK) {
+            JSONObject event = NotificationEvents.posted(this, notification, rankingMap);
+            if (event != null) {
+                NotificationEvents.add(event);
+            }
         }
     }
 
     @Override
     public void onNotificationRemoved(StatusBarNotification notification, RankingMap rankingMap, int reason) {
-        NotificationEvents.add(NotificationEvents.removed(notification.getKey()));
+        synchronized (SNAPSHOT_LOCK) {
+            NotificationEvents.add(NotificationEvents.removed(notification.getKey()));
+        }
     }
 
     /** Queues every notification the phone shows now, then their keys, so that a Mac that connects drops the rest. */
     static void snapshot() {
+        // A notification posted meanwhile queues after the keys, so the Mac keeps it.
+        synchronized (SNAPSHOT_LOCK) {
+            takeSnapshot();
+        }
+    }
+
+    private static void takeSnapshot() {
         NotificationRelay relay = connected;
         if (relay == null) {
             NotificationEvents.add(NotificationEvents.unavailable());

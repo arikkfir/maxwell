@@ -82,4 +82,9 @@ final class NotificationRulesTests: XCTestCase {
         XCTAssertTrue(request.contains("App: Gmail"))
         XCTAssertTrue(request.contains("Its buttons on the phone: Archive"))
     }
+
+    func testALongReplyStillFitsInOneMessage() {
+        let request = NotificationRequest(act: .reply, key: "k", package: "p", text: String(repeating: "\u{1}", count: 100_000))
+        XCTAssertLessThan(request.json.count, 65_536)
+    }
 }

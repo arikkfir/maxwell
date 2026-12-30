@@ -27,6 +27,7 @@ final class Notifications {
     private static final String PACKAGE_NAME = "app.maxwell.companion";
     private static final int USER_ID = 0;
     // After a failed call: the companion may be installing, or Android may not have connected its listener yet.
+    private static final int ACT_ATTEMPT_COUNT = 3;
     private static final int RETRY_MILLIS = 3000;
 
     private final IBinder token = new Binder();
@@ -91,12 +92,24 @@ final class Notifications {
 
     /** Does what the Mac asked of a notification, a line of JSON, and says whether the companion could. */
     boolean act(String request) {
-        try {
-            Bundle answer = call("act", request);
-            return answer != null && answer.getBoolean("done");
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            log("Could not pass the Mac's request to the companion: " + describe(e));
-            return false;
+        // The companion may be starting, after an install or after Android stopped it.
+        for (int attempt = 1; ; attempt++) {
+            try {
+                Bundle answer = call("act", request);
+                return answer != null && answer.getBoolean("done");
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                forgetProvider();
+                if (attempt == ACT_ATTEMPT_COUNT) {
+                    log("Could not pass the Mac's request to the companion: " + describe(e));
+                    return false;
+                }
+            }
+            try {
+                Thread.sleep(RETRY_MILLIS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
         }
     }
 
