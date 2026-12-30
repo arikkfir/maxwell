@@ -1,0 +1,77 @@
+---
+title: Maxwell updates itself
+description: How an installed release of Maxwell finds a newer release every hour, checks it and takes its place.
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge text="As of 30 Dec 2026" variant="note" /> · [KFIRS-1036](https://cobranch.app/kfirs/issues/KFIRS-1036) · branch [kfirs/maxwell#58](https://cobranch.app/kfirs/maxwell/58)
+
+**Decision**: an installed release of Maxwell reads the newest release's description when it starts and every hour. When it names another commit, Maxwell downloads its disk image, checks it against the description and against the owner's Developer ID, swaps the app in place and starts again, never during a call.
+
+## Context and goal
+
+Every merge into `main` publishes a release ([releases](./releases.mdx)), but a Mac kept whatever its owner last downloaded from [getmaxwell.app](https://getmaxwell.app). The owner wants every Mac on the newest release within the hour, with nothing to do.
+
+## The design
+
+```mermaid
+flowchart LR
+  T[At start + 1 min,<br/>then hourly] --> R[GET latest/release.json]
+  R -->|same commit| T
+  R -->|another commit| D[Download releases/&lt;commit&gt;/Maxwell.dmg]
+  D --> C1{Size and SHA-256<br/>match release.json?}
+  C1 -->|no| X[Log, delete, try next hour]
+  C1 -->|yes| C2{Image signed by team<br/>9ARDRAN4L7 and notarized?}
+  C2 -->|no| X
+  C2 -->|yes| M[Mount read-only,<br/>copy Maxwell.app out]
+  M --> C3{App signed by team 9ARDRAN4L7,<br/>identifier app.maxwell.mac?}
+  C3 -->|no| X
+  C3 -->|yes| W{Phone rings<br/>or has a call?}
+  W -->|yes| W2[Wait for the call to end]
+  W2 --> S
+  W -->|no| S[Swap the apps in place,<br/>quit, open the new one]
+```
+
+| Where | What |
+| --- | --- |
+| `https://storage.googleapis.com/arikkfir-maxwell/latest/release.json` | The newest release, the same source getmaxwell.app lists. Read without any cache |
+| `mac/Sources/MaxwellUpdates` | Reads a `release.json` and refuses one whose image isn't `releases/<its commit>/Maxwell.dmg`; decides when to check, keep and install (`UpdateState`); swaps the apps (`AppSwap`). Tested on Linux by job `wire` |
+| `mac/Sources/maxwell/Updater.swift` | The timer, the download, the checks, the swap and the restart, and the menu's **Update Automatically** switch, on by default |
+| `mac/ci.sh` | Checks each release against the words the updater checks, so that no release it would refuse is published |
+
+The app knows its own release by `MaxwellCommit` in its `Info.plist`, the commit's first seven characters, which `mac/build-app.sh` writes.
+
+### The swap
+
+The download, the mounted image and the new app live in a temporary folder macOS gives for the app's own volume, so both moves are renames. Maxwell moves the running app aside, moves the new one to its place, and puts the old one back if the second move fails. If even that fails, it deletes nothing and logs where the old app is. A disk image's signature names the image's file, so only the app is checked for Maxwell's identifier; the image is checked for the team and Apple's notarization. It then starts a shell that waits for this process to exit and opens the app again, and quits as it does on Quit: a second Maxwell refuses to run beside the first. The new Maxwell pushes its own agent and companion app to the Pixel as every start does.
+
+## Decisions
+
+| Decision | Why | Rejected |
+| --- | --- | --- |
+| Read the bucket, not a page of getmaxwell.app | The site lists releases from that bucket in the visitor's browser; it serves no file of its own | A copy on the site: a second source to keep in step |
+| A newer release is one with another commit | The bucket's `latest/` is always the last delivered release. `version` changes only by hand | Comparing versions: every release has the same until someone raises it |
+| Our own updater | About 250 lines, no dependency, and the checks a release already passes | [Sparkle](https://sparkle-project.org): a framework, an EdDSA key to keep and an appcast feed to publish, for what Developer ID and the hash already prove |
+| Only releases update | A build of the Mac's own key is another app to macOS: replacing it with a release would reset every permission the owner gave | Updating every build |
+| Never during a call | A restart drops the call's audio on the Mac | Asking the owner: the owner wants nothing to do |
+| Turning the switch off drops an update that waits | Off means nothing changes on the Mac, even after a call | Installing what was already checked |
+| No notice of the update | It happens within the hour, quietly. The log and About say which commit runs | A banner on each update |
+
+## Security and failure modes
+
+- **A forged description** can't point the download elsewhere: the image must be `releases/<commit>/Maxwell.dmg` in the bucket, of the size and SHA-256 it names.
+- **A forged image** fails the signature checks: only the owner's Developer ID, issued by Apple, signs one that passes, and the image must carry Apple's notarization.
+- **Whoever can merge into `main`** publishes a release every Mac takes within the hour. That was already true of every download.
+- **No network, the bucket down, a check fails.** Maxwell logs it and tries again the next hour; nothing changes on the Mac.
+- **The app's folder is not writable** by the Mac's user, or Maxwell runs from its disk image or from where macOS moved a download aside: it logs why and hides the switch.
+- **The new app fails to start.** The new app is in place, and starts at the next login or by hand; the previous one is gone.
+- **A bad release that won't start** can't update itself: the owner downloads the next from getmaxwell.app.
+
+## Rollout
+
+The first release with the updater is installed by hand, from getmaxwell.app. From then on each release replaces it within the hour. To roll back, revert the branch: the release after the revert has no updater and stays until replaced by hand.
+
+## Open questions
+
+- None.

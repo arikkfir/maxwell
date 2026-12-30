@@ -52,6 +52,8 @@ There is no file that lists the releases: the list is the bucket's own, which an
 
 The bucket, its public reading and the grant that lets this repository's delivery write it are made by `kfirs/infra` ([its buckets](https://cobranch.app/kfirs/infra/blob/main/docs/terraform/gcp.mdx)).
 
+An installed release updates itself to the newest within the hour ([updates](./updates.mdx)).
+
 ## Keys
 
 The Mac app is signed with the owner's Developer ID, which Apple issued to him, and the image is notarized, so a Mac opens a download without a warning. macOS ties the permissions its owner gave Maxwell to that identity, so they hold across releases. The companion app is signed with the key the owner's Pixel already knows, so it takes each new one as an update.

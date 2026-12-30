@@ -10,6 +10,9 @@ var targets: [Target] = [
     // The phone's notifications as the companion app sends them, and the owner's rules for them.
     .target(name: "MaxwellNotifications", path: "Sources/MaxwellNotifications"),
     .testTarget(name: "MaxwellNotificationsTests", dependencies: ["MaxwellNotifications"], path: "Tests/MaxwellNotificationsTests"),
+    // What a published release says of itself, which tells the app whether to update.
+    .target(name: "MaxwellUpdates", path: "Sources/MaxwellUpdates"),
+    .testTarget(name: "MaxwellUpdatesTests", dependencies: ["MaxwellUpdates"], path: "Tests/MaxwellUpdatesTests"),
 ]
 // The app needs AppKit, so only a Mac builds it. The repository's test job runs on Linux, where the package is what needs no Mac.
 #if os(macOS)
@@ -20,7 +23,7 @@ targets.append(.target(name: "WebRTCAudio", path: "Sources/WebRTCAudio", linkerS
 targets.append(.target(name: "MaxwellAudio", dependencies: ["WebRTCAudio"], path: "Sources/MaxwellAudio"))
 targets.append(.testTarget(name: "MaxwellAudioTests", dependencies: ["MaxwellAudio"], path: "Tests/MaxwellAudioTests"))
 targets.append(.target(name: "MaxwellExceptions", path: "Sources/MaxwellExceptions"))
-targets.append(.executableTarget(name: "maxwell", dependencies: ["MaxwellWire", "MaxwellAudio", "MaxwellMessages", "MaxwellNotifications", "MaxwellExceptions"], path: "Sources/maxwell"))
+targets.append(.executableTarget(name: "maxwell", dependencies: ["MaxwellWire", "MaxwellAudio", "MaxwellMessages", "MaxwellNotifications", "MaxwellExceptions", "MaxwellUpdates"], path: "Sources/maxwell"))
 targets.append(.testTarget(name: "MaxwellTests", dependencies: ["maxwell", "MaxwellMessages"], path: "Tests/MaxwellTests"))
 #endif
 

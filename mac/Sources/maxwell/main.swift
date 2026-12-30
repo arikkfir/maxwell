@@ -621,11 +621,15 @@ private func run() throws {
         },
         onQuit: quit)
     let mediaPause = MediaPause()
+    let updater = Updater(onRestart: quit)
+    menuBar.addSetting(updater.menuItem)
+    updater.start()
     phone.onCallState = { callState, ringingNumber in
         DispatchQueue.main.async {
             // The menu bar first: it asks how long ago the owner touched the Mac, before a key is pressed for the call.
             menuBar.show(callState, ringingNumber: ringingNumber)
             mediaPause.callInProgress = callState != .idle
+            updater.callInProgress = callState != .idle
             dialWindow.phoneHasCall = callState != .idle
             if callHistoryWindow.phoneHasCall && callState == .idle {
                 queue.asyncAfter(deadline: .now() + callLogDelaySeconds) { phone.requestCallRecords() }
@@ -682,6 +686,7 @@ private func run() throws {
         DispatchQueue.main.async {
             if !connected {
                 mediaPause.callInProgress = false
+                updater.callInProgress = false
             }
             menuBar.showPhone(connected: connected)
             dialWindow.phoneConnected = connected
@@ -718,7 +723,7 @@ private func run() throws {
     offerOpensAtLoginOnce()
     queue.async { phone.connect() }
     // Held to the end of the run: the Apple event manager does not retain its handler.
-    withExtendedLifetime((phoneLinks, stopSources, clipboardShare, messagesPart, startupPermissions, phoneNotifications)) {
+    withExtendedLifetime((phoneLinks, stopSources, clipboardShare, messagesPart, startupPermissions, phoneNotifications, updater)) {
         application.run()
     }
 }
