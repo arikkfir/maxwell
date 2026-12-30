@@ -1,46 +1,38 @@
 import Foundation
-import SpeexDSP
+import WebRTCAudio
 
 /// EchoCanceller removes from the microphone's frames the far end's voice that the speakers
-/// played into it. It runs after Apple's voice processing, which leaves an echo behind when the
-/// output adds delay it does not report, as speakers behind a monitor do. It learns the echo's
-/// delay and colour by itself, so it works with any speakers and microphone. AudioBridge feeds
-/// it each frame it plays and each frame it sends, both at the call's sample rate.
+/// played into it, with WebRTC's echo canceller (AEC3) on the raw microphone. Apple's voice
+/// processing left an audible echo on some speakers, and a second canceller after it could not
+/// learn what it left (KFIRS-896). AEC3 finds the echo's delay itself, so it works with any
+/// speakers and microphone. AudioBridge feeds it each frame it plays and each frame it sends,
+/// both at the call's sample rate.
 public final class EchoCanceller {
-    // The echo can come this late after Maxwell hands a frame to the speakers: the play queue,
-    // the output device and the room together.
-    private static let tailMillis = 500
     // Played frames waiting for the microphone, which delivers 32 ms at a time. Kept short, so
     // that each played frame reaches the canceller before its echo does.
     private static let waitingPlayedFrameLimit = 4
 
     private let frameSampleCount: Int
-    private let echoState: OpaquePointer
-    private let preprocessState: OpaquePointer
+    // WebRTC takes 10 ms at a time.
+    private let chunkSampleCount: Int
+    private let state: OpaquePointer
     private let lock = NSLock()
     // Guarded by lock: notePlayed and cancel run on different threads.
     private var waitingPlayedSamples = [Int16]()
     // Used by cancel alone.
     private var meter = EchoMeter()
 
-    public init(sampleRate: Int, frameSampleCount: Int) {
+    /// A canceller for frames of frameSampleCount samples, a whole number of 10 ms; nil when WebRTC refuses.
+    public init?(sampleRate: Int, frameSampleCount: Int) {
+        let chunkSampleCount = sampleRate / 100
+        guard frameSampleCount % chunkSampleCount == 0, let state = maxwell_webrtc_create(Int32(sampleRate)) else { return nil }
         self.frameSampleCount = frameSampleCount
-        echoState = speex_echo_state_init(Int32(frameSampleCount), Int32(sampleRate * Self.tailMillis / 1000))
-        var rate = Int32(sampleRate)
-        speex_echo_ctl(echoState, SPEEX_ECHO_SET_SAMPLING_RATE, &rate)
-        preprocessState = speex_preprocess_state_init(Int32(frameSampleCount), Int32(sampleRate))
-        // Apple's voice processing already removes noise; this stage only suppresses the echo the filter leaves.
-        // Its denoiser stays on with no noise to take away: turned off, it would switch the echo suppression off too.
-        var off: Int32 = 0
-        speex_preprocess_ctl(preprocessState, SPEEX_PREPROCESS_SET_NOISE_SUPPRESS, &off)
-        speex_preprocess_ctl(preprocessState, SPEEX_PREPROCESS_SET_AGC, &off)
-        speex_preprocess_ctl(preprocessState, SPEEX_PREPROCESS_SET_DEREVERB, &off)
-        speex_preprocess_ctl(preprocessState, SPEEX_PREPROCESS_SET_ECHO_STATE, UnsafeMutableRawPointer(echoState))
+        self.chunkSampleCount = chunkSampleCount
+        self.state = state
     }
 
     deinit {
-        speex_preprocess_state_destroy(preprocessState)
-        speex_echo_state_destroy(echoState)
+        maxwell_webrtc_destroy(state)
     }
 
     /// Notes a frame of the far end as the speakers play it. Any thread.
@@ -59,9 +51,14 @@ public final class EchoCanceller {
     public func cancel(_ microphoneFrame: [Int16], measured: Bool = true) -> [Int16] {
         guard microphoneFrame.count == frameSampleCount else { return microphoneFrame }
         let playedFrame = takePlayedFrame()
-        var outputFrame = [Int16](repeating: 0, count: frameSampleCount)
-        speex_echo_cancellation(echoState, microphoneFrame, playedFrame, &outputFrame)
-        speex_preprocess_run(preprocessState, &outputFrame)
+        // WebRTC may filter what it is given in place, and the meter wants what played.
+        var referenceFrame = playedFrame
+        var outputFrame = microphoneFrame
+        // Each 10 ms of the far end goes in before the 10 ms of the microphone that may hold its echo.
+        for chunkStart in stride(from: 0, to: frameSampleCount, by: chunkSampleCount) {
+            referenceFrame.withUnsafeMutableBufferPointer { _ = maxwell_webrtc_play(state, $0.baseAddress! + chunkStart) }
+            outputFrame.withUnsafeMutableBufferPointer { _ = maxwell_webrtc_capture(state, $0.baseAddress! + chunkStart) }
+        }
         if measured {
             meter.add(played: playedFrame, microphone: microphoneFrame, sent: outputFrame)
         }

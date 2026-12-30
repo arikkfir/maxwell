@@ -21,6 +21,7 @@ keychain_path="$HOME/Library/Keychains/login.keychain-db"
 work_path=$(mktemp -d)
 trap 'rm -rf "$work_path"' EXIT
 
+mac/webrtc/build.sh
 swift test --package-path mac
 
 # Every release is signed with the owner's Developer ID and notarized by Apple, so that a Mac opens it without a

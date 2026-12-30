@@ -6,7 +6,7 @@ final class EchoCancellerTests: XCTestCase {
     private let frameSampleCount = 320
 
     // A room that returns the speakers 200 ms late, a little softer, with two reflections:
-    // the kind of echo Apple's voice processing left on speakers behind a monitor.
+    // quieter and later than the echo the echo check measured on the HECATE and the DELL.
     private func echo(of played: [Int16], at index: Int) -> Double {
         let taps: [(delay: Int, gain: Double)] = [(3200, 0.5), (3280, 0.2), (3500, -0.1)]
         return taps.reduce(0) { sum, tap in
@@ -20,7 +20,7 @@ final class EchoCancellerTests: XCTestCase {
     }
 
     func testTheFarEndsEchoIsRemovedOnceTheCancellerHasLearnedTheRoom() {
-        let canceller = EchoCanceller(sampleRate: sampleRate, frameSampleCount: frameSampleCount)
+        let canceller = EchoCanceller(sampleRate: sampleRate, frameSampleCount: frameSampleCount)!
         let frameCount = 15 * sampleRate / frameSampleCount
         let played = noise(count: frameCount * frameSampleCount, amplitude: 8000, seed: 1)
         var meter = EchoMeter()
@@ -39,7 +39,7 @@ final class EchoCancellerTests: XCTestCase {
     }
 
     func testTheOwnersVoicePassesWhileTheFarEndIsSilent() {
-        let canceller = EchoCanceller(sampleRate: sampleRate, frameSampleCount: frameSampleCount)
+        let canceller = EchoCanceller(sampleRate: sampleRate, frameSampleCount: frameSampleCount)!
         let frameCount = 3 * sampleRate / frameSampleCount
         let voice = noise(count: frameCount * frameSampleCount, amplitude: 8000, seed: 2)
         var voiceEnergy = 0.0
