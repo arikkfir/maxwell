@@ -47,6 +47,20 @@ for size in 16 32 128 256 512; do
   sips -z "$double_size" "$double_size" mac/icon/maxwell-icon.png --out "$iconset_path/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$iconset_path" -o "$app_path/Contents/Resources/Maxwell.icns"
+# The same icon in layers, mac/icon/Maxwell.icon, which macOS 26 and later tint, darken or clear with the Dock's style:
+# a flat icon shows there as a plain square. Only Xcode 26 and later compile it; any other build keeps the flat icon,
+# and names no icon asset, which macOS would prefer to the flat one. ci.sh fails a release without the layers.
+actool_path=$(xcrun --find actool 2>/dev/null || true)
+if [ -z "$actool_path" ]; then
+  echo "No actool, which comes with Xcode: the app carries only the flat icon." >&2
+elif "$actool_path" mac/icon/Maxwell.icon --compile "$app_path/Contents/Resources" --platform macosx \
+  --minimum-deployment-target 14.4 --app-icon Maxwell --output-partial-info-plist mac/.build/icon-info.plist \
+  --target-device mac >mac/.build/actool.log 2>&1; then
+  /usr/libexec/PlistBuddy -c "Add :CFBundleIconName string Maxwell" "$app_path/Contents/Info.plist"
+else
+  echo "actool could not compile mac/icon/Maxwell.icon (it needs Xcode 26 or later): the app carries only the flat icon." >&2
+  cat mac/.build/actool.log >&2
+fi
 # The About window names the commit the app was built from, by its first seven characters, as Git abbreviates it.
 /usr/libexec/PlistBuddy -c "Add :MaxwellCommit string $(printf '%s' "$commit" | cut -c1-7)" "$app_path/Contents/Info.plist"
 mac/sign.sh "$app_path"
