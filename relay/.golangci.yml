@@ -1,0 +1,72 @@
+# golangci-lint v2, run by job relay. The linters are the house rules' (https://docs.dev.kfirs.com/CONTRIBUTING.md, "Go")
+# on top of golangci-lint's standard set.
+version: "2"
+linters:
+  default: standard
+  enable:
+    - contextcheck
+    - depguard
+    - funlen
+    - gocognit
+    - revive
+    - sloglint
+    - spancheck
+    - wrapcheck
+  settings:
+    # Dependencies point inward: the domains never import what serves them, or what they reach the outside through.
+    depguard:
+      rules:
+        domains:
+          files: ["**/internal/accounts/*.go", "**/internal/tunnel/*.go", "!$test"]
+          deny:
+            - pkg: cobranch.app/kfirs/maxwell/relay/internal/web
+              desc: the domains know no HTTP
+            - pkg: cobranch.app/kfirs/maxwell/relay/internal/google
+              desc: accounts reaches Google through IdentityProvider
+            - pkg: cobranch.app/kfirs/maxwell/relay/internal/clientdocs
+              desc: accounts reads clients' documents through ClientDocuments
+    funlen:
+      lines: 60
+      statements: -1
+    gocognit:
+      min-complexity: 20
+    # revive's default rules, plus use-any.
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: empty-block
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: exported
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: package-comments
+        - name: range
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: unreachable-code
+        - name: unused-parameter
+        - name: use-any
+        - name: var-declaration
+        - name: var-naming
+    sloglint:
+      context: all
+    wrapcheck:
+      # InTransaction's error says what the transaction was for.
+      ignore-package-globs: [cobranch.app/kfirs/maxwell/relay/internal/database]
+  exclusions:
+    rules:
+      # A test's scenario reads top to bottom, and its errors go to the test.
+      - path: _test\.go$
+        linters: [funlen, gocognit, wrapcheck, contextcheck]
+formatters:
+  enable:
+    - gofmt
