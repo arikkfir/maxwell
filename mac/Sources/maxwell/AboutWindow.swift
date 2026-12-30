@@ -90,7 +90,7 @@ final class AboutWindow: NSObject {
         window.setContentSize(NSSize(width: 340, height: content.fittingSize.height))
     }
 
-    /// Opens the window in front. Maxwell has no Dock icon, so it activates itself.
+    /// Opens the window in front. A click in the menu bar does not make Maxwell the active app, so it activates itself.
     func show() {
         window.center()
         NSApplication.shared.activate(ignoringOtherApps: true)

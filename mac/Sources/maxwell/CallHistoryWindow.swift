@@ -84,8 +84,8 @@ final class CallHistoryWindow: NSObject, NSTableViewDataSource, NSTableViewDeleg
         reloadRows()
     }
 
-    /// Opens the window in front, on all calls or on the missed ones alone. Maxwell has no Dock
-    /// icon, so it activates itself.
+    /// Opens the window in front, on all calls or on the missed ones alone. A click in the menu
+    /// bar does not make Maxwell the active app, so it activates itself.
     func show(missedCallsOnly: Bool) {
         shownCallsControl.selectedSegment = missedCallsOnly ? Self.missedCallsSegment : 0
         reloadRows()

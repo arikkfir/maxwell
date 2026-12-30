@@ -2,8 +2,8 @@ import AppKit
 import MaxwellMessages
 import SwiftUI
 
-/// MessagesWindow is the window that MessagesView fills. While it is open Maxwell is an app like others, with a Dock icon
-/// and a place in the app switcher, since the owner comes and goes between it and other apps.
+/// MessagesWindow is the window that MessagesView fills. It activates Maxwell, which has a Dock icon and a place in the
+/// app switcher, since the owner comes and goes between it and other apps.
 @MainActor
 final class MessagesWindow: NSObject, NSWindowDelegate {
     private let window: NSWindow
@@ -27,7 +27,6 @@ final class MessagesWindow: NSObject, NSWindowDelegate {
     }
 
     func show() {
-        NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
@@ -38,9 +37,5 @@ final class MessagesWindow: NSObject, NSWindowDelegate {
 
     func windowDidResignKey(_ notification: Notification) {
         model.isWindowSeen = false
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
     }
 }
