@@ -5,8 +5,9 @@ notifications, a shared clipboard, and phone calls on the Mac.
 
 **[Get Maxwell at getmaxwell.app](https://getmaxwell.app)**: a disk image, signed and notarized, with the steps to
 connect the Pixel. It needs a Pixel with Android 13 or later, and a Mac with Apple silicon and macOS 14.4 or later. It
-was tested on a Pixel 11 Pro XL with Android 17 and a MacBook Pro with macOS 27. Calls and the clipboard work today;
-notifications haven't been started. To build it yourself, see [Building from source](#building-from-source).
+was tested on a Pixel 11 Pro XL with Android 17 and a MacBook Pro with macOS 27. Calls and the clipboard work today,
+messages are new and still being tested, and notifications haven't been started. To build it yourself, see
+[Building from source](#building-from-source).
 
 The plan, and what works so far: [docs/maxwell/designs/plan.mdx](docs/maxwell/designs/plan.mdx).
 
@@ -52,5 +53,6 @@ goes against Google's terms, and the window says so before it connects ([design]
 ## Licence
 
 Maxwell is copyright © 2026 [Arik Kfir](https://arikkfir.dev) ([KFIRS](https://kfirs.com)), and free software under the
-[GNU Affero General Public License, version 3](LICENSE): whoever ships a changed Maxwell, or lets others use one over a
-network, shares its source under the same licence, and keeps the author's attribution in [`NOTICE`](NOTICE).
+[GNU Affero General Public License, version 3](LICENSE). Whoever passes on Maxwell, or a work based on it, keeps the
+author's attribution in [`NOTICE`](NOTICE). Whoever ships a changed Maxwell, or lets others use one over a network,
+shares its source under the same licence.
