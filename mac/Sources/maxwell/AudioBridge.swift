@@ -9,10 +9,9 @@ struct AudioBridgeError: Error, CustomStringConvertible {
 }
 
 /// AudioBridge is one call's audio on the Mac: it plays the far end's frames on the speakers
-/// and turns the microphone into frames for the call. It runs both through Apple's voice
-/// processing, and the microphone then through Maxwell's own echo canceller, so the far end does
-/// not hear itself echoed from the speakers. main creates one per call, which keeps the
-/// microphone off between calls.
+/// and turns the microphone into frames for the call. It runs the microphone through WebRTC's
+/// echo canceller, so the far end does not hear itself echoed from the speakers. main creates one
+/// per call, which keeps the microphone off between calls.
 final class AudioBridge {
     // Frames waiting to play are delay the far end's voice arrives with, so the queue is kept
     // short, yet long enough for the bursts that Wi-Fi delivers them in: 160 ms.
@@ -70,40 +69,24 @@ final class AudioBridge {
         return (name(kAudioHardwarePropertyDefaultOutputDevice), name(kAudioHardwarePropertyDefaultInputDevice))
     }
 
-    /// Starts the call's audio. wanted says whether the call still waits for it, and is asked before the second try.
-    func start(wanted: () -> Bool) throws {
+    /// Starts the call's audio.
+    func start() throws {
         // Echo cancelling may be what delays the far end's voice; this runs a call without it, to compare.
         if ProcessInfo.processInfo.environment["MAXWELL_ECHO_CANCELLING"] == "off" {
             log("Echo cancellation is off, as MAXWELL_ECHO_CANCELLING asks.")
-            try startEngine(voiceProcessing: false)
+            try startEngine()
             return
         }
-        // Apple's canceller leaves an echo when the output adds delay it does not report, as speakers behind a monitor do.
-        echoCanceller = EchoCanceller(sampleRate: Int(wireFormat.sampleRate), frameSampleCount: frameByteCount / 2)
-        do {
-            try startEngine(voiceProcessing: true)
-        } catch {
-            stop()
-            guard wanted() else {
-                throw AudioBridgeError(description: "given up after voice processing would not start (\(error))")
-            }
-            log("Apple's voice processing is off: it would not start with these audio devices (\(error)). Maxwell's own echo canceller still runs.")
-            engine = AVAudioEngine()
-            player = AVAudioPlayerNode()
-            try startEngine(voiceProcessing: false)
+        // WebRTC's canceller on the raw microphone, in place of Apple's voice processing, which left an audible echo on
+        // some speakers (KFIRS-896).
+        guard let echoCanceller = EchoCanceller(sampleRate: Int(wireFormat.sampleRate), frameSampleCount: frameByteCount / 2) else {
+            throw AudioBridgeError(description: "WebRTC's echo canceller would not start")
         }
+        self.echoCanceller = echoCanceller
+        try startEngine()
     }
 
-    private func startEngine(voiceProcessing: Bool) throws {
-        // The main mixer must exist before voice processing changes the output's format, or the
-        // output unit fails to initialize (-10875).
-        _ = engine.mainMixerNode
-        if voiceProcessing {
-            try engine.inputNode.setVoiceProcessingEnabled(true)
-            // Voice processing lowers everything else the Mac plays; keep that to the minimum.
-            engine.inputNode.voiceProcessingOtherAudioDuckingConfiguration =
-                AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
-        }
+    private func startEngine() throws {
         engine.attach(player)
         playerAttached = true
         engine.connect(player, to: engine.mainMixerNode, format: playFormat)
@@ -118,7 +101,7 @@ final class AudioBridge {
         // end hears as delay. The sink gets each few milliseconds as the hardware delivers them.
         let sampleStride = microphoneFormat.isInterleaved ? Int(microphoneFormat.channelCount) : 1
         let sinkNode = AVAudioSinkNode { [weak self] _, frameCount, audioBufferList in
-            // The first channel is the voice, after echo cancelling when that is on.
+            // The first channel is the voice.
             guard let self, let samples = audioBufferList.pointee.mBuffers.mData?.assumingMemoryBound(to: Float.self) else {
                 return noErr
             }

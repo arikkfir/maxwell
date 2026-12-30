@@ -10,17 +10,18 @@ var targets: [Target] = [
     // The phone's notifications as the companion app sends them, and the owner's rules for them.
     .target(name: "MaxwellNotifications", path: "Sources/MaxwellNotifications"),
     .testTarget(name: "MaxwellNotificationsTests", dependencies: ["MaxwellNotifications"], path: "Tests/MaxwellNotificationsTests"),
-    // SpeexDSP's echo canceller, which removes the echo that Apple's voice processing leaves behind.
-    .target(name: "SpeexDSP", path: "Sources/SpeexDSP", exclude: ["COPYING", "README.md"],
-            cSettings: [.define("FLOATING_POINT"), .define("USE_KISS_FFT"), .define("EXPORT", to: "")]),
-    .target(name: "MaxwellAudio", dependencies: ["SpeexDSP"], path: "Sources/MaxwellAudio"),
-    .testTarget(name: "MaxwellAudioTests", dependencies: ["MaxwellAudio"], path: "Tests/MaxwellAudioTests"),
     // What a published release says of itself, which tells the app whether to update.
     .target(name: "MaxwellUpdates", path: "Sources/MaxwellUpdates"),
     .testTarget(name: "MaxwellUpdatesTests", dependencies: ["MaxwellUpdates"], path: "Tests/MaxwellUpdatesTests"),
 ]
 // The app needs AppKit, so only a Mac builds it. The repository's test job runs on Linux, where the package is what needs no Mac.
 #if os(macOS)
+// WebRTC's echo canceller, which mac/webrtc/build.sh builds into .build/webrtc before Swift builds.
+targets.append(.target(name: "WebRTCAudio", path: "Sources/WebRTCAudio", linkerSettings: [
+    .unsafeFlags(["-L\(Context.packageDirectory)/.build/webrtc"]), .linkedLibrary("maxwell-webrtc"), .linkedLibrary("c++"),
+]))
+targets.append(.target(name: "MaxwellAudio", dependencies: ["WebRTCAudio"], path: "Sources/MaxwellAudio"))
+targets.append(.testTarget(name: "MaxwellAudioTests", dependencies: ["MaxwellAudio"], path: "Tests/MaxwellAudioTests"))
 targets.append(.target(name: "MaxwellExceptions", path: "Sources/MaxwellExceptions"))
 targets.append(.executableTarget(name: "maxwell", dependencies: ["MaxwellWire", "MaxwellAudio", "MaxwellMessages", "MaxwellNotifications", "MaxwellExceptions", "MaxwellUpdates"], path: "Sources/maxwell"))
 targets.append(.testTarget(name: "MaxwellTests", dependencies: ["maxwell", "MaxwellMessages"], path: "Tests/MaxwellTests"))

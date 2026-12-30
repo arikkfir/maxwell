@@ -238,8 +238,7 @@ private final class Session {
                 let bridge = try AudioBridge(sampleRate: sampleRate, frameMillis: frameMillis) { [weak self] frame in
                     self?.link?.sendUplinkFrame(frame)
                 }
-                // A start the call no longer waits for stops before its second try, which a stuck device holds as long as the first.
-                try bridge.start(wanted: { queue.sync { self?.awaitedAudioStartNumber == audioStartNumber } })
+                try bridge.start()
                 return bridge
             }
             queue.async {

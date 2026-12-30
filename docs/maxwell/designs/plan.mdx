@@ -104,7 +104,7 @@ Also in place: `./install.sh` rebuilds both halves and installs an app that open
 | Gap | State | Where |
 |-----|-------|-------|
 | Every branch is built and tested before it merges, the Mac app on a rented Mac, and every merge publishes a disk image ([design](./releases.mdx)). The image is signed with the owner's Developer ID and notarized by Apple, so a Mac opens it without a warning | 🟢 Closed | [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850), [KFIRS-876](https://cobranch.app/kfirs/issues/KFIRS-876), [KFIRS-879](https://cobranch.app/kfirs/issues/KFIRS-879) |
-| The far end can hear itself echo. A person the owner called reported it, and on USB speakers the log shows 1 to 2 dB removed after Apple's voice processing | 🔴 Open, next | [KFIRS-896](https://cobranch.app/kfirs/issues/KFIRS-896) |
+| The far end can hear itself echo. A person the owner called reported it; the echo check found Apple's voice processing audible on the HECATE, and WebRTC's canceller removing it on both speakers ([design](./calls.mdx)) | 🟡 WebRTC's canceller built, the owner's test left | [KFIRS-896](https://cobranch.app/kfirs/issues/KFIRS-896) |
 | The messages window passed the owner's test; Hebrew and a dropped file in the release of `c62e019`, the sign-in code banner, sleep and wake, a week of texting and disconnecting are left to check | 🟢 Tested, checks left | [KFIRS-882](https://cobranch.app/kfirs/issues/KFIRS-882) |
 | The far end arrives about half a second late, in both directions | 🔴 Accepted for now | [KFIRS-837](https://cobranch.app/kfirs/issues/KFIRS-837) |
 | WhatsApp and Meet calls are left alone: they stay on the Pixel, and Maxwell does not carry them | 🔴 Set aside | [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836) |
@@ -177,5 +177,4 @@ Of these, only SMS and RCS is built: pairing and the window passed the owner's t
 
 ## Open questions
 
-- Which echo canceller removes the far end's voice on the owner's speakers: Apple's alone, Apple's with SpeexDSP, or WebRTC's?
 - Can WhatsApp calls be carried the same way as cellular ones?
