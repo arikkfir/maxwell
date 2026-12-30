@@ -74,3 +74,14 @@ final class ClipTests: XCTestCase {
         XCTAssertEqual(Array(Wire.shareClipboard(false)), [24, 0, 1, 0])
     }
 }
+
+final class NotificationWireTests: XCTestCase {
+    func testANotificationChunkAsTheAgentWritesIt() {
+        var parser = Wire.Parser()
+        XCTAssertEqual(parser.append(Data([25, 0, 3, 1, 0x7b, 0x7d])), [.notificationChunk(last: true, bytes: Data("{}".utf8))])
+    }
+
+    func testARequestIsOneMessage() {
+        XCTAssertEqual(Array(Wire.notificationRequest(Data("{}".utf8))), [26, 0, 2, 0x7b, 0x7d])
+    }
+}

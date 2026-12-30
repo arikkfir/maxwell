@@ -41,6 +41,11 @@ final class MessagesPart: NSObject {
         NSApp.mainMenu = MessagesMenu.make(target: self, disconnectAction: #selector(disconnect))
     }
 
+    /// Whether the Pixel's texts reach the Mac now, which shows them itself.
+    var isConnected: Bool {
+        model.connection.state == .connected
+    }
+
     func start() {
         (startTime, lastLogLine) = (Date.now, "")
         do {

@@ -68,6 +68,7 @@ final class Companion {
             // call companion. Either is enough, so one that fails does not stop the other.
             allow("manage ongoing calls", "appops", "set", PACKAGE_NAME, "MANAGE_ONGOING_CALLS", "allow");
             allow("be a call companion", "telecom", "add-or-remove-call-companion-app", PACKAGE_NAME, "1");
+            Notifications.allow();
         } catch (IOException | RuntimeException e) {
             log("Could not set up the companion app, so the keypad will not work: " + describe(e));
         } catch (InterruptedException e) {
@@ -109,7 +110,7 @@ final class Companion {
         return "";
     }
 
-    private static void allow(String permissionName, String... command) throws InterruptedException {
+    static void allow(String permissionName, String... command) throws InterruptedException {
         try {
             log("The companion app may " + permissionName + ". " + String.join(" ", run(command)));
         } catch (IOException e) {

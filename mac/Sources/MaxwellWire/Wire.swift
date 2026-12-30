@@ -3,7 +3,7 @@ import Foundation
 /// Wire is the Mac's side of the byte format it shares with the agent on the Pixel: messages
 /// of a one-byte type, a two-byte big-endian length and a body. It is apart from the socket so
 /// that tests can check it byte for byte against the agent's Wire.java. The design page
-/// docs/maxwell/designs/calls.mdx lists the messages, and clipboard.mdx the two that carry copies.
+/// docs/maxwell/designs/calls.mdx lists the messages, clipboard.mdx the two that carry copies, and notifications.mdx the two of notifications.
 public enum Wire {
     public enum Message: Equatable {
         case hello(protocolVersion: UInt8, sampleRate: UInt32)
@@ -17,6 +17,8 @@ public enum Wire {
         case callRecordsEnd
         case calls([PhoneCall])
         case clipChunk(Clip.Chunk)
+        /// A chunk of one of the phone's notification events, a line of JSON.
+        case notificationChunk(last: Bool, bytes: Data)
     }
 
     /// What the Mac may ask of the phone's calls when it has more than one. The numbers are the
@@ -39,7 +41,7 @@ public enum Wire {
         case active = 2
     }
 
-    public static let protocolVersion: UInt8 = 11
+    public static let protocolVersion: UInt8 = 12
     static let typeHello: UInt8 = 1
     static let typeCallStarted: UInt8 = 2
     static let typeCallEnded: UInt8 = 3
@@ -64,6 +66,9 @@ public enum Wire {
     static let typeCallRequest: UInt8 = 22
     static let typeClipChunk: UInt8 = 23
     static let typeShareClipboard: UInt8 = 24
+    static let typeNotificationEvent: UInt8 = 25
+    static let typeNotificationRequest: UInt8 = 26
+    static let chunkFlagLast: UInt8 = 1
     static let clipChunkHeaderByteCount = 2
     static let clipFlagLast: UInt8 = 1
     static let clipFlagConcealed: UInt8 = 2
@@ -119,6 +124,12 @@ public enum Wire {
     /// Tells the agent whether copies cross. It sends none, and takes none, until told so on each connection.
     public static func shareClipboard(_ shared: Bool) -> Data {
         encode(type: typeShareClipboard, body: Data([shared ? 1 : 0]))
+    }
+
+    /// The message that asks something of one of the phone's notifications, a line of JSON that
+    /// docs/maxwell/designs/notifications.mdx describes. A request always fits in one message.
+    public static func notificationRequest(_ json: Data) -> Data {
+        encode(type: typeNotificationRequest, body: json)
     }
 
     /// The message that says the Mac is still there, which the agent expects every few seconds.
@@ -225,6 +236,8 @@ public enum Wire {
                             last: body[0] & Wire.clipFlagLast != 0,
                             bytes: Data(body[Wire.clipChunkHeaderByteCount...]))))
                     }
+                case Wire.typeNotificationEvent where !body.isEmpty:
+                    messages.append(.notificationChunk(last: body[0] & Wire.chunkFlagLast != 0, bytes: Data(body.dropFirst())))
                 default:
                     break
                 }

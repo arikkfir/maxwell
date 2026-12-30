@@ -1,0 +1,104 @@
+---
+title: The Pixel's notifications on the Mac
+description: Every notification the Pixel posts shows in the Mac's Notification Center, through the owner's rules, with Reply, the app's buttons and Ask Claude Duet, and silently while the owner is away.
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge text="Agreed by the owner, not yet tried on the devices" variant="caution" /> · [KFIRS-981](https://cobranch.app/kfirs/issues/KFIRS-981)
+
+The owner works at the Mac with the Pixel beside it, and every notification means reaching for the phone. Maxwell brings the phone's notifications into the Mac's own Notification Center, where they group, stay in its history and take a reply, and keeps the Mac quiet while the owner is away from it. The owner agreed this design on 2026-12-30, on [its visual page](https://claude.ai/artifact/DxpG6EjxhNFSoAWejEF8f4), which previews this one.
+
+```mermaid
+flowchart LR
+  subgraph pixel["Pixel"]
+    apps["Apps post"]
+    relay["NotificationRelay<br/>companion's listener"]
+    presence["Presence<br/>screen, steps, Bluetooth signal"]
+    provider["NotificationsProvider"]
+    agent["Agent<br/>shell user"]
+    apps --> relay
+    relay -->|"queues events"| provider
+    presence -->|"queues events"| provider
+    agent -->|"call wait, act"| provider
+  end
+  subgraph mac["Mac"]
+    notifications["PhoneNotifications"]
+    rules["NotificationRules"]
+    away["AwayWatch"]
+    center["Notification Center"]
+    notifications --> rules
+    away --> rules
+    notifications --> center
+  end
+  agent <-->|"events and requests, over adb"| notifications
+  presence -.->|"Bluetooth signal, listened to only"| away
+```
+
+## The design
+
+| Part | What it does |
+|------|--------------|
+| `NotificationRelay` in the companion app | Android's notification listener: it hears every notification posted and removed, and does what the Mac asks of one: reply, press one of its buttons, clear it, or open it |
+| `NotificationEvents` in the companion app | Turns a notification into a line of JSON and queues it. Leaves out status rather than news: ongoing notifications (music, navigation, uploads, timers), bundle summaries, and the companion's own |
+| `Presence` in the companion app | Says whether the screen is on and unlocked and whether the owner walks (step detector), and sends a small Bluetooth signal that carries a random number of this phone's |
+| `NotificationsProvider` in the companion app | Where the agent waits for events and passes requests. Only a caller that may inject input reaches it |
+| `Notifications` in the agent | Waits at the provider and sends each event to the Mac; passes the Mac's requests back. Grants the companion what it needs, as the shell user |
+| `MaxwellNotifications` on the Mac | The events, the owner's rules and what decides each notification, the sign-in code finder and the request to Claude. Tested on Linux too |
+| `PhoneNotifications` on the Mac | Posts to Notification Center, with actions, pictures and grouping; acts on the owner's picks |
+| `AwayWatch` on the Mac | Whether the owner is away: the Mac locked or asleep, the phone far (its signal's strength), walking, or in hand |
+| `NotificationsWindow` on the Mac | Rules, in order, and Recent, which says why each notification sounded, went silent or was skipped |
+
+- **Reaching the companion**: Android hands notifications only to an app, and lets the shell user connect to no socket of an app. It does let it call an app's provider, so the agent calls the companion's provider in its own process, as the shell's `content` command does, and `wait` answers as soon as events are queued, or with none after 20 seconds.
+- **Permissions, with no tap on the phone**: the agent runs `cmd notification allow_listener`, grants step counting and the Bluetooth signal with `pm grant`, and `appops set … RECEIVE_SENSITIVE_NOTIFICATIONS allow`, without which Android 15 and later hide sign-in codes from listeners.
+- **What reaches the Mac**: everything, but for the notifications Maxwell already shows itself (Google Messages while the Messages window is connected, the phone's calls), those of an app whose Mac app is installed (WhatsApp, Telegram, Signal), and the status that the companion leaves out.
+- **Rules**: an ordered list, first match wins. A rule matches on any of app, Android channel, type (Android's category), sender, conversation or group, words in the text, time and days, and where the owner is. Its outcome is Sound, Silent, Skip or Always sound. Below the rules: away means silent, and a notification that is silent on the phone is silent on the Mac.
+- **Away**: any of the Mac locked or its screens asleep, the phone's signal weaker than −80 dBm on average or unheard for 30 seconds, the owner walking (ten steps in 20 seconds), or the phone in hand (screen on and unlocked). Calls follow it too: [KFIRS-979](https://cobranch.app/kfirs/issues/KFIRS-979).
+- **Updates and snapshots**: a notification keeps Android's key as its identifier, so an update replaces it in place; one that asks to alert once, and the repeat of one the Mac shows, arrive silently. Each connection starts with a snapshot of what the phone shows, after which the Mac removes what the phone cleared meanwhile.
+- **Clearing**: clearing on the phone removes it from the Mac. Clearing on the Mac leaves the phone alone, since the owner keeps the phone's list as things still to do; "Clear on Phone Too" clears both.
+- **Actions**, under a notification's Options: the app's reply as a text field, up to three of its own buttons, "Copy" for a sign-in code, "Ask Claude Duet", "Clear on Phone Too" and "Make a Rule…". A click opens the app's Mac app if it has one, or wakes the phone and opens the notification there, or the app's first screen when Android refuses that.
+- **Ask Claude Duet**: Claude Duet offers no address or Shortcuts action, but opens a file it is given, so the request goes as a small text file: the app, the sender, the text, the buttons, and "please handle this". Without Claude Duet the request goes on the clipboard.
+
+### On the wire
+
+Two messages join the ones that [calls](./calls.mdx) and [copy and paste](./clipboard.mdx) list, and the protocol's version becomes 12.
+
+| Type | Name | Direction | Body |
+|------|------|-----------|------|
+| 25 | notification event | Agent to Mac | A flag (1: the event's last chunk), then up to 32,000 bytes of a line of JSON |
+| 26 | notification request | Mac to agent | A line of JSON: `act` (reply, action, clear or open), `key`, `package`, and `index` and `text` where they apply |
+
+An event's `event` is `posted` (the notification's fields, with its pictures in base64), `removed` (its key), `snapshot` (every key the phone shows), `presence` (`screenOn`, `unlocked`, `walking`, `beacon`) or `unavailable` (Android has not connected the listener).
+
+## Decisions
+
+| Decision | Why | Rejected |
+|----------|-----|----------|
+| Native Notification Center | Grouping, history, Focus and inline reply. The owner chose it | Maxwell's own banners, as for calls, which keep every button in sight but have no history |
+| Apps on the Mac are left out entirely | Their Mac app shows the same notifications, as with WhatsApp's calls. The owner's rule | Skipping them only while their Mac app runs |
+| Everything else shows, silently while away | The Mac's Notification Center stays a full history. The owner's rule | Leaving notifications on the phone while away |
+| Clearing on the Mac stays on the Mac | The owner keeps the phone's notifications as a list of things to do | Clearing both, the first proposal |
+| The companion's provider, called by the agent | The one way between an app and the shell user that Android allows both ways | A socket, which SELinux refuses; polling `dumpsys notification`, which can't act on a notification |
+| A Bluetooth signal the Mac listens to | Tells another room from the desk without pairing or connecting, so the Mac's keyboard and mouse are never touched | Pairing the phone with the Mac; Wi-Fi, which is the same in the kitchen |
+
+## Security and failure modes
+
+- Notifications travel inside the adb connection, which is authenticated and encrypted on Wi-Fi, and only to the Mac that started the agent with this run's token. The provider refuses any caller that may not inject input, which no app from a store may.
+- Sign-in codes cross, so the Mac can offer Copy. Android hides them from listeners unless the agent's grant works.
+- Notification text is never logged, only an app's name and what was asked of it.
+- The phone's Bluetooth signal carries a random number that never changes, which a stranger nearby could recognise. It says nothing else.
+- If Android has not connected the listener, the agent says so once and nothing crosses. If the provider can't be reached, the agent tries again every three seconds.
+- Started from a terminal, `maxwell` has no app bundle and shows no notifications; only Maxwell.app can.
+
+## Rollout
+
+Nothing to do by hand: the Mac pushes the agent and the companion app as before, and the agent grants the permissions. macOS asks once to allow Maxwell's notifications, and once for Bluetooth.
+
+## Tried, and not
+
+Tested in code: the events, the rules and the sign-in code finder (`MaxwellNotificationsTests`). Not yet tried on the devices: all of it, and in particular whether the sign-in code grant works on Android 17, whether Android lets the companion count steps and send its signal in the background, whether a notification's own screen opens from the Mac, and how Claude Duet takes a file.
+
+## Open questions
+
+- Is −80 dBm the right line between the desk and another room in the owner's home?
+- A rule on the Mac's Focus needs an entitlement Apple grants to communication apps; until then, macOS's own Focus settings for Maxwell apply.

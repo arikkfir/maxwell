@@ -3,6 +3,10 @@
     <!-- Either one makes telecom bind the call service during a call. The agent grants them as the shell user. -->
     <uses-permission android:name="android.permission.MANAGE_ONGOING_CALLS" />
     <uses-permission android:name="android.permission.CALL_COMPANION_APP" />
+    <!-- For the Mac's notifications. The agent grants the ones Android asks of the owner, and the one that lets sign-in codes through. -->
+    <uses-permission android:name="android.permission.RECEIVE_SENSITIVE_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <application android:label="Maxwell" android:hasCode="true">
         <service
             android:name=".CallService"
@@ -18,6 +22,21 @@
             android:authorities="app.maxwell.companion.clip"
             android:exported="true"
             android:grantUriPermissions="true"
+            android:permission="android.permission.INJECT_EVENTS" />
+        <!-- The agent switches it on with cmd notification allow_listener. -->
+        <service
+            android:name=".NotificationRelay"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <!-- Where the agent waits for the notifications and asks for their actions. -->
+        <provider
+            android:name=".NotificationsProvider"
+            android:authorities="app.maxwell.companion.notifications"
+            android:exported="true"
             android:permission="android.permission.INJECT_EVENTS" />
     </application>
 </manifest>

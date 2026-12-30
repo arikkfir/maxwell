@@ -1,0 +1,123 @@
+package app.maxwell.agent;
+
+import static app.maxwell.agent.ShellEnvironment.describe;
+import static app.maxwell.agent.ShellEnvironment.log;
+
+import android.content.AttributionSource;
+import android.os.Binder;
+import android.os.Bundle;
+import android.os.IBinder;
+
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Notifications carries the phone's notifications to the Mac and the Mac's requests back.
+ * The companion app's listener holds them, since Android hands notifications only to an app,
+ * and its provider is where the agent waits for them: Android lets the shell user call an
+ * app's provider but connect to none of its sockets. The agent calls it in its own process,
+ * as the shell's content command does, rather than starting that command for each wait.
+ */
+final class Notifications {
+    private static final String AUTHORITY = "app.maxwell.companion.notifications";
+    private static final String LISTENER = "app.maxwell.companion/.NotificationRelay";
+    private static final String PACKAGE_NAME = "app.maxwell.companion";
+    private static final int USER_ID = 0;
+    // After a failed call: the companion may be installing, or Android may not have connected its listener yet.
+    private static final int RETRY_MILLIS = 3000;
+
+    private final IBinder token = new Binder();
+    private Object provider;
+    private Method callMethod;
+
+    /** Lets the companion's listener read notifications, sign-in codes included, and tell where the owner is. */
+    static void allow() throws InterruptedException {
+        Companion.allow("read notifications", "cmd", "notification", "allow_listener", LISTENER);
+        Companion.allow("read sign-in codes", "appops", "set", PACKAGE_NAME, "RECEIVE_SENSITIVE_NOTIFICATIONS", "allow");
+        Companion.allow("count steps", "pm", "grant", PACKAGE_NAME, "android.permission.ACTIVITY_RECOGNITION");
+        Companion.allow("send its Bluetooth signal", "pm", "grant", PACKAGE_NAME, "android.permission.BLUETOOTH_ADVERTISE");
+    }
+
+    /**
+     * Sends the Mac the phone's notifications as they come, after all it shows now, until
+     * reader ends. Each event is a line of JSON, which crosses in chunks.
+     */
+    void share(DataOutputStream output, Thread reader) {
+        boolean snapshotTaken = false;
+        boolean failureLogged = false;
+        try {
+            while (reader.isAlive()) {
+                try {
+                    if (!snapshotTaken) {
+                        call("snapshot", null);
+                        snapshotTaken = true;
+                        log("The companion sends the Mac the phone's notifications.");
+                    }
+                    Bundle answer = call("wait", null);
+                    String[] events = answer == null ? null : answer.getStringArray("events");
+                    if (events != null) {
+                        for (String event : events) {
+                            Wire.writeChunked(output, Wire.TYPE_NOTIFICATION_EVENT, event.getBytes(StandardCharsets.UTF_8));
+                        }
+                    }
+                    failureLogged = false;
+                } catch (ReflectiveOperationException | RuntimeException e) {
+                    forgetProvider();
+                    if (!failureLogged) {
+                        failureLogged = true;
+                        log("Could not reach the companion's notifications, trying again: " + describe(e));
+                    }
+                    Thread.sleep(RETRY_MILLIS);
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (IOException e) {
+            log("Sending the Mac the phone's notifications ended: " + describe(e));
+        }
+    }
+
+    private synchronized void forgetProvider() {
+        provider = null;
+    }
+
+    /** Does what the Mac asked of a notification, a line of JSON, and says whether the companion could. */
+    boolean act(String request) {
+        try {
+            Bundle answer = call("act", request);
+            return answer != null && answer.getBoolean("done");
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            log("Could not pass the Mac's request to the companion: " + describe(e));
+            return false;
+        }
+    }
+
+    // The provider, as the content command gets it: from the activity manager, for a caller that is no app.
+    // Not under the lock while it waits, so that a request of the Mac's goes through meanwhile.
+    private Bundle call(String method, String arg) throws ReflectiveOperationException {
+        Object[] found = provider();
+        AttributionSource caller = new AttributionSource.Builder(ShellEnvironment.SHELL_UID)
+                .setPackageName(ShellEnvironment.SHELL_PACKAGE).build();
+        return (Bundle) ((Method) found[1]).invoke(found[0], caller, AUTHORITY, method, arg, null);
+    }
+
+    private synchronized Object[] provider() throws ReflectiveOperationException {
+        if (provider == null) {
+            Object activityManager = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
+            Method getProvider = activityManager.getClass().getMethod("getContentProviderExternal",
+                    String.class, int.class, IBinder.class, String.class);
+            Object holder = getProvider.invoke(activityManager, AUTHORITY, USER_ID, token, "maxwell");
+            if (holder == null) {
+                throw new IllegalStateException("the phone has no provider " + AUTHORITY);
+            }
+            Field providerField = holder.getClass().getField("provider");
+            provider = providerField.get(holder);
+            callMethod = provider.getClass().getMethod("call", AttributionSource.class, String.class, String.class,
+                    String.class, Bundle.class);
+        }
+        return new Object[] {provider, callMethod};
+    }
+}

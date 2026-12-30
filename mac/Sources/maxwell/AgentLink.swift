@@ -90,6 +90,10 @@ final class AgentLink {
         send(Wire.callRequest(callRequest))
     }
 
+    func sendNotificationRequest(_ json: Data) {
+        send(Wire.notificationRequest(json))
+    }
+
     func sendShareClipboard(_ shared: Bool) {
         send(Wire.shareClipboard(shared))
     }

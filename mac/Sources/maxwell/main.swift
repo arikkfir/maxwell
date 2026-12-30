@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import MaxwellNotifications
 import MaxwellWire
 
 // maxwell: the Mac's side of Maxwell. It sits in the menu bar, shows a call that rings on the
@@ -100,6 +101,9 @@ private final class Session {
     private var receivedContacts = [Contact]()
     private var receivedCallRecords = [CallRecord]()
     private var clipAssembler = Clip.Assembler()
+    private var notificationAssembler = PhoneEvent.Assembler()
+    /// Called on the session's queue with each of the phone's notification events.
+    var onPhoneEvent: ((PhoneEvent) -> Void)?
     /// Whether copies cross, which the agent is told once it has greeted.
     var clipboardShared = false
     /// Called on the session's queue with each copy made on the phone.
@@ -214,6 +218,10 @@ private final class Session {
             if let clip = clipAssembler.append(clipChunk) {
                 onClip?(clip)
             }
+        case .notificationChunk(let last, let bytes):
+            if let event = notificationAssembler.append(last: last, bytes: bytes) {
+                onPhoneEvent?(event)
+            }
         }
     }
 
@@ -322,6 +330,11 @@ private final class Session {
         }
     }
 
+    func requestOfNotification(_ request: NotificationRequest) {
+        log("Asked the phone to \(request.act.rawValue) a notification of \(request.package).")
+        link?.sendNotificationRequest(request.json)
+    }
+
     func sendClip(_ clip: Clip) {
         if greeted, clipboardShared {
             link?.sendClip(clip)
@@ -373,6 +386,7 @@ private final class Phone {
     var onContacts: (([Contact]) -> Void)?
     var onCallRecords: (([CallRecord]) -> Void)?
     var onClip: ((Clip) -> Void)?
+    var onPhoneEvent: ((PhoneEvent) -> Void)?
     /// Whether copies cross, for this session and the ones after it.
     private var clipboardShared = false
     /// Called on the queue with true once the agent has greeted, and with false when it is lost.
@@ -419,6 +433,7 @@ private final class Phone {
             session.onContacts = onContacts
             session.onCallRecords = onCallRecords
             session.onClip = onClip
+            session.onPhoneEvent = onPhoneEvent
             session.clipboardShared = clipboardShared
             session.onGreeted = { [unowned self] in self.onConnected?(true) }
             session.onLost = { [unowned self] reason in
@@ -492,6 +507,10 @@ private final class Phone {
     func shareClipboard(_ shared: Bool) {
         clipboardShared = shared
         session?.shareClipboard(shared)
+    }
+
+    func requestOfNotification(_ request: NotificationRequest) {
+        session?.requestOfNotification(request)
     }
 
     func sendClip(_ clip: Clip) {
@@ -687,10 +706,20 @@ private func run() throws {
     } else {
         log("No Messages: this Maxwell carries no maxwell-messages.")
     }
+    let phoneNotifications = MainActor.assumeIsolated { () -> PhoneNotifications in
+        let phoneNotifications = PhoneNotifications(onRequest: { request in queue.async { phone.requestOfNotification(request) } })
+        phoneNotifications.messagesConnected = { messagesPart?.isConnected ?? false }
+        menuBar.addSetting(phoneNotifications.menuItem)
+        phoneNotifications.start()
+        return phoneNotifications
+    }
+    phone.onPhoneEvent = { event in
+        DispatchQueue.main.async { MainActor.assumeIsolated { phoneNotifications.handle(event) } }
+    }
     offerOpensAtLoginOnce()
     queue.async { phone.connect() }
     // Held to the end of the run: the Apple event manager does not retain its handler.
-    withExtendedLifetime((phoneLinks, stopSources, clipboardShare, messagesPart, startupPermissions)) {
+    withExtendedLifetime((phoneLinks, stopSources, clipboardShare, messagesPart, startupPermissions, phoneNotifications)) {
         application.run()
     }
 }
