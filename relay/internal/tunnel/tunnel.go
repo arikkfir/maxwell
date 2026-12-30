@@ -76,6 +76,8 @@ type line struct {
 	pullCount    int
 	lastPullTime time.Time
 	isSilent     bool
+	// dropCount tells the pulls of the Mac that answers for the account now from those of the ones before.
+	dropCount int
 }
 
 // Service holds a line for each account.
@@ -105,9 +107,9 @@ func (s *Service) Ask(ctx context.Context, accountID uuid.UUID, request Request)
 	if err != nil {
 		return Answer{}, err
 	}
-	defer s.dequeue(accountID, waiting)
 	timer := time.NewTimer(answerTimeout)
 	defer timer.Stop()
+	untakenErr := ErrOffline
 	select {
 	case answer, isAnswered := <-waiting.answer:
 		if isAnswered {
@@ -117,12 +119,12 @@ func (s *Service) Ask(ctx context.Context, accountID uuid.UUID, request Request)
 		s.silence(accountID)
 	case <-s.ended:
 	case <-ctx.Done():
-		return Answer{}, fmt.Errorf("wait for the Mac's answer: %w", ctx.Err())
+		untakenErr = fmt.Errorf("wait for the Mac's answer: %w", ctx.Err())
 	}
-	if s.isTaken(waiting) {
+	if isTaken := s.dequeue(accountID, waiting); isTaken {
 		return Answer{}, ErrUnanswered
 	}
-	return Answer{}, ErrOffline
+	return Answer{}, untakenErr
 }
 
 func (s *Service) enqueue(accountID uuid.UUID, request Request) (*waitingRequest, error) {
@@ -141,32 +143,32 @@ func (s *Service) enqueue(accountID uuid.UUID, request Request) (*waitingRequest
 	return waiting, nil
 }
 
-func (s *Service) dequeue(accountID uuid.UUID, waiting *waitingRequest) {
+// dequeue takes a request back, and answers whether the Mac was faster. From then on the Mac can't take it, so an agent
+// that is told that nothing happened may repeat it.
+func (s *Service) dequeue(accountID uuid.UUID, waiting *waitingRequest) (isTaken bool) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	l := s.lineOf(accountID)
 	l.requests = slices.DeleteFunc(l.requests, func(r *waitingRequest) bool { return r == waiting })
-}
-
-func (s *Service) isTaken(waiting *waitingRequest) bool {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
 	return waiting.isTaken
 }
 
 // Next answers the account's next request to its Mac, which takes it, or false when none came within PullTimeout. A
-// context that ends before is the Mac's own doing: it quit, or went to sleep.
+// context that ends before is the Mac's own doing: it quit, or went to sleep. Drop ends it too.
 func (s *Service) Next(ctx context.Context, accountID uuid.UUID) (_ Request, isFound bool) {
 	_, end := telemetry.StartSpan(ctx, tracer, "tunnel.Next", telemetry.OfAccount(accountID))
 	defer end(nil)
-	s.startPull(accountID)
+	dropCount := s.startPull(accountID)
 	defer func() { s.endPull(accountID, ctx.Err() != nil) }()
 	timer := time.NewTimer(PullTimeout)
 	defer timer.Stop()
 	for {
-		request, change, isFound := s.take(accountID)
-		if isFound {
-			return request, true
+		request, change := s.take(accountID, dropCount)
+		if request != nil {
+			return *request, true
+		}
+		if change == nil {
+			return Request{}, false
 		}
 		select {
 		case <-change:
@@ -180,11 +182,12 @@ func (s *Service) Next(ctx context.Context, accountID uuid.UUID) (_ Request, isF
 	}
 }
 
-func (s *Service) startPull(accountID uuid.UUID) {
+func (s *Service) startPull(accountID uuid.UUID) (dropCount int) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	l := s.lineOf(accountID)
 	l.pullCount, l.isSilent = l.pullCount+1, false
+	return l.dropCount
 }
 
 // endPull notes that a pull ended. A Mac that closed its only one left. With another open it only changed networks, and the
@@ -199,18 +202,22 @@ func (s *Service) endPull(accountID uuid.UUID, isClosed bool) {
 	}
 }
 
-// take answers the first request that the Mac hasn't taken, or what tells of a change.
-func (s *Service) take(accountID uuid.UUID) (Request, <-chan struct{}, bool) {
+// take answers the first request that the Mac hasn't taken, or what tells of a change, or neither to a pull from before
+// the last Drop.
+func (s *Service) take(accountID uuid.UUID, dropCount int) (*Request, <-chan struct{}) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	l := s.lineOf(accountID)
+	if l.dropCount != dropCount {
+		return nil, nil
+	}
 	for _, waiting := range l.requests {
 		if !waiting.isTaken {
 			waiting.isTaken = true
-			return waiting.Request, nil, true
+			return &waiting.Request, nil
 		}
 	}
-	return Request{}, l.change, false
+	return nil, l.change
 }
 
 // Answer gives the Mac's answer to the agent that waits for it, once: ErrNotAwaited when none does.
@@ -229,8 +236,15 @@ func (s *Service) Answer(ctx context.Context, accountID, requestID uuid.UUID, an
 	return nil
 }
 
-// Drop fails what waits for an account's Mac, as another takes its place, or none does.
-func (s *Service) Drop(accountID uuid.UUID) { s.silence(accountID) }
+// Drop fails what waits for an account's Mac, and ends its pulls, as another takes its place, or none does.
+func (s *Service) Drop(accountID uuid.UUID) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	l := s.lineOf(accountID)
+	l.dropCount++
+	l.silence()
+	l.announce()
+}
 
 func (s *Service) silence(accountID uuid.UUID) {
 	s.mutex.Lock()

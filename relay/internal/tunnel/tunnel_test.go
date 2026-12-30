@@ -68,7 +68,7 @@ func TestPullTakesARequestThatComesWhileItWaits(t *testing.T) {
 			t.Errorf("took %+v", request)
 		}
 		cancel()
-		if got := <-result; !errors.Is(got.err, context.Canceled) {
+		if got := <-result; !errors.Is(got.err, ErrUnanswered) {
 			t.Errorf("an agent that gave up got %+v", got)
 		}
 		if err := s.Answer(t.Context(), accountID, id, Answer{}); !errors.Is(err, ErrNotAwaited) {
@@ -176,6 +176,62 @@ func TestStoppingEndsEveryWait(t *testing.T) {
 		}
 		if <-isPulled {
 			t.Error("the pull took a request")
+		}
+	})
+}
+
+// The agent may repeat a call that it is told never happened, so the Mac must not have it.
+func TestCallThatTheMacTookIsNeverSaidNotToHaveHappened(t *testing.T) {
+	for name, end := range map[string]func(s *Service, cancel context.CancelFunc){
+		"the relay stops":    func(s *Service, _ context.CancelFunc) { s.Close() },
+		"the agent gives up": func(_ *Service, cancel context.CancelFunc) { cancel() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			for range 5000 {
+				s, accountID, asking := New(), uuid.New(), make(chan error, 1)
+				ctx, cancel := context.WithCancel(t.Context())
+				go func() {
+					_, err := s.Ask(ctx, accountID, Request{Tool: "send_messages"})
+					asking <- err
+				}()
+				ending := make(chan struct{})
+				go func() {
+					end(s, cancel)
+					close(ending)
+				}()
+				pull, closePull := context.WithTimeout(t.Context(), time.Millisecond)
+				_, isTaken := s.Next(pull, accountID)
+				<-ending
+				err := <-asking
+				closePull()
+				cancel()
+				if isTaken != errors.Is(err, ErrUnanswered) {
+					t.Fatalf("the Mac took the call: %t, and the agent was told %v", isTaken, err)
+				}
+			}
+		})
+	}
+}
+
+func TestDropEndsThePullsOfTheMacBefore(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, accountID, taken := New(), uuid.New(), make(chan bool, 1)
+		go func() {
+			_, isFound := s.Next(t.Context(), accountID)
+			taken <- isFound
+		}()
+		synctest.Wait()
+		s.Drop(accountID)
+		if _, result := ask(t.Context(), s, accountID, "list_contacts"); !errors.Is((<-result).err, ErrOffline) {
+			t.Error("a call before the next Mac came didn't end at once")
+		}
+		if <-taken {
+			t.Error("the Mac before took a call")
+		}
+		go s.Next(t.Context(), accountID)
+		synctest.Wait()
+		if _, err := s.enqueue(accountID, Request{}); err != nil {
+			t.Errorf("the next Mac: %v", err)
 		}
 	})
 }
