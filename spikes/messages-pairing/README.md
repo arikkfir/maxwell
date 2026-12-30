@@ -42,4 +42,4 @@ through libgm, measures and unpairs.
 | Fifty changes, five at a time | 6.1 seconds, over four times as fast. None was refused |
 | Marking a conversation read | The phone gives no answer to it, and showed it after 3.1 seconds in the middle of 10, 3.6 at the slowest |
 
-In the first run the phone didn't show a conversation as read within 10 seconds, twice, though it was marked the same way. The second run may have used another conversation. So the helper asks the phone after it marks one, and says so when the phone still shows it as unread.
+In the first run the phone didn't show a conversation as read within 10 seconds, twice, though it was marked the same way. That was probably an old SMS conversation that was later found unread on the phone, with no messages in it: marking read names the last message, and the phone no longer has it. The second run then used another conversation. So the helper asks the phone after it marks one, and says so when the phone still shows it as unread.

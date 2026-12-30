@@ -167,7 +167,7 @@ A filter's fields all have to match; a field that takes a list matches any of it
 - **Long batches go on.** After 20 seconds the call answers with what is done and a batch ID, the Mac carries on, and `get_batch` returns the rest. The store keeps each item's result for a day. A batch that Maxwell's end cut short doesn't go on by itself: `get_batch` then says which items were done, which were not, and which ones it can't tell.
 - **A retry never sends twice.** Each message to send carries a UUID the agent makes for it. The Mac writes it to the store with the message, and only then sends. The same UUID again returns the first result, or an error if the recipient or text differs. If Maxwell ends between the writing and the sending, the result is "unknown" and the Mac doesn't send it again: the agent looks at the conversation, and sends with a new UUID if the message isn't there. A message lost and reported does less harm than one sent twice. The store keeps the UUIDs for 30 days.
 - **Changes take IDs, never a filter.** A filter run again at the time of the change could catch a conversation that arrived since the agent looked.
-- **Read state belongs to a conversation.** Google Messages keeps no unread mark on a single message, so `update_conversations` marks whole conversations, read or unread, on the Mac and the Pixel alike.
+- **Read state belongs to a conversation.** Google Messages keeps no unread mark on a single message, so `update_conversations` marks whole conversations, read or unread, on the Mac and the Pixel alike. Marking one read names its last message, so one that is unread and has no messages left probably can't be marked from the Mac: the change says that the Pixel still shows it as unread, and opening it there marks it.
 - **The tools say what they do**, in MCP's annotations, which an agent's own guardrails go by. MCP has no hint for a change that can be undone, so the description of `update_conversations` says it.
 
 | Tools | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` |
@@ -226,4 +226,4 @@ Batch A started with [a test on the owner's account](https://cobranch.app/kfirs/
 
 ## Open questions
 
-- Why did the Pixel not show one conversation as read within 10 seconds, in the test's first run, when the second run's took four at most? Until that is known, Maxwell says so when it happens.
+None.
