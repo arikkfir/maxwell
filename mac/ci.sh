@@ -80,8 +80,8 @@ xcrun stapler staple mac/.build/Maxwell.dmg
 # What the updater checks a download against (mac/Sources/maxwell/Updater.swift), so that no release it would refuse
 # is published. The image's signature names its file, so only the app's is checked for Maxwell's identifier.
 team_requirement='anchor apple generic and certificate leaf[subject.OU] = "9ARDRAN4L7"'
-codesign --verify --strict --deep -R="=$team_requirement and identifier \"app.maxwell.mac\"" mac/.build/Maxwell.app
-codesign --verify -R="=$team_requirement and notarized" mac/.build/Maxwell.dmg
+codesign --verify --strict --deep -R "=$team_requirement and identifier \"app.maxwell.mac\"" mac/.build/Maxwell.app
+codesign --verify -R "=$team_requirement and notarized" mac/.build/Maxwell.dmg
 
 version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" mac/Info.plist)
 image_sha256=$(shasum -a 256 mac/.build/Maxwell.dmg | cut -d' ' -f1)
