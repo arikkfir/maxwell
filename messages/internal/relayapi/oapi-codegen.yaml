@@ -1,0 +1,5 @@
+package: relayapi
+output: relayapi.gen.go
+generate:
+  client: true
+  models: true
