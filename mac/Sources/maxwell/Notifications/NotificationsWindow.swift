@@ -85,6 +85,9 @@ private struct RulesView: View {
         if let conversation = rule.conversation { parts.append("in \"\(conversation)\"") }
         if let words = rule.words, !words.isEmpty { parts.append("words " + words.map { "\"\($0)\"" }.joined(separator: " or ")) }
         if let from = rule.fromMinute, let to = rule.toMinute { parts.append("between \(RuleEditor.clock(from)) and \(RuleEditor.clock(to))") }
+        if let weekdays = rule.weekdays, !weekdays.isEmpty {
+            parts.append("on " + weekdays.map { Calendar.current.shortWeekdaySymbols[$0 - 1] }.joined(separator: ", "))
+        }
         if let place = rule.place { parts.append(place == .away ? "while away" : "while at the Mac") }
         return parts.isEmpty ? "Every notification" : parts.joined(separator: ", ")
     }
@@ -176,6 +179,15 @@ private struct RuleEditor: View {
                 TextField("From (22:00)", text: $from)
                 TextField("To (08:00)", text: $to)
             }
+            LabeledContent("On days") {
+                HStack(spacing: 4) {
+                    // Calendar's weekdays: 1 is Sunday. No day picked means every day.
+                    ForEach(1...7, id: \.self) { weekday in
+                        Toggle(Calendar.current.veryShortWeekdaySymbols[weekday - 1], isOn: day(weekday))
+                            .toggleStyle(.button)
+                    }
+                }
+            }
             Picker("Where you are", selection: $rule.place) {
                 Text("Anywhere").tag(NotificationRule.Place?.none)
                 Text("At the Mac").tag(Optional(NotificationRule.Place.atMac))
@@ -198,6 +210,17 @@ private struct RuleEditor: View {
         }
         .padding()
         .frame(width: 440)
+    }
+
+    private func day(_ weekday: Int) -> Binding<Bool> {
+        Binding(
+            get: { rule.weekdays?.contains(weekday) ?? false },
+            set: { picked in
+                var weekdays = Set(rule.weekdays ?? [])
+                if picked { weekdays.insert(weekday) } else { weekdays.remove(weekday) }
+                rule.weekdays = weekdays.isEmpty ? nil : weekdays.sorted()
+            }
+        )
     }
 
     private var channels: [String] {

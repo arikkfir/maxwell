@@ -61,6 +61,12 @@ final class Notifications {
                         log("The companion sends the Mac the phone's notifications.");
                     }
                     Bundle answer = call("wait", session);
+                    if (answer != null && answer.getBoolean("superseded")) {
+                        // Another connection's snapshot came after this one's: this one starts again.
+                        session = null;
+                        Thread.sleep(RETRY_MILLIS);
+                        continue;
+                    }
                     String[] events = answer == null ? null : answer.getStringArray("events");
                     if (events != null) {
                         for (String event : events) {
@@ -92,22 +98,32 @@ final class Notifications {
 
     /** Does what the Mac asked of a notification, a line of JSON, and says whether the companion could. */
     boolean act(String request) {
-        // The companion may be starting, after an install or after Android stopped it.
+        // The companion may be starting, after an install or after Android stopped it. Only finding it is
+        // tried again: a call that reached it may have replied already, and a reply must not go twice.
         for (int attempt = 1; ; attempt++) {
+            Object[] found;
             try {
-                Bundle answer = call("act", request);
-                return answer != null && answer.getBoolean("done");
+                found = provider();
             } catch (ReflectiveOperationException | RuntimeException e) {
                 forgetProvider();
                 if (attempt == ACT_ATTEMPT_COUNT) {
-                    log("Could not pass the Mac's request to the companion: " + describe(e));
+                    log("Could not reach the companion with the Mac's request: " + describe(e));
                     return false;
                 }
+                try {
+                    Thread.sleep(RETRY_MILLIS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+                continue;
             }
             try {
-                Thread.sleep(RETRY_MILLIS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
+                Bundle answer = call(found, "act", request);
+                return answer != null && answer.getBoolean("done");
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                forgetProvider();
+                log("Could not pass the Mac's request to the companion: " + describe(e));
                 return false;
             }
         }
@@ -116,7 +132,10 @@ final class Notifications {
     // The provider, as the content command gets it: from the activity manager, for a caller that is no app.
     // Not under the lock while it waits, so that a request of the Mac's goes through meanwhile.
     private Bundle call(String method, String arg) throws ReflectiveOperationException {
-        Object[] found = provider();
+        return call(provider(), method, arg);
+    }
+
+    private Bundle call(Object[] found, String method, String arg) throws ReflectiveOperationException {
         AttributionSource caller = new AttributionSource.Builder(ShellEnvironment.SHELL_UID)
                 .setPackageName(ShellEnvironment.SHELL_PACKAGE).build();
         return (Bundle) ((Method) found[1]).invoke(found[0], caller, AUTHORITY, method, arg, null);

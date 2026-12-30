@@ -26,6 +26,7 @@ public final class NotificationsProvider extends ContentProvider {
     static final String KEY_EVENTS = "events";
     static final String KEY_DONE = "done";
     static final String KEY_SESSION = "session";
+    static final String KEY_SUPERSEDED = "superseded";
     private static final long WAIT_MILLIS = 20_000;
 
     @Override
@@ -39,7 +40,11 @@ public final class NotificationsProvider extends ContentProvider {
         try {
             if (METHOD_WAIT.equals(method)) {
                 List<String> events = NotificationEvents.take(arg, WAIT_MILLIS);
-                answer.putStringArray(KEY_EVENTS, events.toArray(new String[0]));
+                if (events == null) {
+                    answer.putBoolean(KEY_SUPERSEDED, true);
+                } else {
+                    answer.putStringArray(KEY_EVENTS, events.toArray(new String[0]));
+                }
             } else if (METHOD_SNAPSHOT.equals(method)) {
                 answer.putString(KEY_SESSION, NotificationEvents.startSession());
                 NotificationRelay.snapshot();

@@ -38,8 +38,8 @@ public final class NotificationRelay extends NotificationListenerService {
     public void onListenerDisconnected() {
         if (connected == this) {
             connected = null;
+            Presence.stop();
         }
-        Presence.stop();
     }
 
     @Override

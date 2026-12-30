@@ -40,6 +40,10 @@ final class NotificationEvents {
     private static final int PICTURE_JPEG_QUALITY = 75;
     // Well below the 1 MB that one binder answer may carry.
     private static final int TAKEN_CHARACTER_LIMIT = 200_000;
+    private static final int EVENT_CHARACTER_LIMIT = 150_000;
+    // Android shows three buttons, and the Mac as many.
+    private static final int ACTION_LIMIT = 6;
+    private static final int ACTION_TITLE_CHARACTER_LIMIT = 100;
     private static final List<String> queued = new ArrayList<>();
     private static long session;
 
@@ -72,21 +76,24 @@ final class NotificationEvents {
 
     /**
      * Waits up to timeoutMillis for events of the session, and takes those that fit in one
-     * answer; the rest wait for the next call.
+     * answer; the rest wait for the next call. Answers null once a newer session has started.
      */
     static List<String> take(String sessionName, long timeoutMillis) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
         List<String> taken = new ArrayList<>();
         synchronized (queued) {
+            if (!Long.toString(session).equals(sessionName)) {
+                return null;
+            }
             while (queued.isEmpty()) {
                 long leftMillis = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
-                if (leftMillis <= 0 || !Long.toString(session).equals(sessionName)) {
+                if (leftMillis <= 0) {
                     return taken;
                 }
                 queued.wait(leftMillis);
-            }
-            if (!Long.toString(session).equals(sessionName)) {
-                return taken;
+                if (!Long.toString(session).equals(sessionName)) {
+                    return null;
+                }
             }
             int characterCount = 0;
             while (!queued.isEmpty() && (taken.isEmpty() || characterCount + queued.get(0).length() <= TAKEN_CHARACTER_LIMIT)) {
@@ -152,6 +159,13 @@ final class NotificationEvents {
             if (picture instanceof Bitmap) {
                 event.putOpt("picture", jpeg((Bitmap) picture));
             }
+            // An event must fit in one answer of the provider, so the largest pictures go first.
+            for (String name : new String[] {"picture", "largeIcon", "appIcon"}) {
+                if (event.toString().length() <= EVENT_CHARACTER_LIMIT) {
+                    break;
+                }
+                event.remove(name);
+            }
             return event;
         } catch (JSONException | RuntimeException e) {
             android.util.Log.w("MaxwellNotifications", "Could not read a notification of " + posted.getPackageName() + ": " + e);
@@ -204,7 +218,7 @@ final class NotificationEvents {
             return null;
         }
         JSONArray actions = new JSONArray();
-        for (int index = 0; index < notification.actions.length; index++) {
+        for (int index = 0; index < Math.min(notification.actions.length, ACTION_LIMIT); index++) {
             Notification.Action action = notification.actions[index];
             boolean reply = false;
             if (action.getRemoteInputs() != null) {
@@ -214,7 +228,7 @@ final class NotificationEvents {
             }
             actions.put(new JSONObject()
                     .put("index", index)
-                    .putOpt("title", text(action.title))
+                    .putOpt("title", text(action.title, ACTION_TITLE_CHARACTER_LIMIT))
                     .put("reply", reply)
                     .put("contextual", action.isContextual()));
         }
@@ -275,10 +289,14 @@ final class NotificationEvents {
     }
 
     private static String text(CharSequence text) {
+        return text(text, TEXT_CHARACTER_LIMIT);
+    }
+
+    private static String text(CharSequence text, int characterLimit) {
         if (text == null || text.length() == 0) {
             return null;
         }
         String plain = text.toString();
-        return plain.length() > TEXT_CHARACTER_LIMIT ? plain.substring(0, TEXT_CHARACTER_LIMIT) : plain;
+        return plain.length() > characterLimit ? plain.substring(0, characterLimit) : plain;
     }
 }
