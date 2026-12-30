@@ -44,12 +44,13 @@ struct ComposerView: View {
     private var field: some View {
         HStack(alignment: .bottom, spacing: 10) {
             Button("Attach a File", systemImage: "paperclip", action: chooseFile).labelStyle(.iconOnly).buttonStyle(.plain).font(.title3)
-            TextField(conversation.conversation.protocol == .rcs ? "RCS message" : "Text message", text: $conversation.draftText, axis: .vertical)
-                .textFieldStyle(.plain)
-                .lineLimit(1...8)
+            MessageField(prompt: prompt, text: $conversation.draftText, onSubmit: send)
                 .focused($isFocused)
-                .multilineTextAlignment(conversation.draftText.isRightToLeft ? .trailing : .leading)
-                .onSubmit(send)
+                .overlay(alignment: .topLeading) {
+                    if conversation.draftText.isEmpty {
+                        Text(prompt).foregroundStyle(.secondary).allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
             Button("Send", systemImage: "arrow.up.circle.fill", action: send).labelStyle(.iconOnly).buttonStyle(.plain).font(.title2)
                 .foregroundStyle(conversation.canSend ? Color.accentColor : .secondary)
                 .disabled(!conversation.canSend)
@@ -58,6 +59,8 @@ struct ComposerView: View {
         .padding(.vertical, 8)
         .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 18))
     }
+
+    private var prompt: String { conversation.conversation.protocol == .rcs ? "RCS message" : "Text message" }
 
     private func part(_ symbolName: String, _ text: String, onRemove: @escaping () -> Void) -> some View {
         HStack {

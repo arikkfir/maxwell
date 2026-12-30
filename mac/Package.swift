@@ -17,6 +17,7 @@ var targets: [Target] = [
 #if os(macOS)
 targets.append(.target(name: "MaxwellExceptions", path: "Sources/MaxwellExceptions"))
 targets.append(.executableTarget(name: "maxwell", dependencies: ["MaxwellWire", "MaxwellAudio", "MaxwellMessages", "MaxwellExceptions"], path: "Sources/maxwell"))
+targets.append(.testTarget(name: "MaxwellTests", dependencies: ["maxwell", "MaxwellMessages"], path: "Tests/MaxwellTests"))
 #endif
 
 let package = Package(
