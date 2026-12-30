@@ -19,6 +19,7 @@ messages_path="${MAXWELL_MESSAGES_PATH:-messages/build}"
 pixel_path="${MAXWELL_PIXEL_PATH:-agent/build}"
 adb_path="${MAXWELL_ADB_PATH:-$(command -v adb)}"
 commit="${MAXWELL_COMMIT:-$(git rev-parse HEAD)}"
+mac/webrtc/build.sh
 swift build -c release --package-path mac
 products_path=$(swift build -c release --package-path mac --show-bin-path)
 app_path="mac/.build/Maxwell.app"
@@ -34,6 +35,7 @@ cp "$pixel_path/maxwell-companion.apk" "$app_path/Contents/Resources/maxwell-com
 # -L: Homebrew's adb is a link into its own directories.
 cp -L "$adb_path" "$app_path/Contents/Resources/adb"
 cp LICENSE NOTICE "$app_path/Contents/Resources/"
+cp -R mac/.build/webrtc/licenses "$app_path/Contents/Resources/licenses"
 cp mac/Info.plist "$app_path/Contents/Info.plist"
 # The About window names the commit the app was built from, by its first seven characters, as Git abbreviates it.
 /usr/libexec/PlistBuddy -c "Add :MaxwellCommit string $(printf '%s' "$commit" | cut -c1-7)" "$app_path/Contents/Info.plist"
