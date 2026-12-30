@@ -7,7 +7,7 @@ import { Badge } from '@astrojs/starlight/components';
 
 <Badge text="As of 30 Dec 2026" variant="note" /> · calls: [KFIRS-816](https://cobranch.app/kfirs/issues/KFIRS-816)
 
-Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feature the first plan rated hardest, work: a call on the Pixel is answered at the Mac and held through its speakers and microphone. Every call feature the owner listed, up to a second call, passed his tests on real calls. The installer passed his tests too. Copy and paste works in his first try, which he called flawless without saying which steps he ran. All of it is in `main`, and every merge publishes a disk image at [getmaxwell.app](https://getmaxwell.app), signed with the owner's Developer ID and notarized by Apple. On 30 December the owner ran a five-step test of the release of commit `df207e6`, which covered the fixes of the day before and nothing else: the Pixel is found after an update, a paused video in a browser stays paused through a call, a playing one pauses and resumes, and the banner's corners are clean. He reported that all of it works. One fault is open on calls: the far end can hear itself echo. The messages window is published and waits for the owner's test; notifications and focus sync are not started.
+Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feature the first plan rated hardest, work: a call on the Pixel is answered at the Mac and held through its speakers and microphone. Every call feature the owner listed, up to a second call, passed his tests on real calls. The installer passed his tests too. Copy and paste works in his first try, which he called flawless without saying which steps he ran. All of it is in `main`, and every merge publishes a disk image at [getmaxwell.app](https://getmaxwell.app), signed with the owner's Developer ID and notarized by Apple. On 30 December the owner ran a five-step test of the release of commit `df207e6`, which covered the fixes of the day before and nothing else: the Pixel is found after an update, a paused video in a browser stays paused through a call, a playing one pauses and resumes, and the banner's corners are clean. He reported that all of it works. One fault is open on calls: the far end can hear itself echo. The same day he tested the messages window of that release on his real account: connecting, the list, old conversations, search, sending, archiving, folders and a restart with no new sign-in work, and typing Hebrew lost the focus, which the release of commit `c62e019` fixes. The design of notifications has started; focus sync is not started.
 
 | Feature | State |
 | --- | --- |
@@ -28,10 +28,10 @@ Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feat
 | Releases: tested, signed, notarized and published by every merge | 🟢 Works, [design](./releases.mdx), [KFIRS-876](https://cobranch.app/kfirs/issues/KFIRS-876), [KFIRS-879](https://cobranch.app/kfirs/issues/KFIRS-879) |
 | Calls: carrying WhatsApp and Meet calls, the half second of delay | 🔴 Open, [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836), [KFIRS-837](https://cobranch.app/kfirs/issues/KFIRS-837) |
 | Copy and paste | 🟢 Works in the owner's first try, [design](./clipboard.mdx), [KFIRS-853](https://cobranch.app/kfirs/issues/KFIRS-853) |
-| Notifications | ⚪ Not started |
+| Notifications | 🟡 The design has started |
 | Focus sync | ⚪ Not started, [KFIRS-874](https://cobranch.app/kfirs/issues/KFIRS-874) |
 | A Dock icon beside the menu bar item | ⚪ Not started, [KFIRS-893](https://cobranch.app/kfirs/issues/KFIRS-893) |
-| SMS and RCS, also for agents through MCP | 🟡 The Mac window is published and waits for the owner's test; agents through MCP are not started, [design](./messages.mdx), [KFIRS-881](https://cobranch.app/kfirs/issues/KFIRS-881) |
+| SMS and RCS, also for agents through MCP | 🟡 The Mac window passed the owner's test, with a few checks left; agents through MCP are not started, [design](./messages.mdx), [KFIRS-881](https://cobranch.app/kfirs/issues/KFIRS-881) |
 
 ## How it works today
 
@@ -65,7 +65,7 @@ timeline
   Installer : Disk image, About window, a signature that lasts : merged
   Clipboard : Text and pictures, both ways : merged
   Releases : Tests on every branch, a signed and notarized disk image from every merge, the website : merged
-  Messages : The design and pairing, tested, and the window, which awaits the owner's test : merged
+  Messages : The design, pairing and the window, tested by the owner : merged
 ```
 
 | Step | What it showed | Result |
@@ -82,7 +82,7 @@ timeline
 | Releases, [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850), [KFIRS-876](https://cobranch.app/kfirs/issues/KFIRS-876), [KFIRS-879](https://cobranch.app/kfirs/issues/KFIRS-879) | The owner installed the notarized download, and it opened without a warning | 🟢 Merged |
 | Finding the Pixel, [KFIRS-887](https://cobranch.app/kfirs/issues/KFIRS-887), [KFIRS-891](https://cobranch.app/kfirs/issues/KFIRS-891) | The published app asks for the local network at its start, looks for the Pixel itself and runs an adb server of its own; the Pixel was ready in 3 to 5 seconds, its screen locked | 🟢 Merged |
 | Banner and media fixes, [KFIRS-869](https://cobranch.app/kfirs/issues/KFIRS-869), [KFIRS-884](https://cobranch.app/kfirs/issues/KFIRS-884), [KFIRS-894](https://cobranch.app/kfirs/issues/KFIRS-894), [KFIRS-895](https://cobranch.app/kfirs/issues/KFIRS-895) | The banner is dragged and keeps its place, its corners are clean over any window, a call leaves paused media paused, and a call whose sound will not start returns to the Pixel within seconds, with a notice | 🟢 Merged |
-| Messages on the Mac, [KFIRS-882](https://cobranch.app/kfirs/issues/KFIRS-882) | Pairing with the owner's Google account passed his test; the window is published | 🟡 Awaits the owner's test |
+| Messages on the Mac, [KFIRS-882](https://cobranch.app/kfirs/issues/KFIRS-882) | Pairing with the owner's Google account passed his test. In the window, connecting, the list, old conversations, search, sending, archiving, folders and a restart with no new sign-in work on his real account. Typing Hebrew lost the focus, fixed by [KFIRS-966](https://cobranch.app/kfirs/issues/KFIRS-966) | 🟢 Tested by the owner |
 
 Also in place: `./install.sh` rebuilds both halves and installs an app that opens at login and finds the Pixel by itself, `./package.sh` makes the disk image, `./run.sh` runs Maxwell in a terminal for development, and the audio follows whichever speaker and microphone macOS has selected. Each later slice is in [Calls on the Mac](./calls.mdx).
 
@@ -104,7 +104,7 @@ Also in place: `./install.sh` rebuilds both halves and installs an app that open
 |-----|-------|-------|
 | Every branch is built and tested before it merges, the Mac app on a rented Mac, and every merge publishes a disk image ([design](./releases.mdx)). The image is signed with the owner's Developer ID and notarized by Apple, so a Mac opens it without a warning | 🟢 Closed | [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850), [KFIRS-876](https://cobranch.app/kfirs/issues/KFIRS-876), [KFIRS-879](https://cobranch.app/kfirs/issues/KFIRS-879) |
 | The far end can hear itself echo. A person the owner called reported it, and on USB speakers the log shows 1 to 2 dB removed after Apple's voice processing | 🔴 Open, next | [KFIRS-896](https://cobranch.app/kfirs/issues/KFIRS-896) |
-| The messages window is published and has not had the owner's test | 🟡 Awaits the test | [KFIRS-882](https://cobranch.app/kfirs/issues/KFIRS-882) |
+| The messages window passed the owner's test; Hebrew and a dropped file in the release of `c62e019`, the sign-in code banner, sleep and wake, a week of texting and disconnecting are left to check | 🟢 Tested, checks left | [KFIRS-882](https://cobranch.app/kfirs/issues/KFIRS-882) |
 | The far end arrives about half a second late, in both directions | 🔴 Accepted for now | [KFIRS-837](https://cobranch.app/kfirs/issues/KFIRS-837) |
 | WhatsApp and Meet calls are left alone: they stay on the Pixel, and Maxwell does not carry them | 🔴 Set aside | [KFIRS-836](https://cobranch.app/kfirs/issues/KFIRS-836) |
 | Wireless debugging turns off when the Pixel restarts, until one visit to the cable | 🟡 By design | [Calls on the Mac](./calls.mdx) |
@@ -137,9 +137,9 @@ flowchart LR
 | 3 | Build and test every branch before it merges, and publish every merge | 🟢 Done: every part tested by a job, the Mac app on a rented Mac, and a disk image to download ([design](./releases.mdx)) | Low | A failing test cannot reach `main`, and anyone can install Maxwell | [KFIRS-850](https://cobranch.app/kfirs/issues/KFIRS-850), [KFIRS-876](https://cobranch.app/kfirs/issues/KFIRS-876) |
 | Now | Calls: the far end hears no echo of itself. A fault in step 1, fixed beside the steps below | 🔴 Open, being worked on | Medium | A person called through the Mac's speakers hears no echo | [KFIRS-896](https://cobranch.app/kfirs/issues/KFIRS-896) |
 | 4a | Messages: the design, with the owner | 🟢 Agreed, [design](./messages.mdx) | Medium | The owner agrees how messages are stored, served and protected | [KFIRS-870](https://cobranch.app/kfirs/issues/KFIRS-870) |
-| 4b | Messages: SMS and RCS in a native window | 🟡 Published, awaits the owner's test | High | A week without the Google Messages website | [KFIRS-882](https://cobranch.app/kfirs/issues/KFIRS-882) |
+| 4b | Messages: SMS and RCS in a native window | 🟡 Passed the owner's test, the week of use is left | High | A week without the Google Messages website | [KFIRS-882](https://cobranch.app/kfirs/issues/KFIRS-882) |
 | 4c | Messages: reachable by agents through MCP, in batches | ⚪ Not started | High | Claude sorts out the owner's spam and answers a conversation, with the messages kept on the Mac | [KFIRS-883](https://cobranch.app/kfirs/issues/KFIRS-883) |
-| 5 | Notifications | ⚪ Not started | Medium | A normal day with every wanted banner and no junk | To be filed |
+| 5 | Notifications | 🟡 Now: the design, with the owner | Medium | A normal day with every wanted banner and no junk | To be filed |
 | 6 | Focus sync: a Focus on the Mac and Do Not Disturb on the Pixel turn on and off together | ⚪ Not started | Medium, unproven on the Mac | One switch on either device quiets both | [KFIRS-874](https://cobranch.app/kfirs/issues/KFIRS-874) |
 | — | Maxwell in the Dock as well as in the menu bar. Not urgent: it rides along with one of the next versions | ⚪ Backlog | Low | A running Maxwell has a Dock icon that brings its window to the front | [KFIRS-893](https://cobranch.app/kfirs/issues/KFIRS-893) |
 | 7a | Calls: livelier banners, a sign of each press | ⚪ Later | Low | A click shows at once | [KFIRS-847](https://cobranch.app/kfirs/issues/KFIRS-847) |
