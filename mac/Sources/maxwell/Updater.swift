@@ -242,9 +242,9 @@ final class Updater: NSObject {
             log("Could not put the new Maxwell in place, and kept this one: \(error)")
             Self.deleteWorkFolder(of: stagedAppURL)
             return
-        case .stranded(let error):
+        case .stranded(let placeError, let restoreError):
             // Nothing deletes the folder: the only Maxwell left is in it.
-            log("Could not put the new Maxwell in place, nor this one back: \(error). Move \(asideURL.path) to \(bundleURL.path).")
+            log("Could not put the new Maxwell in place (\(placeError)), nor this one back (\(restoreError)). Move \(asideURL.path) to \(bundleURL.path).")
             return
         }
         log("Maxwell is updated. Starting the new one.")

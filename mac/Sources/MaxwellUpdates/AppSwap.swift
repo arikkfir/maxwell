@@ -16,7 +16,7 @@ public enum AppSwap {
         /// Nothing changed: the installed app is in its place.
         case unchanged(Error)
         /// The installed app could not be put back, and is still at the aside address. Nothing may delete it.
-        case stranded(Error)
+        case stranded(placeError: Error, restoreError: Error)
     }
 
     public static func swap(installedURL: URL, stagedURL: URL, asideURL: URL, mover: ItemMover = FileManager.default) -> Outcome {
@@ -28,12 +28,12 @@ public enum AppSwap {
         do {
             try mover.moveItem(at: stagedURL, to: installedURL)
             return .swapped
-        } catch {
+        } catch let placeError {
             do {
                 try mover.moveItem(at: asideURL, to: installedURL)
-                return .unchanged(error)
+                return .unchanged(placeError)
             } catch {
-                return .stranded(error)
+                return .stranded(placeError: placeError, restoreError: error)
             }
         }
     }
