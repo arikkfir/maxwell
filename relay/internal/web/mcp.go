@@ -96,7 +96,7 @@ func (h *handler) explain(ctx context.Context, accountID uuid.UUID, err error) s
 	switch {
 	case errors.Is(err, tunnel.ErrOffline):
 		if hasMac, err := h.accounts.HasMac(ctx, accountID); err == nil && !hasMac {
-			return "No Mac answers for this account yet. The owner connects theirs in Maxwell's menu, with Connect agents, " +
+			return "No Mac answers for this account yet. The owner connects theirs in Maxwell's menu, under Agents, " +
 				"and signs in with the same Google account."
 		}
 		return "The owner's Mac is offline: it sleeps, has no network, or Maxwell doesn't run. Nothing was read, changed or sent, " +

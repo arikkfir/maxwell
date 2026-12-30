@@ -1,7 +1,7 @@
 branches:
   main:
     requires:
-      annotations: [agent, messages, relay, wire, mac]
+      annotations: [agent, messages, relay, relay-image, wire, mac]
 jobs:
   # Builds what runs on the Pixel, the agent and the companion app, in an image that holds the JDK and the Android SDK
   # agent/build.sh asks for, and keeps them as artifact pixel, which job mac puts in the app.
@@ -130,6 +130,35 @@ jobs:
             requests: {cpu: "1", memory: 1Gi}
             limits: {memory: 4Gi}
     timeout: 20m
+  # Builds the relay's image and keeps it as an artifact, an OCI image layout. Pushes nothing and holds no credential. The
+  # relay reports the commit's short SHA as its version.
+  relay-image:
+    on:
+      # Not main: environment relay publishes the image that the merge queue built.
+      push:
+        branches: ["**", "!main"]
+    pod:
+      containers:
+        - name: kaniko
+          # The debug image, which has a shell.
+          image: gcr.io/kaniko-project/executor:v1.23.2-debug@sha256:c3109d5926a997b100c4343944e06c6b30a6804b2f9abe0994d3de6ef92b028e
+          command:
+            - /busybox/sh
+            - -ec
+            - >-
+              exec /kaniko/executor --context=dir:///workspace --dockerfile=relay/Dockerfile
+              --build-arg=VERSION="$(echo "$COBRANCH_SHA" | cut -c1-7)" --no-push --oci-layout-path=/relay-image
+          # kaniko unpacks the base images' files as root, with their owners.
+          securityContext:
+            runAsUser: 0
+            runAsNonRoot: false
+            capabilities: {add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]}
+          resources:
+            requests: {cpu: "1", memory: 2Gi}
+            limits: {memory: 4Gi}
+    artifacts:
+      - {source: /relay-image, size: 256Mi}
+    timeout: 20m
   # Tests the Swift that needs no Mac, the wire protocol and what the Messages window shows, on Linux, where a run costs
   # nothing and a failure shows in a minute. Job mac runs the same tests again with the app's own.
   wire:
@@ -202,13 +231,46 @@ delivery:
       downloads:
         source: {artifact: image}
         bucket: downloads
+        environments: [production]
         deleteAbsent: false
         headers:
           "**": {Cache-Control: "public, max-age=31536000, immutable"}
           "**/*.dmg": {Content-Type: application/x-apple-diskimage}
           # The newest release, which changes with every one.
           "latest/**": {Cache-Control: no-cache}
+    image:
+      # The relay of a commit of main, tagged with its short SHA.
+      relay-image:
+        source: {artifact: relay-image}
+        repository: relay
+        tags: ["${commit.short}"]
+        environments: [relay]
+    kustomize:
+      relay:
+        path: relay/deploy
+        substitute: true
+        dependsOn: [relay-image]
+        environments: [relay]
   environments:
+    # The relay at mcp.getmaxwell.app, in the hub's cluster (docs/maxwell/designs/messages.mdx). It is an environment of its
+    # own, so that a relay that fails to roll out holds back no release of the app.
+    relay:
+      branches: [main]
+      kubernetes:
+        url: https://mcp.getmaxwell.app
+        namespace: maxwell-relay
+        namespaceLabels:
+          # The hub's gateway takes routes from namespaces that carry it (kfirs/infra).
+          kfirs.com/public-ingress: "true"
+      image:
+        registry: me-west1-docker.pkg.dev/arikkfir/maxwell
+        credentials:
+          username: oauth2accesstoken
+          idToken:
+            audience: //iam.googleapis.com/projects/8909046976/locations/global/workloadIdentityPools/cobranch-kfirs/providers/cobranch
+            exchange:
+              url: https://sts.googleapis.com/v1/token
+              scope: https://www.googleapis.com/auth/cloud-platform
     production:
       branches: [main]
       buckets:

@@ -5,7 +5,7 @@ description: How agents sign in to mcp.getmaxwell.app, how a Mac joins, how a ca
 
 import { Badge } from '@astrojs/starlight/components';
 
-<Badge text="Agreed on 29 Dec 2026, being built" variant="note" /> · [KFIRS-883](https://cobranch.app/kfirs/issues/KFIRS-883), part of [Messages, for the owner and for agents](./messages.mdx). The relay is built, and its delivery follows.
+<Badge text="Agreed on 29 Dec 2026, built with batch B" variant="note" /> · [KFIRS-883](https://cobranch.app/kfirs/issues/KFIRS-883), part of [Messages, for the owner and for agents](./messages.mdx)
 
 **Decision**: the relay is one Go service, `relay/`, that speaks MCP and OAuth to agents and a small signed HTTP API to Macs. It keeps each Mac's public key and the hashes of agents' tokens, and holds the calls themselves in memory only while an agent waits.
 
@@ -132,6 +132,7 @@ Job `relay` tests it against a real PostgreSQL, with a stand-in for Google, a br
 
 - **A stolen request of a Mac** can be repeated until its token expires, as the relay remembers none. TLS carries them, a repeated answer finds nobody waiting, and a repeated pull takes a call that then fails for its agent.
 - **Fetching an app's document** reaches public addresses alone, follows no redirect, and stops after 5 seconds or 16 KB. The pod's network policy says the same.
+- **A flood of requests** costs little memory: the relay reads 64 KB of one at most, or 4 MB of a Mac's answer, and nothing of one to `/v1` without a token.
 - **Pages** run no script, load nothing, can't be framed, and take the owner's answer from the page itself alone.
 - **Calls from web pages** are refused: a request with an `Origin` gets 403.
 - **Whoever runs the relay** could read calls as they pass. So could whoever may merge into this repository's `main`, which its reviews and jobs guard.

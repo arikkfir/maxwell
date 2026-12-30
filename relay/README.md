@@ -1,6 +1,6 @@
 # The relay
 
-The server that will answer at `mcp.getmaxwell.app`, through which agents reach the messages on their owner's Mac ([design](../docs/maxwell/designs/relay.mdx)).
+The server at `mcp.getmaxwell.app`, through which agents reach the messages on their owner's Mac ([design](../docs/maxwell/designs/relay.mdx)).
 
 ## Testing
 
@@ -17,4 +17,4 @@ golangci-lint run ./...
 
 ## Running
 
-It reads its configuration from the variables of `config` in [`main.go`](main.go).
+It reads its configuration from the variables of `config` in [`main.go`](main.go), and [`deploy/`](deploy) runs it in the hub's cluster.

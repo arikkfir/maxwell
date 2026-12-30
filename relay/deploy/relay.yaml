@@ -1,0 +1,179 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: relay
+  labels:
+    app.kubernetes.io/name: relay
+  annotations:
+    # Restart when a Secret it reads changes.
+    reloader.stakater.com/auto: "true"
+spec:
+  # One, and never two at once: the calls that wait for a Mac are in its memory, so each Mac and its agents must meet in the
+  # same process.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: relay
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: relay
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      # The system node pool, whose nodes Google doesn't take back.
+      nodeSelector:
+        kfirs.com/pool: system
+      tolerations:
+        - key: components.gke.io/gke-managed-components
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      containers:
+        - name: relay
+          image: me-west1-docker.pkg.dev/arikkfir/maxwell/relay:${commit.short}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: MAXWELL_RELAY_URL
+              value: https://mcp.getmaxwell.app
+            - name: MAXWELL_RELAY_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: relay-database
+                  key: url
+            # Client "Maxwell relay" of project arikkfir, which isn't secret.
+            - name: MAXWELL_RELAY_GOOGLE_CLIENT_ID
+              value: ""
+            - name: MAXWELL_RELAY_GOOGLE_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: relay-google
+                  key: client-secret
+            - name: MAXWELL_RELAY_NAMESPACE
+              value: ${namespace}
+            - name: MAXWELL_RELAY_PROJECT_ID
+              value: arikkfir
+          # It listens once its database answers, which it waits a minute for.
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 3
+            failureThreshold: 30
+          # Not the database's health, which a restart of the relay wouldn't mend.
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: relay
+  labels:
+    app.kubernetes.io/name: relay
+spec:
+  selector:
+    app.kubernetes.io/name: relay
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: relay
+  labels:
+    app.kubernetes.io/name: relay
+spec:
+  parentRefs:
+    - name: public
+      namespace: traefik
+      sectionName: mcp-getmaxwell-app
+  hostnames:
+    - mcp.getmaxwell.app
+  rules:
+    - backendRefs:
+        - name: relay
+          port: 80
+---
+# A drain may evict it: agents and Macs try again until it runs elsewhere, some seconds later.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: relay
+spec:
+  maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: relay
+---
+# Traefik alone reaches the relay, which reaches its database and, beyond the cluster, HTTPS: Google and the documents
+# that describe agents' apps.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: relay
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: relay
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgres
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports:
+        - protocol: TCP
+          port: 443

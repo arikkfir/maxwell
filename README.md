@@ -21,7 +21,7 @@ tests included. Anything that takes over the Mac's built-in Bluetooth radio is r
 - `agent/` is the program that runs on the Pixel as the shell user, started over adb.
 - `mac/` is `maxwell`, the Mac's menu bar app.
 - `messages/` is `maxwell-messages`, the Go program inside the app that holds the Pixel's messages.
-- `relay/` is the server through which AI agents will reach those messages, still being built ([how](relay/README.md)).
+- `relay/` is the server at `mcp.getmaxwell.app` through which AI agents reach those messages ([how](relay/README.md)).
 - `docs/maxwell/designs/` holds the designs, starting with [calls](docs/maxwell/designs/calls.mdx).
 - `spikes/` holds throwaway experiments that settle technical unknowns before the real apps.
 
