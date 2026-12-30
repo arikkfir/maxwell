@@ -2,6 +2,25 @@
 ALTER TABLE conversation ADD COLUMN is_hidden_from_agents INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE conversation ADD COLUMN is_muted INTEGER NOT NULL DEFAULT 0;
 
+-- What the owner chose for the conversations that are gone. One may come back, as from the phone's trash.
+CREATE TABLE removed_conversation_choice (
+    conversation_id TEXT PRIMARY KEY,
+    is_hidden_from_agents INTEGER NOT NULL,
+    is_muted INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+
+CREATE TRIGGER conversation_choice_keep AFTER DELETE ON conversation
+WHEN old.is_hidden_from_agents OR old.is_muted BEGIN
+    INSERT INTO removed_conversation_choice (conversation_id, is_hidden_from_agents, is_muted)
+    VALUES (old.id, old.is_hidden_from_agents, old.is_muted);
+END;
+CREATE TRIGGER conversation_choice_return AFTER INSERT ON conversation BEGIN
+    UPDATE conversation SET is_hidden_from_agents = choice.is_hidden_from_agents, is_muted = choice.is_muted
+    FROM removed_conversation_choice AS choice
+    WHERE conversation.id = new.id AND choice.conversation_id = new.id;
+    DELETE FROM removed_conversation_choice WHERE conversation_id = new.id;
+END;
+
 CREATE INDEX message_by_request ON message (request_id) WHERE request_id <> '';
 CREATE INDEX message_by_sent_time ON message (sent_time_us DESC, id DESC);
 

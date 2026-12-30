@@ -61,8 +61,9 @@ func (s *Store) Clear(ctx context.Context) error {
 
 func empty(ctx context.Context, tx *sql.Tx) error {
 	for _, statement := range []string{
-		"DELETE FROM conversation", "DELETE FROM contact", "DELETE FROM deleted_request", "DELETE FROM agent_message",
-		"DELETE FROM agent_batch", "DELETE FROM agent_activity", "UPDATE phone SET id = '', contacts_time_us = 0",
+		// The choices come after the conversations, whose removal keeps them.
+		"DELETE FROM conversation", "DELETE FROM removed_conversation_choice", "DELETE FROM contact", "DELETE FROM deleted_request",
+		"DELETE FROM agent_message", "DELETE FROM agent_batch", "DELETE FROM agent_activity", "UPDATE phone SET id = '', contacts_time_us = 0",
 	} {
 		if _, err := tx.ExecContext(ctx, statement); err != nil {
 			return fmt.Errorf("empty the store: %s: %w", statement, err)

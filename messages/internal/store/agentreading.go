@@ -135,14 +135,14 @@ func (r AgentReader) queryConversations(ctx context.Context, where string, argum
 		}
 		for _, conversation := range rows {
 			row := AgentConversation{Conversation: conversation}
-			var lastSubject string
-			err := tx.QueryRowContext(ctx, "SELECT "+messageCountExpression+`, coalesce((SELECT subject FROM message WHERE id = last_message_id), '')
-				FROM conversation WHERE id = ?`, row.ID).Scan(&row.MessageCount, &lastSubject)
+			err := tx.QueryRowContext(ctx, "SELECT "+messageCountExpression+" FROM conversation WHERE id = ?", row.ID).Scan(&row.MessageCount)
 			if err != nil {
-				return fmt.Errorf("look at the messages of conversation %s: %w", row.ID, err)
+				return fmt.Errorf("count the messages of conversation %s: %w", row.ID, err)
 			}
 			if !r.areCodesShown {
-				_, row.LastMessage.Text = hideCodesIn(lastSubject, row.LastMessage.Text)
+				if err := hideLastCode(ctx, tx, &row.LastMessage); err != nil {
+					return fmt.Errorf("hide the code in the last message of conversation %s: %w", row.ID, err)
+				}
 			}
 			conversations = append(conversations, row)
 		}
@@ -152,6 +152,21 @@ func (r AgentReader) queryConversations(ctx context.Context, where string, argum
 		return nil, fmt.Errorf("list conversations for an agent: %w", err)
 	}
 	return conversations, nil
+}
+
+// hideLastCode takes the one-time codes out of what a conversation tells of its last message. The word that gives one away
+// may be in the message alone.
+func hideLastCode(ctx context.Context, tx *sql.Tx, last *LastMessage) error {
+	messages, err := queryMessages(ctx, tx, "message WHERE id = ?", last.ID)
+	if err != nil {
+		return err
+	}
+	texts := []string{last.Text}
+	for _, message := range messages {
+		texts = append(texts, textsOf(message)...)
+	}
+	last.Text = onetimecode.Hide(texts...)[0]
+	return nil
 }
 
 // MessageKey answers a message's place in a list of messages.
@@ -255,26 +270,27 @@ func (r AgentReader) queryMessages(ctx context.Context, source, where string, ar
 
 // hideCodes takes the one-time codes out of a message.
 func hideCodes(m *Message) {
-	subject, text := hideCodesIn(m.Subject, m.Text)
-	hasHidden := subject != m.Subject || text != m.Text
-	m.Subject, m.Text = subject, text
+	shown := onetimecode.Hide(textsOf(*m)...)
+	hasHidden := shown[0] != m.Subject || shown[1] != m.Text
+	m.Subject, m.Text = shown[0], shown[1]
 	if m.Link == nil {
 		return
 	}
-	if hasHidden && !strings.Contains(text, m.Link.URL) {
+	if hasHidden && !strings.Contains(m.Text, m.Link.URL) {
 		// The code is in the link itself, or may be.
 		m.Link = nil
 		return
 	}
-	m.Link = &Link{URL: onetimecode.Hide(m.Link.URL), Title: onetimecode.Hide(m.Link.Title), Description: onetimecode.Hide(m.Link.Description)}
+	m.Link = &Link{URL: shown[2], Title: shown[3], Description: shown[4]}
 }
 
-// hideCodesIn takes the codes out of a subject and a text, of which one may hold the word that gives the other's code
-// away.
-func hideCodesIn(subject, text string) (shownSubject, shownText string) {
-	const separator = "\x00"
-	shownSubject, shownText, _ = strings.Cut(onetimecode.Hide(strings.ReplaceAll(subject, separator, "")+separator+text), separator)
-	return shownSubject, shownText
+// textsOf answers all that a message says: its subject, its text, and its link's address, title and description.
+func textsOf(m Message) []string {
+	var link Link
+	if m.Link != nil {
+		link = *m.Link
+	}
+	return []string{m.Subject, m.Text, link.URL, link.Title, link.Description}
 }
 
 // AgentContact is a person of the phone's address book, with all their numbers.

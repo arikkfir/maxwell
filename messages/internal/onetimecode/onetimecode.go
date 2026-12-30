@@ -36,21 +36,38 @@ var (
 	phoneNumberShape = regexp.MustCompile(`^[+(*0]|^(?:1-)?\d{3}-\d{3}-\d{4}$`)
 )
 
-// Hide answers the text with a placeholder for each one-time code.
-func Hide(text string) string {
-	if !strings.ContainsAny(text, "0123456789") {
-		return text
+// Hide answers the texts of one message, such as its subject and its words, with a placeholder for each one-time code.
+// The word that gives a code away may be in another of the texts.
+func Hide(texts ...string) []string {
+	shown := slices.Clone(texts)
+	if !slices.ContainsFunc(texts, hasDigit) {
+		return shown
 	}
-	keywordSpans := keywords.FindAllStringIndex(text, -1)
-	if len(keywordSpans) == 0 {
-		return text
+	keywordSpans := make([][][]int, len(texts))
+	keywordTextCount := 0
+	for index, text := range texts {
+		if keywordSpans[index] = keywords.FindAllStringIndex(text, -1); len(keywordSpans[index]) > 0 {
+			keywordTextCount++
+		}
 	}
+	for index, text := range texts {
+		isKeywordInAnother := keywordTextCount > 1 || keywordTextCount == 1 && len(keywordSpans[index]) == 0
+		if hasDigit(text) && (isKeywordInAnother || len(keywordSpans[index]) > 0) {
+			shown[index] = hideIn(text, keywordSpans[index], isKeywordInAnother)
+		}
+	}
+	return shown
+}
+
+func hasDigit(text string) bool { return strings.ContainsAny(text, "0123456789") }
+
+func hideIn(text string, keywordSpans [][]int, isKeywordInAnother bool) string {
 	phoneNumberSpans := findPhoneNumbers(text)
 	var shown strings.Builder
 	shownEnd := 0
 	for _, span := range candidates.FindAllStringIndex(text, -1) {
 		start, end := span[0], span[1]
-		isNearKeyword := slices.ContainsFunc(keywordSpans, func(keyword []int) bool {
+		isNearKeyword := isKeywordInAnother || slices.ContainsFunc(keywordSpans, func(keyword []int) bool {
 			return start-keyword[1] <= maxKeywordDistance && keyword[0]-end <= maxKeywordDistance
 		})
 		isInPhoneNumber := slices.ContainsFunc(phoneNumberSpans, func(phoneNumber []int) bool {

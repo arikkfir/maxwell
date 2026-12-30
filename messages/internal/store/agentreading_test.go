@@ -217,6 +217,16 @@ func TestAgentIsToldNothingOfAHiddenConversation(t *testing.T) {
 	if _, err := agents.GetConversation(t.Context(), "hidden"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("after the phone told of it: %v", err)
 	}
+	// Nor does its return from the phone's trash.
+	check(t, s.SetMuted(t.Context(), []string{"hidden"}, true))
+	check(t, s.RemoveConversations(t.Context(), []string{"hidden"}))
+	check(t, s.SaveConversations(t.Context(), []Conversation{again}))
+	if _, err := agents.GetConversation(t.Context(), "hidden"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("after the phone brought it back: %v", err)
+	}
+	if returned, err := s.GetConversation(t.Context(), "hidden"); err != nil || !returned.IsHiddenFromAgents || !returned.IsMuted {
+		t.Errorf("the owner sees %+v, %v", returned, err)
+	}
 	check(t, s.SetHiddenFromAgents(t.Context(), []string{"hidden"}, false))
 	_, err = agents.GetConversation(t.Context(), "hidden")
 	check(t, err)
@@ -244,16 +254,23 @@ func TestAgentSeesNoCode(t *testing.T) {
 	inPreview.Link = &Link{URL: "https://bank.example", Title: "Your code: 774201", Description: "Password 1234"}
 	inText := testMessage("b4", "bank", "5512", 23)
 	inText.Subject = "Your verification code"
-	saveTestMessages(t, s, inLink, inPreview, inText)
+	inAddress := testMessage("b22", "bank", "Click this link to verify", 22)
+	inAddress.Link = &Link{URL: "https://bank.example/v/774201", Title: "Leumi 774201"}
+	saveTestMessages(t, s, inLink, inPreview, inAddress, inText)
 	messages, err := s.ForAgents(false).ListMessages(t.Context(), "bank", nil, nil, nil, 10)
 	check(t, err)
 	if m := messages[0]; m.Subject != "Your verification code" || m.Text != "[code hidden]" {
 		t.Errorf("a code in the text of a subject: %q, %q", m.Subject, m.Text)
 	}
-	if link := messages[1].Link; *link != (Link{"https://bank.example", "Your code: [code hidden]", "Password [code hidden]"}) {
-		t.Errorf("a code in a preview: %+v", link)
+	for index, want := range map[int]Message{
+		1: {Text: "Here it is", Link: &Link{"https://bank.example", "Your code: [code hidden]", "Password [code hidden]"}},
+		2: {Text: "Click this link to verify", Link: &Link{URL: "https://bank.example/v/[code hidden]", Title: "Leumi [code hidden]"}},
+	} {
+		if got := messages[index]; got.Text != want.Text || got.Link == nil || *got.Link != *want.Link {
+			t.Errorf("a code beside a link: got %q, %+v, want %q, %+v", got.Text, got.Link, want.Text, want.Link)
+		}
 	}
-	if m := messages[2]; m.Text != "Sign in: https://bank.example/v/[code hidden]" || m.Link != nil {
+	if m := messages[3]; m.Text != "Sign in: https://bank.example/v/[code hidden]" || m.Link != nil {
 		t.Errorf("a code in a link: %q, %+v", m.Text, m.Link)
 	}
 	conversation, err := s.ForAgents(false).GetConversation(t.Context(), "bank")
@@ -265,6 +282,19 @@ func TestAgentSeesNoCode(t *testing.T) {
 	if conversation, err = s.ForAgents(false).GetConversation(t.Context(), "bank"); err != nil || conversation.LastMessage.Text != "Code: [code hidden]" {
 		t.Errorf("a code in the last message: %q, %v", conversation.LastMessage.Text, err)
 	}
+	// The word that gives this one away is in the link's title alone.
+	inTitle := testMessage("b6", "bank", "Use 662841 today", 25)
+	inTitle.Link = &Link{URL: "https://bank.example", Title: "Confirm your sign-in"}
+	saveTestMessages(t, s, inTitle)
+	bank := testConversation("bank", "Leumi", FolderInbox, 25)
+	bank.LastMessage = LastMessage{ID: "b6", Time: after(25), Text: "Use 662841"}
+	check(t, s.SaveConversations(t.Context(), []Conversation{bank}))
+	if conversation, err = s.ForAgents(false).GetConversation(t.Context(), "bank"); err != nil || conversation.LastMessage.Text != "Use [code hidden]" {
+		t.Errorf("a code in the last message, of a link: %q, %v", conversation.LastMessage.Text, err)
+	}
+	found, err := s.ForAgents(false).SearchMessages(t.Context(), agenttools.MessageFilter{Text: "6628"}, nil, nil, 10)
+	check(t, err)
+	checkEqual(t, "messages with a part of that code", messageIDs(found), []string{})
 	if shown, err := s.ForAgents(true).GetMessage(t.Context(), "b1"); err != nil || shown.Text != "Your login code is 483920" {
 		t.Errorf("a code that agents may read: %q, %v", shown.Text, err)
 	}

@@ -1,6 +1,10 @@
 package onetimecode
 
-import "testing"
+import (
+	"slices"
+	"strings"
+	"testing"
+)
 
 func TestHide(t *testing.T) {
 	tests := map[string]struct{ text, want string }{
@@ -31,7 +35,23 @@ func TestHide(t *testing.T) {
 		"nothing":                  {"", ""},
 	}
 	for name, test := range tests {
-		if got := Hide(test.text); got != test.want {
+		if got := Hide(test.text)[0]; got != test.want {
+			t.Errorf("%s: got %q, want %q", name, got, test.want)
+		}
+	}
+}
+
+func TestHideInTextsOfOneMessage(t *testing.T) {
+	farAway := strings.Repeat("a long address ", 30)
+	for name, test := range map[string]struct{ texts, want []string }{
+		"the word before":    {[]string{"Click to verify", "https://bank.example/v/774201"}, []string{"Click to verify", "https://bank.example/v/[code hidden]"}},
+		"the word after":     {[]string{"774201", "", "Your code"}, []string{"[code hidden]", "", "Your code"}},
+		"far from the word":  {[]string{"Your code", farAway + "774201"}, []string{"Your code", farAway + "[code hidden]"}},
+		"a word in none":     {[]string{"See you at", "flat 1204"}, []string{"See you at", "flat 1204"}},
+		"a currency between": {[]string{"Your PIN, not $", "7742"}, []string{"Your PIN, not $", "[code hidden]"}},
+		"no texts":           {nil, []string{}},
+	} {
+		if got := Hide(test.texts...); !slices.Equal(got, test.want) {
 			t.Errorf("%s: got %q, want %q", name, got, test.want)
 		}
 	}

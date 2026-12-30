@@ -4,12 +4,14 @@ import (
 	"context"
 	"database/sql/driver"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"modernc.org/sqlite"
 
 	"cobranch.app/kfirs/maxwell/messages/agenttools"
+	"cobranch.app/kfirs/maxwell/messages/internal/onetimecode"
 )
 
 const (
@@ -34,23 +36,24 @@ func init() {
 			text, _ := arguments[0].(string)
 			return linkPattern.MatchString(text), nil
 		})
-	sqlite.MustRegisterDeterministicScalarFunction("is_word_shown", 3,
+	sqlite.MustRegisterDeterministicScalarFunction("is_word_shown", 6,
 		func(_ *sqlite.FunctionContext, arguments []driver.Value) (driver.Value, error) {
-			subject, _ := arguments[0].(string)
-			text, _ := arguments[1].(string)
-			word, _ := arguments[2].(string)
-			return isWordShown(subject, text, word), nil
+			texts := make([]string, len(arguments))
+			for index, argument := range arguments {
+				texts[index], _ = argument.(string)
+			}
+			return isWordShown(texts[0], texts[1:]), nil
 		})
 }
 
-// isWordShown tells whether a word that a message holds is still there once its one-time codes are hidden, so that a
-// search can't find out a code.
-func isWordShown(subject, text, word string) bool {
-	shownSubject, shownText := hideCodesIn(subject, text)
-	if shownSubject == subject && shownText == text {
+// isWordShown tells whether a word that a message's subject or text holds is still there once its one-time codes are
+// hidden, so that a search can't find out a code. It takes the message's texts as textsOf answers them.
+func isWordShown(word string, texts []string) bool {
+	shown := onetimecode.Hide(texts...)
+	if slices.Equal(shown[:2], texts[:2]) {
 		return true
 	}
-	return strings.Contains(strings.ToLower(shownSubject+"\n"+shownText), strings.ToLower(word))
+	return strings.Contains(strings.ToLower(shown[0]+"\n"+shown[1]), strings.ToLower(word))
 }
 
 func (c *conditions) addTimes(column string, after, before *time.Time) {
@@ -123,7 +126,7 @@ func (r AgentReader) addMessageConditions(c *conditions, filter agenttools.Messa
 	c.addWords(words)
 	if !r.areCodesShown {
 		for _, word := range words {
-			c.add("is_word_shown(message.subject, message.text, ?)", word)
+			c.add("is_word_shown(?, message.subject, message.text, message.link_url, message.link_title, message.link_description)", word)
 		}
 	}
 	if filter.Direction != "" {
