@@ -19,27 +19,20 @@ final class Updater: NSObject {
     private static let firstCheckDelaySeconds = 60.0
     // Signed by Apple's chain for the owner's Developer ID team (docs/maxwell/designs/releases.mdx). mac/ci.sh checks
     // each release against the same words, so that a release this refuses is never published.
-    private static let releaseRequirement =
-        "anchor apple generic and identifier \"app.maxwell.mac\" and certificate leaf[subject.OU] = \"9ARDRAN4L7\""
+    // A disk image's signature names the image's file, not the app, so only the app's names Maxwell's identifier.
+    private static let teamRequirement = "anchor apple generic and certificate leaf[subject.OU] = \"9ARDRAN4L7\""
+    private static let appRequirement = teamRequirement + " and identifier \"app.maxwell.mac\""
     private let queue = DispatchQueue(label: "maxwell.updater")
     private let onRestart: () -> Void
     private let runningCommit = Bundle.main.object(forInfoDictionaryKey: "MaxwellCommit") as? String ?? ""
-    private var checking = false
-    // A new app, checked and ready to take the running one's place once no call goes on.
-    private var stagedAppURL: URL?
-
-    /// Whether updates come by themselves. On until the owner turns them off, and kept between runs.
-    private(set) var automatic: Bool {
-        get { UserDefaults.standard.object(forKey: Self.automaticKey) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: Self.automaticKey) }
-    }
+    // Whether updates are on, kept between runs, and on until the owner turns them off.
+    private var state = UpdateState(automatic: UserDefaults.standard.object(forKey: Updater.automaticKey) as? Bool ?? true)
 
     /// Whether the phone rings or has a call. An update waits for it to end.
     var callInProgress = false {
         didSet {
-            if !callInProgress && oldValue {
-                installStagedApp()
-            }
+            state.callInProgress = callInProgress
+            installStagedApp()
         }
     }
 
@@ -48,7 +41,7 @@ final class Updater: NSObject {
         self.onRestart = onRestart
         super.init()
         menuItem.target = self
-        menuItem.state = automatic ? .on : .off
+        menuItem.state = state.automatic ? .on : .off
     }
 
     /// Whether this Maxwell is a release in a place it may replace itself. It logs why not.
@@ -90,15 +83,14 @@ final class Updater: NSObject {
         var code: SecCode?
         var requirement: SecRequirement?
         guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
-              SecRequirementCreateWithString(releaseRequirement as CFString, [], &requirement) == errSecSuccess, let requirement else {
+              SecRequirementCreateWithString(appRequirement as CFString, [], &requirement) == errSecSuccess, let requirement else {
             return false
         }
         return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
     }
 
     private func check() {
-        guard automatic, !checking, stagedAppURL == nil else { return }
-        checking = true
+        guard state.beginCheck() else { return }
         var request = URLRequest(url: Release.latestURL)
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
@@ -113,13 +105,13 @@ final class Updater: NSObject {
             }
             switch outcome {
             case .success(nil):
-                DispatchQueue.main.async { self.checking = false }
+                DispatchQueue.main.async { self.state.endCheck() }
             case .success(let release?):
                 log("Release \(release.version) (\(release.commit.prefix(7))) is published; this is \(self.runningCommit). Downloading it.")
                 self.download(release)
             case .failure(let error):
                 log("Could not learn of a newer Maxwell: \(error)")
-                DispatchQueue.main.async { self.checking = false }
+                DispatchQueue.main.async { self.state.endCheck() }
             }
         }.resume()
     }
@@ -138,7 +130,7 @@ final class Updater: NSObject {
                 self.queue.async { self.stage(release, imageURL: imageURL, workURL: workURL) }
             } catch {
                 log("Could not download Maxwell \(release.commit.prefix(7)): \(error)")
-                DispatchQueue.main.async { self.checking = false }
+                DispatchQueue.main.async { self.state.endCheck() }
             }
         }.resume()
     }
@@ -148,15 +140,18 @@ final class Updater: NSObject {
             let appURL = try Self.checkedApp(release, imageURL: imageURL, workURL: workURL)
             log("Maxwell \(release.commit.prefix(7)) is checked and ready.")
             DispatchQueue.main.async {
-                self.checking = false
-                self.stagedAppURL = appURL
+                guard self.state.endCheck(staging: appURL) else {
+                    log("Updates were turned off meanwhile: Maxwell \(release.commit.prefix(7)) is not installed.")
+                    Self.deleteWorkFolder(of: appURL)
+                    return
+                }
                 self.installStagedApp()
             }
         } catch {
             log("Will not update to Maxwell \(release.commit.prefix(7)): \(error)")
-            // A file it found wrong is never kept, and one left behind is in a temporary folder macOS empties itself.
-            _ = try? FileManager.default.removeItem(at: workURL)
-            DispatchQueue.main.async { self.checking = false }
+            // A file it found wrong is never kept.
+            Self.deleteWorkFolder(of: imageURL)
+            DispatchQueue.main.async { self.state.endCheck() }
         }
     }
 
@@ -172,7 +167,7 @@ final class Updater: NSObject {
             throw Release.InvalidError(description: "the image's SHA-256 is \(imageSHA256), not \(release.imageSHA256)")
         }
         // The image's own signature carries Apple's notarization, stapled by mac/ci.sh.
-        try checkSignature(of: imageURL, requirement: releaseRequirement + " and notarized", flags: [])
+        try checkSignature(of: imageURL, requirement: teamRequirement + " and notarized", flags: [])
         let mountURL = workURL.appendingPathComponent("mount")
         try FileManager.default.createDirectory(at: mountURL, withIntermediateDirectories: false)
         try runTool("/usr/bin/hdiutil", ["attach", imageURL.path, "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mountURL.path])
@@ -185,7 +180,7 @@ final class Updater: NSObject {
             log("Could not detach the update's image: \(error)")
         }
         try copyError.get()
-        try checkSignature(of: appURL, requirement: releaseRequirement,
+        try checkSignature(of: appURL, requirement: appRequirement,
                            flags: SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode))
         return appURL
     }
@@ -234,25 +229,22 @@ final class Updater: NSObject {
         return output
     }
 
-    /// Puts the staged app in the running one's place and restarts, unless a call goes on.
+    /// Puts the staged app in the running one's place and restarts, when updates are on and no call goes on.
     private func installStagedApp() {
-        guard let stagedAppURL, !callInProgress else { return }
-        self.stagedAppURL = nil
+        guard let stagedAppURL = state.takeInstallable() else { return }
         let bundleURL = Bundle.main.bundleURL
         let asideURL = stagedAppURL.deletingLastPathComponent().appendingPathComponent("Maxwell-previous.app")
-        do {
-            // Both moves stay on one volume, so each is a rename, and a failed second one puts the first back.
-            try FileManager.default.moveItem(at: bundleURL, to: asideURL)
-            do {
-                try FileManager.default.moveItem(at: stagedAppURL, to: bundleURL)
-            } catch {
-                try FileManager.default.moveItem(at: asideURL, to: bundleURL)
-                throw error
-            }
-        } catch {
-            log("Could not put the new Maxwell in place: \(error)")
-            // Left behind, it is in a temporary folder macOS empties itself.
-            _ = try? FileManager.default.removeItem(at: stagedAppURL.deletingLastPathComponent())
+        // Both moves stay on one volume, the work folder being on the app's own, so each is a rename.
+        switch AppSwap.swap(installedURL: bundleURL, stagedURL: stagedAppURL, asideURL: asideURL) {
+        case .swapped:
+            break
+        case .unchanged(let error):
+            log("Could not put the new Maxwell in place, and kept this one: \(error)")
+            Self.deleteWorkFolder(of: stagedAppURL)
+            return
+        case .stranded(let error):
+            // Nothing deletes the folder: the only Maxwell left is in it.
+            log("Could not put the new Maxwell in place, nor this one back: \(error). Move \(asideURL.path) to \(bundleURL.path).")
             return
         }
         log("Maxwell is updated. Starting the new one.")
@@ -263,9 +255,14 @@ final class Updater: NSObject {
             log("Could not start the new Maxwell: \(error)")
             return
         }
-        // The previous app, which the running process no longer needs. Left behind, macOS empties the folder itself.
-        _ = try? FileManager.default.removeItem(at: stagedAppURL.deletingLastPathComponent())
+        // The previous app, which the running process no longer needs.
+        Self.deleteWorkFolder(of: stagedAppURL)
         onRestart()
+    }
+
+    private static func deleteWorkFolder(of appURL: URL) {
+        // Left behind, it is in a temporary folder that macOS empties itself.
+        _ = try? FileManager.default.removeItem(at: appURL.deletingLastPathComponent())
     }
 
     /// Starts a shell that opens the app once this process has exited: a second Maxwell refuses to run beside the first.
@@ -279,8 +276,12 @@ final class Updater: NSObject {
     }
 
     @objc private func toggleAutomatic() {
-        automatic.toggle()
+        let automatic = !state.automatic
+        UserDefaults.standard.set(automatic, forKey: Self.automaticKey)
         menuItem.state = automatic ? .on : .off
+        if let droppedAppURL = state.setAutomatic(automatic) {
+            Self.deleteWorkFolder(of: droppedAppURL)
+        }
         if automatic {
             check()
         }
