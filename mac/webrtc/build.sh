@@ -4,6 +4,8 @@
 # exists for the Mac, so it is built from the PulseAudio project's release, with Meson and Ninja
 # from PyPI in a throwaway environment. It runs once per version; build-app.sh and ci.sh call it.
 set -eu
+# The library must run on the oldest macOS that Package.swift supports, not only on the Mac that builds it.
+export MACOSX_DEPLOYMENT_TARGET=14.4
 cd "$(dirname "$0")"
 version="2.1"
 source_url="https://freedesktop.org/software/pulseaudio/webrtc-audio-processing/webrtc-audio-processing-$version.tar.xz"
@@ -11,8 +13,10 @@ source_sha256="ae9302824b2038d394f10213cab05312c564a038434269f11dbf68f511f9f9fe"
 abseil_directory="abseil-cpp-20240722.0"
 prefix_path="$(cd .. && pwd)/.build/webrtc"
 stamp_path="$prefix_path/version"
+# A change to this script or to the interface builds the library again.
+stamp="$version $(cat build.sh shim.cc | shasum -a 256 | cut -d' ' -f1)"
 
-if [ -f "$stamp_path" ] && [ "$(cat "$stamp_path")" = "$version $(shasum -a 256 shim.cc | cut -d' ' -f1)" ]; then
+if [ -f "$stamp_path" ] && [ "$(cat "$stamp_path")" = "$stamp" ]; then
   exit 0
 fi
 work_path=$(mktemp -d)
@@ -42,5 +46,5 @@ libtool -static -no_warning_for_no_symbols -o "$prefix_path/libmaxwell-webrtc.a"
 mkdir -p "$prefix_path/licenses"
 cp "$source_path/COPYING" "$prefix_path/licenses/webrtc-audio-processing.txt"
 cp "$source_path/subprojects/$abseil_directory/LICENSE" "$prefix_path/licenses/abseil.txt"
-echo "$version $(shasum -a 256 shim.cc | cut -d' ' -f1)" > "$stamp_path"
+echo "$stamp" > "$stamp_path"
 echo "Built $prefix_path/libmaxwell-webrtc.a"
