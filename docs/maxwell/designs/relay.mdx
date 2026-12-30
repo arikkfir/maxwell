@@ -1,0 +1,147 @@
+---
+title: The relay, where agents and Macs meet
+description: How agents sign in to mcp.getmaxwell.app, how a Mac joins, how a call travels between them, what the relay keeps, and how it is delivered.
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge text="Agreed on 29 Dec 2026, being built" variant="note" /> · [KFIRS-883](https://cobranch.app/kfirs/issues/KFIRS-883), part of [Messages, for the owner and for agents](./messages.mdx). The accounts and the line to the Mac are in place; the addresses it serves and its delivery follow.
+
+**Decision**: the relay is one Go service, `relay/`, that speaks MCP and OAuth to agents and a small signed HTTP API to Macs. It keeps each Mac's public key and the hashes of agents' tokens, and holds the calls themselves in memory only while an agent waits.
+
+## Parts
+
+```mermaid
+flowchart LR
+  agent(("Agent"))
+  browser(("Owner's browser"))
+  mac(("Owner's Mac"))
+  google["Google"]
+  subgraph relay["relay, one process"]
+    web["web<br/>MCP, OAuth, pages, /v1"]
+    accounts["accounts<br/>who may use it"]
+    tunnel["tunnel<br/>calls that wait, in memory"]
+    database["database<br/>row-level security"]
+  end
+  pg[("PostgreSQL")]
+  agent -->|"/mcp, /oauth/token"| web
+  browser -->|"/oauth/authorize, consent"| web
+  mac -->|"/v1, signed"| web
+  web --> accounts
+  web --> tunnel
+  accounts --> database --> pg
+  accounts -->|"who is it"| google
+```
+
+| Part | Does |
+| --- | --- |
+| `relay/api/openapi.yaml` | The contract with Macs, from which the server is generated |
+| `relay/internal/web` | Only translates between HTTP and the two domains |
+| `relay/internal/accounts` | Sign-ins, tokens, Macs |
+| `relay/internal/tunnel` | The line of calls for each account's Mac |
+| `messages/agenttools` | The tools as agents see them. The relay lists them from here, and the Mac checks a call's arguments against the same schemas |
+| `messages/tunnelauth` | The signature on a Mac's requests, for both ends |
+
+## An agent signs in
+
+The relay is its own OAuth 2.1 server, as MCP's 2026-07-28 revision describes it, and Google only says who the owner is.
+
+```mermaid
+sequenceDiagram
+  participant A as Agent's app
+  participant B as Owner's browser
+  participant R as Relay
+  participant G as Google
+  A->>R: POST /mcp, no token
+  R-->>A: 401, where to sign in
+  A->>B: opens /oauth/authorize, with a PKCE challenge
+  B->>R: the app's ID, the URL of a document that describes it
+  R->>R: fetches that document, checks the redirect
+  R-->>B: to Google, with a sealed cookie
+  B->>G: signs in
+  G-->>B: back to the relay
+  R-->>B: "Let Claude use your messages?"
+  B->>R: Allow
+  R-->>B: to the app, with a code good for a minute, once
+  A->>R: POST /oauth/token
+  R-->>A: an access token for an hour, a refresh token for 30 days
+```
+
+- **Any app may ask, none is registered.** An app's ID is the `https` URL of its Client ID Metadata Document, whose host says whose the app is. The consent page shows that host and where the answer goes, and warns when that is a program on the owner's own computer, whose name nobody vouches for.
+- **A sign-in on its way lives in the browser**, sealed with a key that the relay makes when it starts. So only the browser that started it goes on, and nobody fills the relay's memory with sign-ins they never finish. A restart of the relay in those minutes means starting again.
+- **An account is only an ID** made of Google's issuer and the owner's number there. The relay keeps no address and no name of the owner.
+- **Tokens are random and kept as hashes**, so signing an agent out works on its next call. Each names its account in the clear, so that even the search for it runs under that account's row-level security.
+- **A refresh token is good once.** One that comes back a second time is in two hands, and signs its agent out. So does a code.
+- **An agent stays signed in** while it calls at least once in 30 days. An account has at most 50, and the one unused for longest makes room for another.
+
+## A Mac joins
+
+The Mac signs in on the same page, as the built-in app `maxwell-mac`, whose answer goes to `app.maxwell.mac:/connected`, an address macOS hands to Maxwell. The code is good only for `POST /v1/macs`, together with the PKCE verifier that Maxwell kept, the public half of an Ed25519 key pair it just made, and the Mac's name. A Mac that joins takes the place of the one before, which the page names. Joining ends that one's pulls at once. If the code comes a second time, it was in two hands, so the Mac that it joined is forgotten, and the owner connects again.
+
+From then on every request carries a token that the Mac signs for that request alone:
+
+| Claim | Says |
+| --- | --- |
+| `iss`, `sub` | Which Mac, of which account |
+| `aud` | The relay's address |
+| `method`, `path`, `bodySHA256` | What exactly it asks |
+| `iat`, `exp` | When: it is good for a minute, with 30 seconds of leeway |
+
+A Mac may do anything to its own account and nothing to another.
+
+## A call travels
+
+`POST /v1/tunnel/next` is held for 25 seconds, and `POST /v1/tunnel/answers/{requestID}` brings the answer, a text and whether it is an error. The relay passes arguments and answers on without reading them. What an agent is told when no answer comes says whether it may repeat the call:
+
+| What happened | The agent is told |
+| --- | --- |
+| No Mac joined the account | How the owner connects one |
+| The Mac is offline, or left before it took the call | Nothing was read, changed or sent |
+| The Mac took the call and didn't answer in 40 seconds | It may have happened: look before you repeat it |
+| 20 calls wait already | Nothing was read, changed or sent |
+
+When the relay starts, it gives each Mac a minute to come back before it says that the Mac is offline. When it stops, it ends every wait at once.
+
+## What it keeps
+
+| Table | Holds | Until |
+| --- | --- | --- |
+| `mac` | Account, public key, name | The owner disconnects, or another Mac joins |
+| `agent` | Account, the app's ID and name, when it signed in | It is signed out, goes 30 days without a call, or the Mac disconnects |
+| `token` | A hash, its agent, when it expires | It expires, or its agent goes |
+
+After "disconnect" nothing of the account is left. Every query runs in a transaction that names one account, and row-level security hides the others from it. The relay refuses to start as a database role that row-level security doesn't hold. Traces and logs name tools, accounts and outcomes, never what was asked or answered.
+
+## Where it runs
+
+Environment `relay` of `/cobranch.yaml` publishes the image and applies `relay/deploy` into the hub's cluster on every merge into `main`. The address, its certificate, the image repository and the place of Google's secret are the hub's ([Maxwell's relay on the hub](https://cobranch.app/kfirs/infra/blob/main/docs/designs/maxwell-relay.mdx)). One replica runs, since the calls are in its memory, so each delivery stops it for some seconds: agents get an error, and Macs come back by themselves.
+
+Job `relay` tests it against a real PostgreSQL, with a stand-in for Google, a browser, Macs and an agent. Job `relay-image` builds the image.
+
+## Decisions
+
+| Decision | Why | Rejected |
+| --- | --- | --- |
+| Client ID Metadata Documents alone | MCP's current revision deprecates dynamic registration, and Claude publishes these documents | Dynamic registration: a table that anyone on the internet can fill |
+| Tokens looked up in the database | Signing an agent out works at once | Signed tokens that nobody can take back for an hour |
+| A Mac signs each request | A request that leaks is worth one repetition within a minute and a half, and the relay keeps nothing that signs for a Mac | A token for the Mac, which whoever steals it from the relay or on the way can use |
+| The Mac uses the agents' consent page | One sign-in to keep safe, and the page can name the Mac that is replaced | A device code that the owner types |
+| The Mac's wire is a REST API, not MCP | The Mac asks, and never serves | An MCP server on the Mac behind the pull |
+
+## Security and failure modes
+
+- **A stolen request of a Mac** can be repeated until its token expires, as the relay remembers none. TLS carries them, a repeated answer finds nobody waiting, and a repeated pull takes a call that then fails for its agent.
+- **Fetching an app's document** reaches public addresses alone, follows no redirect, and stops after 5 seconds or 16 KB. The pod's network policy says the same.
+- **Pages** run no script, load nothing, can't be framed, and take the owner's answer from the page itself alone.
+- **Calls from web pages** are refused: a request with an `Origin` gets 403.
+- **Whoever runs the relay** could read calls as they pass. So could whoever may merge into this repository's `main`, which its reviews and jobs guard.
+- **The database is lost:** everyone signs in again. No message is in it.
+- **Google is down:** nobody new signs in. Agents and Macs that are signed in go on.
+
+## Manual steps
+
+The owner makes the Google client and adds its secret once ([the hub's manual steps](https://cobranch.app/kfirs/infra/blob/main/docs/designs/maxwell-relay.mdx#user-content-manual-steps)). Its ID goes into `relay/deploy/relay.yaml`.
+
+## Open questions
+
+None.
