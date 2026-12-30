@@ -63,6 +63,9 @@ paths:
                 $ref: "#/components/schemas/Mac"
         "304":
           description: It is still what If-None-Match names.
+          headers:
+            ETag:
+              schema: {type: string}
         default:
           $ref: "#/components/responses/Problem"
     delete:
@@ -95,6 +98,9 @@ paths:
                   $ref: "#/components/schemas/Agent"
         "304":
           description: They are still what If-None-Match names.
+          headers:
+            ETag:
+              schema: {type: string}
         default:
           $ref: "#/components/responses/Problem"
   /v1/agents/{agentID}:

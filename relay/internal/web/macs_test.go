@@ -98,8 +98,11 @@ func TestOwnerSignsAnAgentOut(t *testing.T) {
 	if len(agents) != 1 || agents[0].ClientID != agentID || agents[0].ExpiryTime.Before(time.Now()) {
 		t.Fatalf("the agents are %+v", agents)
 	}
-	if response, _ := mac.send(t.Context(), http.MethodGet, "/v1/agents", nil, map[string]string{"If-None-Match": eTag}); response.StatusCode != http.StatusNotModified {
-		t.Errorf("reading them unchanged got %d", response.StatusCode)
+	for path, eTag := range map[string]string{"/v1/agents": eTag, "/v1/macs/" + mac.mac.ID.String(): mac.eTag} {
+		response, _ := mac.send(t.Context(), http.MethodGet, path, nil, map[string]string{"If-None-Match": eTag})
+		if response.StatusCode != http.StatusNotModified || response.Header.Get("ETag") != eTag {
+			t.Errorf("reading %s unchanged got %d with ETag %s", path, response.StatusCode, response.Header.Get("ETag"))
+		}
 	}
 	if theirs, _ := list(eli); len(theirs) != 0 {
 		t.Errorf("another account sees %+v", theirs)

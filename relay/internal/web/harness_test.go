@@ -394,6 +394,8 @@ type fakeGoogle struct {
 	server  *httptest.Server
 	key     ed25519.PrivateKey
 	subject string
+	// nonce goes in its ID tokens in place of the relay's, unless it is empty.
+	nonce string
 	// grants are the codes it gave, with what the relay asked for.
 	grants map[string]url.Values
 }
@@ -450,8 +452,12 @@ func (g *fakeGoogle) token(w http.ResponseWriter, r *http.Request) {
 		g.Error(err)
 		return
 	}
+	nonce := grant.Get("nonce")
+	if g.nonce != "" {
+		nonce = g.nonce
+	}
 	idToken, err := jwt.Signed(signer).Claims(map[string]any{
-		"iss": g.server.URL, "sub": grant.Get("subject"), "aud": fakeClientID, "nonce": grant.Get("nonce"),
+		"iss": g.server.URL, "sub": grant.Get("subject"), "aud": fakeClientID, "nonce": nonce,
 		"email": grant.Get("subject") + "@example.com", "iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix(),
 	}).Serialize()
 	if err != nil {

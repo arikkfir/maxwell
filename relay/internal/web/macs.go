@@ -103,7 +103,7 @@ func (m macAPI) GetMac(ctx context.Context, request api.GetMacRequestObject) (ap
 	}
 	eTag := eTagOf(mac.Version)
 	if matches(request.Params.IfNoneMatch, eTag) {
-		return api.GetMac304Response{}, nil
+		return api.GetMac304Response{Headers: api.GetMac304ResponseHeaders{ETag: &eTag}}, nil
 	}
 	return api.GetMac200JSONResponse{Body: macBody(mac), Headers: api.GetMac200ResponseHeaders{ETag: &eTag}}, nil
 }
@@ -147,7 +147,7 @@ func (m macAPI) ListAgents(ctx context.Context, request api.ListAgentsRequestObj
 	hash := sha256.Sum256(content)
 	eTag := `"` + base64.RawURLEncoding.EncodeToString(hash[:]) + `"`
 	if matches(request.Params.IfNoneMatch, eTag) {
-		return api.ListAgents304Response{}, nil
+		return api.ListAgents304Response{Headers: api.ListAgents304ResponseHeaders{ETag: &eTag}}, nil
 	}
 	return api.ListAgents200JSONResponse{Body: bodies, Headers: api.ListAgents200ResponseHeaders{ETag: &eTag}}, nil
 }

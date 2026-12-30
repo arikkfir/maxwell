@@ -573,10 +573,18 @@ func (response ListAgents200JSONResponse) VisitListAgentsResponse(w http.Respons
 	return err
 }
 
+type ListAgents304ResponseHeaders struct {
+	ETag *string
+}
+
 type ListAgents304Response struct {
+	Headers ListAgents304ResponseHeaders
 }
 
 func (response ListAgents304Response) VisitListAgentsResponse(w http.ResponseWriter) error {
+	if response.Headers.ETag != nil {
+		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
+	}
 	w.WriteHeader(304)
 	return nil
 }
@@ -752,10 +760,18 @@ func (response GetMac200JSONResponse) VisitGetMacResponse(w http.ResponseWriter)
 	return err
 }
 
+type GetMac304ResponseHeaders struct {
+	ETag *string
+}
+
 type GetMac304Response struct {
+	Headers GetMac304ResponseHeaders
 }
 
 func (response GetMac304Response) VisitGetMacResponse(w http.ResponseWriter) error {
+	if response.Headers.ETag != nil {
+		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
+	}
 	w.WriteHeader(304)
 	return nil
 }

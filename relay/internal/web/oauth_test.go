@@ -96,6 +96,15 @@ func TestRefusedSignIns(t *testing.T) {
 	}
 }
 
+func TestIDTokenOfAnotherSignIn(t *testing.T) {
+	r := startRelay(t)
+	r.google.nonce = "another sign-in's"
+	page := r.browserOf("dana").open(r.url + "/oauth/authorize?" + newSignIn(agentID, agentRedirect).query().Encode())
+	if page.status != http.StatusInternalServerError || !strings.Contains(page.body, "The sign-in stopped") {
+		t.Errorf("it got %d: %s", page.status, page.body)
+	}
+}
+
 func TestSignInStaysInItsBrowser(t *testing.T) {
 	r := startRelay(t)
 	b := r.browserOf("dana")

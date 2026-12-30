@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"sync"
+	"sync/atomic"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"go.opentelemetry.io/otel"
@@ -31,9 +31,9 @@ type Provider struct {
 	redirectURL string
 	httpClient  *http.Client
 
-	mutex sync.Mutex
-	// discovered is nil until the first sign-in, so that Google's trouble fails sign-ins and not the relay's start.
-	discovered *oidc.Provider
+	// discovered is nil until the first sign-in, so that Google's trouble fails sign-ins and not the relay's start. The
+	// first few may each ask Google, so that none waits for another's answer.
+	discovered atomic.Pointer[oidc.Provider]
 }
 
 // New answers the provider at an issuer, for the client that the owner registered there with this redirect URL.
@@ -42,17 +42,16 @@ func New(issuer, clientID, secret, redirectURL string, httpClient *http.Client) 
 }
 
 func (p *Provider) discover(ctx context.Context) (*oidc.Provider, *oauth2.Config, error) {
-	p.mutex.Lock()
-	defer p.mutex.Unlock()
-	if p.discovered == nil {
-		discovered, err := oidc.NewProvider(oidc.ClientContext(ctx, p.httpClient), p.issuer)
-		if err != nil {
+	provider := p.discovered.Load()
+	if provider == nil {
+		var err error
+		if provider, err = oidc.NewProvider(oidc.ClientContext(ctx, p.httpClient), p.issuer); err != nil {
 			return nil, nil, fmt.Errorf("discover %s: %w", p.issuer, err)
 		}
-		p.discovered = discovered
+		p.discovered.Store(provider)
 	}
-	return p.discovered, &oauth2.Config{
-		ClientID: p.clientID, ClientSecret: p.secret, Endpoint: p.discovered.Endpoint(), RedirectURL: p.redirectURL,
+	return provider, &oauth2.Config{
+		ClientID: p.clientID, ClientSecret: p.secret, Endpoint: provider.Endpoint(), RedirectURL: p.redirectURL,
 		Scopes: []string{oidc.ScopeOpenID, "email"},
 	}, nil
 }
