@@ -30,10 +30,13 @@ func (s *Store) SetHiddenFromAgents(ctx context.Context, conversationIDs []strin
 			WHERE NOT ? AND number IN (SELECT number FROM person_number WHERE conversation_id = ?)`)
 }
 
-// SetMuted keeps the banners of conversations from showing, or has them show again. An ID the store doesn't hold is
-// ignored.
+// SetMuted keeps the banners of conversations from showing, or has them show again. The choice for one that the store
+// doesn't hold is kept until it comes back.
 func (s *Store) SetMuted(ctx context.Context, conversationIDs []string, isMuted bool) error {
-	return s.choose(ctx, conversationIDs, isMuted, "UPDATE conversation SET is_muted = ? WHERE id = ?")
+	return s.choose(ctx, conversationIDs, isMuted, "UPDATE conversation SET is_muted = ? WHERE id = ?",
+		`INSERT INTO removed_conversation_choice (is_muted, conversation_id, number, is_hidden_from_agents)
+			SELECT ?1, ?2, '', FALSE WHERE NOT EXISTS (SELECT 1 FROM conversation WHERE id = ?2)
+			ON CONFLICT (conversation_id) DO UPDATE SET is_muted = excluded.is_muted`)
 }
 
 // choose writes a choice with statements that each take it and a conversation's ID.

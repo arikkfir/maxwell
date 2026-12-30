@@ -627,6 +627,25 @@ func TestAnEmptiedStoreIsToldOfWhateverFailsAfter(t *testing.T) {
 	}
 }
 
+func TestAConversationThatComesBackStaysMuted(t *testing.T) {
+	for name, isHeldWhenMuted := range map[string]bool{"muted before it went": true, "muted while it was gone": false} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			if isHeldWhenMuted {
+				check(t, b.HandleConversation(t.Context(), testConversation("a", 5)))
+			}
+			check(t, b.SetMuted(t.Context(), []string{"a"}, true))
+			check(t, b.HandleConversationRemoved(t.Context(), "a"))
+			b.phone.conversations = []store.Conversation{testConversation("a", 0)}
+			check(t, b.HandleMessage(t.Context(), testMessage("m", "a", 0), false))
+			last := b.events[len(b.events)-1]
+			if last.Kind != EventMessageArrived || !last.Conversation.IsMuted {
+				t.Errorf("the last event is %+v", last)
+			}
+		})
+	}
+}
+
 func TestAnEmptiedStoreStaysEmpty(t *testing.T) {
 	copyAll := func(ctx context.Context, b *bench) error { return b.copyAll(ctx) }
 	resets := map[string]func(ctx context.Context, b *bench) error{

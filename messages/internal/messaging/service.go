@@ -377,5 +377,9 @@ func (s *Service) conversationOf(ctx context.Context, message store.Message) (st
 		return conversation, fmt.Errorf("get the conversation of message %s: %w", message.ID, err)
 	}
 	slog.InfoContext(ctx, "A message arrived before its conversation", "conversationID", conversation.ID)
-	return conversation, s.store.SaveConversations(ctx, []store.Conversation{conversation})
+	if err := s.store.SaveConversations(ctx, []store.Conversation{conversation}); err != nil {
+		return conversation, err
+	}
+	// The phone doesn't know what the owner chose for it before it went.
+	return s.store.GetConversation(ctx, message.ConversationID)
 }
