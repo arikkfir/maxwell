@@ -65,8 +65,9 @@ var Tools = []Tool{
 		InputSchema: schemaFor[ReadConversationsInput](map[string]bounds{
 			"conversationIDs": {1, MaxReadConversationCount}, "messagesPerConversation": {1, MaxMessagesPerConversation},
 		}),
-		IsReadOnly:  true,
-		Description: "Returns the newest messages of many conversations at once, named by their IDs or by a filter. Reading marks nothing as read.",
+		IsReadOnly: true,
+		Description: "Returns the newest messages of many conversations at once, newest first, named by their IDs or by a filter. Reading marks " +
+			"nothing as read.",
 	},
 	{
 		Name:        SearchMessages,

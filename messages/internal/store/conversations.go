@@ -15,6 +15,9 @@ var ErrNotFound = errors.New("not found")
 const conversationColumns = `id, name, is_group, protocol, folder, is_unread, is_pinned, is_read_only,
 	last_message_id, last_message_time_us, last_message_text, last_message_is_outgoing`
 
+// choiceColumns are what the owner chose on this Mac, which saving what the phone says leaves as it is.
+const choiceColumns = "is_hidden_from_agents, is_muted"
+
 // ConversationFilter says which conversations to list. Its fields all have to match, and an empty one matches any.
 type ConversationFilter struct {
 	Folder Folder
@@ -161,7 +164,7 @@ func checkConversation(ctx context.Context, tx *sql.Tx, id string) error {
 }
 
 func queryConversations(ctx context.Context, tx *sql.Tx, where string, arguments ...any) ([]Conversation, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT "+conversationColumns+" FROM conversation WHERE "+where, arguments...)
+	rows, err := tx.QueryContext(ctx, "SELECT "+conversationColumns+", "+choiceColumns+" FROM conversation WHERE "+where, arguments...)
 	if err != nil {
 		return nil, fmt.Errorf("query conversations: %w", err)
 	}
@@ -169,7 +172,7 @@ func queryConversations(ctx context.Context, tx *sql.Tx, where string, arguments
 		var c Conversation
 		var lastMessageTimeUS int64
 		err := rows.Scan(&c.ID, &c.Name, &c.IsGroup, &c.Protocol, &c.Folder, &c.IsUnread, &c.IsPinned, &c.IsReadOnly,
-			&c.LastMessage.ID, &lastMessageTimeUS, &c.LastMessage.Text, &c.LastMessage.IsOutgoing)
+			&c.LastMessage.ID, &lastMessageTimeUS, &c.LastMessage.Text, &c.LastMessage.IsOutgoing, &c.IsHiddenFromAgents, &c.IsMuted)
 		c.LastMessage.Time = Timestamp{time.UnixMicro(lastMessageTimeUS)}
 		return c, err
 	})

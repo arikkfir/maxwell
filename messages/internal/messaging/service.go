@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	// The phone took changes over four times as fast this way as one after another.
-	maxParallelChangeCount = 5
+	// MaxParallelChangeCount is how many changes to have the phone make at a time: it took them over four times as fast this
+	// way as one after another.
+	MaxParallelChangeCount = 5
 	// A message older than this, even by a phone's clock that is behind, was not waited for: it is one the Mac missed.
 	maxArrivalAge = maxClockDifference + 5*time.Minute
 )
@@ -132,7 +133,7 @@ func (s *Service) forEachID(ctx context.Context, ids []string, do func(ctx conte
 	errs := make([]error, len(ids))
 	indexes := make(chan int)
 	var workers sync.WaitGroup
-	for range min(len(ids), maxParallelChangeCount) {
+	for range min(len(ids), MaxParallelChangeCount) {
 		workers.Go(func() {
 			for index := range indexes {
 				errs[index] = do(ctx, ids[index])
@@ -232,6 +233,27 @@ func (s *Service) deleteMessage(ctx context.Context, messageID string) error {
 	}
 	return s.HandleMessageRemoved(s.store.ForPhone(ctx), message.ConversationID, messageID)
 }
+
+// SetHiddenFromAgents hides conversations from agents, or shows them again.
+func (s *Service) SetHiddenFromAgents(ctx context.Context, conversationIDs []string, isHidden bool) error {
+	if err := s.store.SetHiddenFromAgents(ctx, conversationIDs, isHidden); err != nil {
+		return err
+	}
+	s.notify(ctx, Event{Kind: EventConversationsChanged})
+	return nil
+}
+
+// SetMuted keeps the banners of conversations from showing on this Mac, or has them show again.
+func (s *Service) SetMuted(ctx context.Context, conversationIDs []string, isMuted bool) error {
+	if err := s.store.SetMuted(ctx, conversationIDs, isMuted); err != nil {
+		return err
+	}
+	s.notify(ctx, Event{Kind: EventConversationsChanged})
+	return nil
+}
+
+// Explain says in a sentence why any of this failed.
+func (s *Service) Explain(err error) string { return s.phone.Explain(err) }
 
 // Forget empties the store, once the phone is no longer paired.
 func (s *Service) Forget(ctx context.Context) error {

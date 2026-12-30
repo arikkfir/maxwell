@@ -864,7 +864,7 @@ func TestABatchMakesSeveralChangesAtATime(t *testing.T) {
 		b := newBench(t)
 		b.phone.changeInterval = time.Second
 		ids := []string{}
-		for index := range 2*maxParallelChangeCount + 1 {
+		for index := range 2*MaxParallelChangeCount + 1 {
 			ids = append(ids, strconv.Itoa(index))
 			check(t, b.HandleConversation(t.Context(), testConversation(ids[index], 5)))
 		}

@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 const (
@@ -83,32 +82,19 @@ func (s *Store) SearchMessages(ctx context.Context, text string, folder Folder, 
 	if len(words) == 0 {
 		return []Message{}, nil
 	}
-	source := `message JOIN conversation ON conversation.id = message.conversation_id WHERE message.state <> 'notice'`
-	arguments := []any{}
+	var c conditions
+	c.add("message.state <> 'notice'")
 	if folder == "" {
-		source += " AND conversation.folder IN ('inbox', 'archive')"
+		c.add("conversation.folder IN ('inbox', 'archive')")
 	} else {
-		source, arguments = source+" AND conversation.folder = ?", append(arguments, folder)
+		c.add("conversation.folder = ?", folder)
 	}
-	var phrases []string
-	for _, word := range words {
-		if utf8.RuneCountInString(word) >= minIndexedRuneCount {
-			phrases = append(phrases, `"`+strings.ReplaceAll(word, `"`, `""`)+`"`)
-			continue
-		}
-		pattern := containsPattern(word)
-		source += ` AND (message.text LIKE ? ESCAPE '\' OR message.subject LIKE ? ESCAPE '\')`
-		arguments = append(arguments, pattern, pattern)
-	}
-	if len(phrases) > 0 {
-		source += " AND message.row_number IN (SELECT rowid FROM message_text WHERE message_text MATCH ?)"
-		arguments = append(arguments, strings.Join(phrases, " "))
-	}
+	c.addWords(words)
 	var messages []Message
 	err := s.read(ctx, func(tx *sql.Tx) error {
 		var err error
-		messages, err = queryMessages(ctx, tx,
-			source+" ORDER BY message.sent_time_us DESC, message.row_number DESC LIMIT ?", append(arguments, limit)...)
+		messages, err = queryMessages(ctx, tx, "message JOIN conversation ON conversation.id = message.conversation_id WHERE "+c.where()+
+			" ORDER BY message.sent_time_us DESC, message.row_number DESC LIMIT ?", append(c.arguments, limit)...)
 		return err
 	})
 	if err != nil {
