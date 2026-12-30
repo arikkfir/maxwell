@@ -26,13 +26,15 @@ import (
 const (
 	// maxAnswerLength is the longest text that a Mac answers with. Pages of 80 KB fit many times over.
 	maxAnswerLength = 1_000_000
-	// maxMacRequestByteCount leaves room for a text's escapes in JSON.
-	maxMacRequestByteCount = 4 << 20
+	// maxMacAnswerByteCount leaves room for a text's escapes in JSON.
+	maxMacAnswerByteCount = 4 << 20
+	// maxMacRequestByteCount is for every other request, since anyone can make the relay read one.
+	maxMacRequestByteCount = 64 << 10
 )
 
 var (
 	errNoPrecondition = errors.New("a change names what it was decided on in If-Match")
-	errTooLong        = errors.New("an answer's text is at most 1 MB")
+	errTooLong        = errors.New("an answer's text is at most 1 MB, and any other request 64 KB")
 )
 
 // macAPI is the API that Macs use (api/openapi.yaml).
@@ -45,7 +47,17 @@ type macKey struct{}
 // authenticateMac lets in the requests that a joined Mac signed. Only joining takes none: a Mac has no key before it.
 func (h *handler) authenticateMac(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxMacRequestByteCount))
+		isJoining := r.Pattern == "POST /v1/macs"
+		token, isSigned := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !isSigned && !isJoining {
+			writeProblem(w, r, accounts.ErrUnauthenticated)
+			return
+		}
+		maxByteCount := int64(maxMacRequestByteCount)
+		if r.Pattern == "POST /v1/tunnel/answers/{requestID}" {
+			maxByteCount = maxMacAnswerByteCount
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxByteCount))
 		if _, isTooLong := errors.AsType[*http.MaxBytesError](err); isTooLong {
 			writeProblem(w, r, errTooLong)
 			return
@@ -55,11 +67,10 @@ func (h *handler) authenticateMac(next http.Handler) http.Handler {
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
-		if r.Pattern == "POST /v1/macs" {
+		if isJoining {
 			next.ServeHTTP(w, r)
 			return
 		}
-		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		mac, err := h.accounts.AuthenticateMac(r.Context(), token, tunnelauth.Request{Method: r.Method, Path: r.URL.Path, Body: body})
 		if err != nil {
 			writeProblem(w, r, err)
@@ -220,7 +231,7 @@ var problemKinds = []struct {
 	{accounts.ErrChanged, http.StatusPreconditionFailed, "changed", "It changed since it was read"},
 	{accounts.ErrInvalidMac, http.StatusBadRequest, "invalid-mac", "The Mac's key or name can't be used"},
 	{errNoPrecondition, http.StatusPreconditionRequired, "no-precondition", "The change needs If-Match"},
-	{errTooLong, http.StatusRequestEntityTooLarge, "too-long", "The answer is too long"},
+	{errTooLong, http.StatusRequestEntityTooLarge, "too-long", "The request is too long"},
 	{tunnel.ErrNotAwaited, http.StatusNotFound, "not-awaited", "No agent waits for this answer any more"},
 }
 
