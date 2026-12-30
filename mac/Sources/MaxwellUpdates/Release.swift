@@ -24,8 +24,13 @@ public struct Release: Decodable, Equatable {
     /// The newest release's description.
     public static let latestURL = URL(string: "latest/release.json", relativeTo: publishedURL)!.absoluteURL
 
+    /// InvalidError says why a release, or a download of one, is not taken.
     public struct InvalidError: Error, CustomStringConvertible {
         public let description: String
+
+        public init(description: String) {
+            self.description = description
+        }
     }
 
     /// Reads a release.json, and refuses one whose fields could lead the download anywhere but to

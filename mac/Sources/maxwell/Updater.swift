@@ -179,7 +179,7 @@ final class Updater: NSObject {
             // The image stays attached until the Mac restarts; the copy is what counts.
             log("Could not detach the update's image: \(error)")
         }
-        try copyError.get()
+        _ = try copyError.get()
         try checkSignature(of: appURL, requirement: appRequirement,
                            flags: SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode))
         return appURL
