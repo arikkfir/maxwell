@@ -25,6 +25,7 @@ public final class NotificationsProvider extends ContentProvider {
     static final String METHOD_ACT = "act";
     static final String KEY_EVENTS = "events";
     static final String KEY_DONE = "done";
+    static final String KEY_SESSION = "session";
     private static final long WAIT_MILLIS = 20_000;
 
     @Override
@@ -37,15 +38,10 @@ public final class NotificationsProvider extends ContentProvider {
         Bundle answer = new Bundle();
         try {
             if (METHOD_WAIT.equals(method)) {
-                List<JSONObject> events = NotificationEvents.take(WAIT_MILLIS);
-                String[] lines = new String[events.size()];
-                for (int i = 0; i < lines.length; i++) {
-                    lines[i] = events.get(i).toString();
-                }
-                answer.putStringArray(KEY_EVENTS, lines);
+                List<String> events = NotificationEvents.take(arg, WAIT_MILLIS);
+                answer.putStringArray(KEY_EVENTS, events.toArray(new String[0]));
             } else if (METHOD_SNAPSHOT.equals(method)) {
-                // A Mac that connects starts afresh: what was queued for the one before is replaced.
-                NotificationEvents.clear();
+                answer.putString(KEY_SESSION, NotificationEvents.startSession());
                 NotificationRelay.snapshot();
                 Presence.resend();
             } else if (METHOD_ACT.equals(method) && arg != null) {

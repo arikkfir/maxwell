@@ -115,7 +115,6 @@ public final class Agent {
     private volatile boolean callRequested;
     // Whether the Mac's owner has copies cross. Off until the Mac says so on each connection.
     private volatile boolean clipboardShared;
-    // One thread for the Mac's copies: setting a picture takes a moment, the voice must not wait for it, and copies keep their order.
     private final Notifications notifications = new Notifications();
     // One thread for the Mac's requests of notifications: a reply takes a moment, and requests keep their order.
     private final ExecutorService notificationRequests = Executors.newSingleThreadExecutor(runnable -> {
@@ -123,6 +122,7 @@ public final class Agent {
         thread.setDaemon(true);
         return thread;
     });
+    // One thread for the Mac's copies: setting a picture takes a moment, the voice must not wait for it, and copies keep their order.
     private final ExecutorService clipboardRequests = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "clipboard requests");
         thread.setDaemon(true);
@@ -301,8 +301,6 @@ public final class Agent {
         }
     }
 
-    // Sends the Mac each copy made on the phone, soon after it is made. Android tells an app of a
-    // copy only on a thread that runs a message loop, which the agent has none of, so it looks twice a second.
     // An open wakes the screen first: the app opens behind the lock otherwise. When the companion could not open the
     // notification's own screen, the app's first one opens, which the shell user may start from the background.
     private void requestOfNotification(String request) {
@@ -335,6 +333,8 @@ public final class Agent {
         }
     }
 
+    // Sends the Mac each copy made on the phone, soon after it is made. Android tells an app of a
+    // copy only on a thread that runs a message loop, which the agent has none of, so it looks twice a second.
     private void shareClipboard(DataOutputStream output, Thread reader) {
         try {
             while (reader.isAlive()) {

@@ -38,7 +38,10 @@ final class NotificationEvents {
     private static final int ICON_PIXEL_SIZE = 96;
     private static final int PICTURE_PIXEL_SIZE = 640;
     private static final int PICTURE_JPEG_QUALITY = 75;
-    private static final List<JSONObject> queued = new ArrayList<>();
+    // Well below the 1 MB that one binder answer may carry.
+    private static final int TAKEN_CHARACTER_LIMIT = 200_000;
+    private static final List<String> queued = new ArrayList<>();
+    private static long session;
 
     private NotificationEvents() {
     }
@@ -49,31 +52,48 @@ final class NotificationEvents {
                 // A Mac that has not asked for so long is gone; it takes a snapshot when it comes back.
                 queued.remove(0);
             }
-            queued.add(event);
+            queued.add(event.toString());
             queued.notifyAll();
         }
     }
 
-    /** Waits up to timeoutMillis for events, and takes them all. */
-    static List<JSONObject> take(long timeoutMillis) throws InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+    /**
+     * Starts a session for a Mac that connects: what was queued for the one before is dropped,
+     * and a wait of an older session ends with nothing, so it can't take the new one's events.
+     */
+    static String startSession() {
         synchronized (queued) {
-            while (queued.isEmpty()) {
-                long leftMillis = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
-                if (leftMillis <= 0) {
-                    return new ArrayList<>();
-                }
-                queued.wait(leftMillis);
-            }
-            List<JSONObject> taken = new ArrayList<>(queued);
             queued.clear();
-            return taken;
+            session++;
+            queued.notifyAll();
+            return Long.toString(session);
         }
     }
 
-    static void clear() {
+    /**
+     * Waits up to timeoutMillis for events of the session, and takes those that fit in one
+     * answer; the rest wait for the next call.
+     */
+    static List<String> take(String sessionName, long timeoutMillis) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+        List<String> taken = new ArrayList<>();
         synchronized (queued) {
-            queued.clear();
+            while (queued.isEmpty()) {
+                long leftMillis = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+                if (leftMillis <= 0 || !Long.toString(session).equals(sessionName)) {
+                    return taken;
+                }
+                queued.wait(leftMillis);
+            }
+            if (!Long.toString(session).equals(sessionName)) {
+                return taken;
+            }
+            int characterCount = 0;
+            while (!queued.isEmpty() && (taken.isEmpty() || characterCount + queued.get(0).length() <= TAKEN_CHARACTER_LIMIT)) {
+                characterCount += queued.get(0).length();
+                taken.add(queued.remove(0));
+            }
+            return taken;
         }
     }
 

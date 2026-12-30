@@ -5,6 +5,7 @@ import android.app.Notification;
 import android.app.PendingIntent;
 import android.app.RemoteInput;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
@@ -127,6 +128,10 @@ public final class NotificationRelay extends NotificationListenerService {
     private static boolean send(NotificationRelay relay, PendingIntent intent, Intent filledIn) throws PendingIntent.CanceledException {
         if (intent == null) {
             return false;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            intent.send(relay, 0, filledIn);
+            return true;
         }
         ActivityOptions options = ActivityOptions.makeBasic()
                 .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);

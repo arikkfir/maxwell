@@ -28,6 +28,7 @@ final class PhoneNotifications: NSObject, UNUserNotificationCenterDelegate {
     private var center: UNUserNotificationCenter?
     // What the phone shows now, by key, as it last came: a notification's actions name its parts by place.
     private var shown = [String: PhoneNotification]()
+    private var noted = [String: Int64]()
     private var categories = [String: UNNotificationCategory]()
     private var unavailableLogged = false
     private let picturesURL = FileManager.default.temporaryDirectory.appending(path: "Maxwell notifications")
@@ -90,7 +91,11 @@ final class PhoneNotifications: NSObject, UNUserNotificationCenterDelegate {
                                   messagesConnected: messagesConnected())
         let decision = NotificationRules.decide(notification, rules: settings.rules, situation: situation)
         let earlier = shown[notification.key]
-        settings.note(notification, decision: decision)
+        // A snapshot posts again what the phone still shows, which Recent already lists.
+        if noted[notification.key] != notification.postTime {
+            noted[notification.key] = notification.postTime
+            settings.note(notification, decision: decision)
+        }
         guard decision.delivery != .skip else { return }
         // A snapshot repeats what the Mac already shows, and an update may ask to sound once only.
         let repeated = earlier.map { $0.postTime == notification.postTime || notification.onlyAlertOnce == true } ?? false
@@ -255,7 +260,8 @@ enum ClaudeDuet {
             let folderURL = FileManager.default.temporaryDirectory.appending(path: "Ask Claude")
             try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
             let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
-            let fileURL = folderURL.appending(path: "Notification from \(appName) \(stamp).md")
+            // The app names itself, so its name stays out of the file's path.
+            let fileURL = folderURL.appending(path: "Notification \(stamp).md")
             try request.write(to: fileURL, atomically: true, encoding: .utf8)
             NSWorkspace.shared.open([fileURL], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration()) { _, error in
                 if let error {

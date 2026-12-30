@@ -46,17 +46,20 @@ final class Notifications {
      * reader ends. Each event is a line of JSON, which crosses in chunks.
      */
     void share(DataOutputStream output, Thread reader) {
-        boolean snapshotTaken = false;
+        String session = null;
         boolean failureLogged = false;
         try {
             while (reader.isAlive()) {
                 try {
-                    if (!snapshotTaken) {
-                        call("snapshot", null);
-                        snapshotTaken = true;
+                    if (session == null) {
+                        Bundle started = call("snapshot", null);
+                        session = started == null ? null : started.getString("session");
+                        if (session == null) {
+                            throw new IllegalStateException("the companion named no session");
+                        }
                         log("The companion sends the Mac the phone's notifications.");
                     }
-                    Bundle answer = call("wait", null);
+                    Bundle answer = call("wait", session);
                     String[] events = answer == null ? null : answer.getStringArray("events");
                     if (events != null) {
                         for (String event : events) {
@@ -65,6 +68,8 @@ final class Notifications {
                     }
                     failureLogged = false;
                 } catch (ReflectiveOperationException | RuntimeException e) {
+                    // Events may have been lost with the call, so the Mac starts again from a snapshot.
+                    session = null;
                     forgetProvider();
                     if (!failureLogged) {
                         failureLogged = true;

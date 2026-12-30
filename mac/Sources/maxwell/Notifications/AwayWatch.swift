@@ -16,12 +16,17 @@ final class AwayWatch: NSObject, CBCentralManagerDelegate {
     private static let signalAveragingWeight = 0.15
     // A signal not heard for this long is from a phone out of reach.
     private static let silentSignalSeconds = 30.0
+    // The Mac listens for a few seconds in every fifteen, and not while it is locked, which says
+    // the owner is away anyway: a scan that never ends keeps the radio busy and the app awake.
+    private static let scanIntervalSeconds = 15.0
+    private static let scanSeconds = 3.0
 
     private var macLocked = false
     private var phone: PhonePresence?
     private var averageSignalStrength: Double?
     private var lastSignalDate: Date?
     private var central: CBCentralManager?
+    private var scanTimer: Timer?
 
     /// Why the owner is away, or nil while they are at the Mac.
     var awayReason: String? {
@@ -57,13 +62,30 @@ final class AwayWatch: NSObject, CBCentralManagerDelegate {
     @objc private func unlocked() {
         // Waking screens can still show the lock screen, which then says so.
         macLocked = false
+        if lastSignalDate != nil {
+            // Nothing was listened for while locked: the phone gets until the next scans to be heard.
+            lastSignalDate = Date()
+        }
+    }
+
+    private func scanOnce() {
+        guard let central, central.state == .poweredOn, !macLocked, !central.isScanning else { return }
+        // Every signal: the phone's carries Maxwell's service in its data only, which a filter on services misses.
+        central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.scanSeconds) { [weak self] in
+            self?.central?.stopScan()
+        }
     }
 
     nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
         MainActor.assumeIsolated {
             if central.state == .poweredOn {
-                // Every signal: the phone's carries Maxwell's service in its data only, which a filter on services misses.
-                central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+                if scanTimer == nil {
+                    scanTimer = Timer.scheduledTimer(withTimeInterval: Self.scanIntervalSeconds, repeats: true) { [weak self] _ in
+                        MainActor.assumeIsolated { self?.scanOnce() }
+                    }
+                }
+                scanOnce()
                 log("Listening for the phone's Bluetooth signal, to tell how far it is.")
             } else {
                 log("Bluetooth is \(central.state == .unauthorized ? "not allowed" : "off"): Maxwell cannot tell how far the phone is.")
