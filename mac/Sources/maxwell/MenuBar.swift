@@ -387,7 +387,7 @@ final class MenuBar: NSObject {
         return Banner.makePanel(content: Banner.makeContent(
             titleLabel: NSTextField(labelWithString: caller),
             detailLabel: NSTextField(labelWithString: detail),
-            buttons: ringsDuringCall && !secondCallKnown ? [] : [declineButton, answerButton]))
+            buttons: ringsDuringCall && !secondCallKnown ? [] : [declineButton, answerButton]), edgeColor: .systemGreen, edgePulses: true)
     }
 
     @objc private func answerSecondCall() {

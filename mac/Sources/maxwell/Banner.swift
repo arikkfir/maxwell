@@ -4,10 +4,11 @@ import AppKit
 /// that never takes the keyboard, and its round buttons. The ringing banner and the banner of
 /// a call in progress are both built from them, so they look and behave alike.
 enum Banner {
-    private static let cornerRadius: CGFloat = 18
-    static let minimumWidth: CGFloat = 340
-    private static let buttonDiameter: CGFloat = 34
+    private static let cornerRadius: CGFloat = 22
+    static let minimumWidth: CGFloat = 420
+    private static let buttonDiameter: CGFloat = 42
     private static let screenMargin: CGFloat = 12
+    private static let edgeWidth: CGFloat = 2.5
     private static let droppedTopRightKey = "bannerDroppedTopRight"
     // The banners that somebody still holds, shown or not.
     private static let panels = NSHashTable<NSPanel>.weakObjects()
@@ -45,7 +46,10 @@ enum Banner {
     /// A panel that shows content, drawn after the banner macOS shows for a call on an iPhone:
     /// translucent and rounded, and at least minimumWidth wide. It shows where the owner last
     /// dropped a banner, or at the top right of the main screen, and can be dragged from there.
-    static func makePanel(content: NSView, minimumWidth: CGFloat = Banner.minimumWidth) -> NSPanel {
+    /// A call's banner has an edge of edgeColor, which sets it apart from the windows behind
+    /// it, and the edge of a ringing call pulses.
+    static func makePanel(content: NSView, minimumWidth: CGFloat = Banner.minimumWidth, edgeColor: NSColor? = nil,
+                          edgePulses: Bool = false) -> NSPanel {
         content.translatesAutoresizingMaskIntoConstraints = false
         let background = DraggedBackground()
         background.material = .hudWindow
@@ -54,6 +58,10 @@ enum Banner {
         // A mask image, not the layer's corner radius: that one leaves the blur and the
         // shadow behind the window square, which shows as a pale edge around each corner.
         background.maskImage = roundedMaskImage
+        if let edgeColor {
+            // Under the content, so the buttons keep their clicks.
+            background.addSubview(makeEdge(color: edgeColor, pulses: edgePulses, in: background))
+        }
         background.addSubview(content)
         NSLayoutConstraint.activate([
             content.leadingAnchor.constraint(equalTo: background.leadingAnchor),
@@ -81,6 +89,28 @@ enum Banner {
         return panel
     }
 
+    /// A coloured line along the banner's rounded edge, which fades in and out when it pulses.
+    private static func makeEdge(color: NSColor, pulses: Bool, in background: NSView) -> NSView {
+        let edge = NSView()
+        edge.wantsLayer = true
+        edge.layer?.cornerRadius = cornerRadius
+        edge.layer?.borderWidth = edgeWidth
+        edge.layer?.borderColor = color.cgColor
+        edge.frame = background.bounds
+        edge.autoresizingMask = [.width, .height]
+        if pulses {
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 1
+            pulse.toValue = 0.25
+            pulse.duration = 0.7
+            pulse.autoreverses = true
+            pulse.repeatCount = .infinity
+            pulse.isRemovedOnCompletion = false
+            edge.layer?.add(pulse, forKey: "pulse")
+        }
+        return edge
+    }
+
     /// Shows lowerPanel under panel, with their right edges in line, and keeps it there while panel is dragged.
     static func show(_ lowerPanel: NSPanel, below panel: NSPanel) {
         lowerPanel.setFrameTopLeftPoint(NSPoint(x: panel.frame.maxX - lowerPanel.frame.width, y: panel.frame.minY - 8))
@@ -90,25 +120,25 @@ enum Banner {
 
     /// A banner's content: two lines of text at the left, which take the spare width, and round buttons at the right.
     static func makeContent(titleLabel: NSTextField, detailLabel: NSTextField, buttons: [NSButton]) -> NSStackView {
-        titleLabel.font = .systemFont(ofSize: 14, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
         titleLabel.lineBreakMode = .byTruncatingTail
-        detailLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        detailLabel.font = .monospacedDigitSystemFont(ofSize: 14, weight: .regular)
         detailLabel.textColor = .secondaryLabelColor
         let labels = NSStackView(views: [titleLabel, detailLabel])
         labels.orientation = .vertical
         labels.alignment = .leading
-        labels.spacing = 2
+        labels.spacing = 3
         // The labels take the spare width, which keeps the buttons at the right edge.
         labels.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let content = NSStackView(views: [labels] + buttons)
         content.orientation = .horizontal
         content.alignment = .centerY
         content.distribution = .fill
-        content.spacing = 10
+        content.spacing = 12
         content.setCustomSpacing(24, after: labels)
-        content.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 14)
+        content.edgeInsets = NSEdgeInsets(top: 18, left: 20, bottom: 18, right: 18)
         // A stack view gives up its insets for views that are taller than the others, such as a text of three lines.
-        content.heightAnchor.constraint(greaterThanOrEqualTo: labels.heightAnchor, constant: 28).isActive = true
+        content.heightAnchor.constraint(greaterThanOrEqualTo: labels.heightAnchor, constant: 36).isActive = true
         return content
     }
 
@@ -131,7 +161,7 @@ enum Banner {
     static func style(_ button: NSButton, symbolName: String, color: NSColor, label: String) {
         button.layer?.backgroundColor = color.cgColor
         button.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: label)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
         button.toolTip = label
         button.setAccessibilityLabel(label)
     }
