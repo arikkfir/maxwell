@@ -77,6 +77,11 @@ if [ "$notarization_status" != "Accepted" ]; then
   exit 1
 fi
 xcrun stapler staple mac/.build/Maxwell.dmg
+# What the updater checks a download against (mac/Sources/maxwell/Updater.swift), so that no release it would refuse
+# is published.
+release_requirement='anchor apple generic and identifier "app.maxwell.mac" and certificate leaf[subject.OU] = "9ARDRAN4L7"'
+codesign --verify --strict --deep -R="=$release_requirement" mac/.build/Maxwell.app
+codesign --verify -R="=$release_requirement and notarized" mac/.build/Maxwell.dmg
 
 version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" mac/Info.plist)
 image_sha256=$(shasum -a 256 mac/.build/Maxwell.dmg | cut -d' ' -f1)
