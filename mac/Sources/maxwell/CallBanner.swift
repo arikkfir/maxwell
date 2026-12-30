@@ -47,7 +47,7 @@ final class CallBanner: NSObject {
             self.keypadButton = keypadButton
             self.moveButton = moveButton
             let content = Banner.makeContent(titleLabel: partyLabel, detailLabel: durationLabel, buttons: [muteButton, keypadButton, moveButton, endButton])
-            let panel = Banner.makePanel(content: content)
+            let panel = Banner.makePanel(content: content, edgeColor: .systemGreen)
             self.panel = panel
             panel.orderFrontRegardless()
             // The timer holds the banner until hide ends it, which every call's end does.
