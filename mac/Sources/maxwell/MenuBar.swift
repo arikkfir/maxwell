@@ -280,7 +280,7 @@ final class MenuBar: NSObject {
         return Banner.makePanel(content: Banner.makeContent(
             titleLabel: NSTextField(labelWithString: party.isEmpty ? "Unknown caller" : party),
             detailLabel: NSTextField(labelWithString: "On hold"),
-            buttons: buttons))
+            buttons: buttons), edgeColor: .systemGreen)
     }
 
     @objc private func swapCalls() {

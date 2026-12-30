@@ -98,7 +98,8 @@ enum Banner {
         edge.layer?.borderColor = color.cgColor
         edge.frame = background.bounds
         edge.autoresizingMask = [.width, .height]
-        if pulses {
+        // A steady edge for whoever asked macOS to reduce motion.
+        if pulses && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let pulse = CABasicAnimation(keyPath: "opacity")
             pulse.fromValue = 1
             pulse.toValue = 0.25
