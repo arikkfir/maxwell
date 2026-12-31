@@ -304,7 +304,7 @@ final class Updater: NSObject {
         }
     }
 
-    /// Tells the owner the result of a check they asked for. Maxwell has no Dock icon, so it activates itself.
+    /// Tells the owner the result of a check they asked for, in front of whatever app they are in.
     private func tell(_ title: String, _ detail: String) {
         let alert = NSAlert()
         alert.messageText = title

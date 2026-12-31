@@ -88,4 +88,16 @@ final class UpdateStateTests: XCTestCase {
         state.callInProgress = false
         XCTAssertEqual(state.takeInstallable(), appURL)
     }
+
+    func testAskingWhileAnAppWaitsKeepsItWhenUpdatesAreTurnedOff() {
+        var state = UpdateState(automatic: true)
+        state.callInProgress = true
+        _ = state.beginCheck()
+        _ = state.endCheck(staging: appURL)
+        XCTAssertEqual(state.beginCheck(requested: true), .appWaits)
+        XCTAssertTrue(state.requested)
+        XCTAssertNil(state.setAutomatic(false))
+        state.callInProgress = false
+        XCTAssertEqual(state.takeInstallable(), appURL)
+    }
 }

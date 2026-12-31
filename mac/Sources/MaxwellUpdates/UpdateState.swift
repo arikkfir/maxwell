@@ -34,6 +34,7 @@ public struct UpdateState {
     /// Starts a check: the hourly one while updates are on, or one the owner asked for at any time.
     public mutating func beginCheck(requested: Bool = false) -> CheckStart {
         if stagedAppURL != nil {
+            self.requested = self.requested || requested
             return .appWaits
         }
         if checking {

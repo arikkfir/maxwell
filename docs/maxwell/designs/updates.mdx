@@ -55,7 +55,7 @@ The download, the mounted image and the new app live in a temporary folder macOS
 | Our own updater | About 250 lines, no dependency, and the checks a release already passes | [Sparkle](https://sparkle-project.org): a framework, an EdDSA key to keep and an appcast feed to publish, for what Developer ID and the hash already prove |
 | Only releases update | A build of the Mac's own key is another app to macOS: replacing it with a release would reset every permission the owner gave | Updating every build |
 | Never during a call | A restart drops the call's audio on the Mac | Asking the owner: the owner wants nothing to do |
-| Turning the switch off drops an update that waits | Off means nothing changes on the Mac, even after a call | Installing what was already checked |
+| Turning the switch off drops an update that waits, unless the owner asked for it with **Check for Updates Now** | Off means nothing changes on the Mac, even after a call | Installing what was already checked |
 | **Check for Updates Now** checks at once, even with the switch off, and says what it found | The owner wants a new release without waiting the hour, and an answer to a click | Turning the switch off and on, which said nothing |
 | No notice of the update | It happens within the hour, quietly. The log and About say which commit runs | A banner on each update |
 
