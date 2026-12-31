@@ -5,7 +5,7 @@ description: What Maxwell does today, what is still missing, and how the remaini
 
 import { Badge } from '@astrojs/starlight/components';
 
-<Badge text="As of 30 Dec 2026" variant="note" /> · calls: [KFIRS-816](https://cobranch.app/kfirs/issues/KFIRS-816)
+<Badge text="As of 31 Dec 2026" variant="note" /> · calls: [KFIRS-816](https://cobranch.app/kfirs/issues/KFIRS-816)
 
 Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feature the first plan rated hardest, work: a call on the Pixel is answered at the Mac and held through its speakers and microphone. Every call feature the owner listed, up to a second call, passed his tests on real calls. The installer passed his tests too. Copy and paste works in his first try, which he called flawless without saying which steps he ran. All of it is in `main`, and every merge publishes a disk image at [getmaxwell.app](https://getmaxwell.app), signed with the owner's Developer ID and notarized by Apple. On 30 December the owner ran a five-step test of the release of commit `df207e6`, which covered the fixes of the day before and nothing else: the Pixel is found after an update, a paused video in a browser stays paused through a call, a playing one pauses and resumes, and the banner's corners are clean. He reported that all of it works. One fault is open on calls: the far end can hear itself echo. The same day he tested the messages window of that release on his real account: connecting, the list, old conversations, search, sending, archiving, folders and a restart with no new sign-in work, and typing Hebrew lost the focus, which the release of commit `c62e019` fixes. Notifications, the Dock icon and messages for agents through MCP are built and published; focus sync is not started.
 
@@ -30,7 +30,7 @@ Maxwell makes a Pixel 11 Pro XL and a MacBook Pro work together. Calls, the feat
 | Copy and paste | 🟢 Works in the owner's first try, [design](./clipboard.mdx), [KFIRS-853](https://cobranch.app/kfirs/issues/KFIRS-853) |
 | Notifications | 🟡 Built and published, waiting for the owner's test ([design](./notifications.mdx)), [KFIRS-981](https://cobranch.app/kfirs/issues/KFIRS-981) |
 | Focus sync | ⚪ Not started, [KFIRS-874](https://cobranch.app/kfirs/issues/KFIRS-874) |
-| A Dock icon beside the menu bar item | 🟢 Built and published, [KFIRS-893](https://cobranch.app/kfirs/issues/KFIRS-893) |
+| A Dock icon beside the menu bar item | 🟡 Built, waiting for the owner's test, [KFIRS-893](https://cobranch.app/kfirs/issues/KFIRS-893) |
 | Browsing the Pixel's files and photos from the Mac | ⚪ Not started, [KFIRS-978](https://cobranch.app/kfirs/issues/KFIRS-978) |
 | SMS and RCS, also for agents through MCP | 🟡 The Mac window passed the owner's test, with a few checks left; agents through MCP are built and published, [KFIRS-883](https://cobranch.app/kfirs/issues/KFIRS-883), [design](./messages.mdx), [KFIRS-881](https://cobranch.app/kfirs/issues/KFIRS-881) |
 
