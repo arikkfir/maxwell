@@ -6,23 +6,24 @@ final class UpdateStateTests: XCTestCase {
 
     func testOneCheckRunsAtATime() {
         var state = UpdateState(automatic: true)
-        XCTAssertTrue(state.beginCheck())
-        XCTAssertFalse(state.beginCheck())
-        state.endCheck()
-        XCTAssertTrue(state.beginCheck())
+        XCTAssertEqual(state.beginCheck(), .started)
+        XCTAssertEqual(state.beginCheck(), .running)
+        XCTAssertFalse(state.endCheck())
+        XCTAssertEqual(state.beginCheck(), .started)
     }
 
     func testNothingIsCheckedWhileUpdatesAreOff() {
         var state = UpdateState(automatic: false)
-        XCTAssertFalse(state.beginCheck())
+        XCTAssertEqual(state.beginCheck(), .off)
     }
 
     func testNoCheckRunsWhileAnAppWaits() {
         var state = UpdateState(automatic: true)
         state.callInProgress = true
-        XCTAssertTrue(state.beginCheck())
+        XCTAssertEqual(state.beginCheck(), .started)
         XCTAssertTrue(state.endCheck(staging: appURL))
-        XCTAssertFalse(state.beginCheck())
+        XCTAssertEqual(state.beginCheck(), .appWaits)
+        XCTAssertEqual(state.beginCheck(requested: true), .appWaits)
     }
 
     func testTheAppWaitsForTheCallToEnd() {
@@ -53,6 +54,38 @@ final class UpdateStateTests: XCTestCase {
         XCTAssertFalse(state.endCheck(staging: appURL))
         XCTAssertNil(state.takeInstallable())
         XCTAssertNil(state.setAutomatic(true))
-        XCTAssertTrue(state.beginCheck())
+        XCTAssertEqual(state.beginCheck(), .started)
+    }
+
+    func testTheOwnerChecksAndInstallsWithUpdatesOff() {
+        var state = UpdateState(automatic: false)
+        XCTAssertEqual(state.beginCheck(requested: true), .started)
+        XCTAssertTrue(state.endCheck(staging: appURL))
+        XCTAssertEqual(state.takeInstallable(), appURL)
+        XCTAssertFalse(state.requested)
+    }
+
+    func testTheOwnersCheckIsToldWhenItFindsNothing() {
+        var state = UpdateState(automatic: false)
+        _ = state.beginCheck(requested: true)
+        XCTAssertTrue(state.endCheck())
+        XCTAssertEqual(state.beginCheck(), .off)
+    }
+
+    func testAskingDuringTheHourlyCheckTellsItsResult() {
+        var state = UpdateState(automatic: true)
+        _ = state.beginCheck()
+        XCTAssertEqual(state.beginCheck(requested: true), .running)
+        XCTAssertTrue(state.endCheck())
+    }
+
+    func testTheAppTheOwnerAskedForStaysWhenUpdatesAreTurnedOff() {
+        var state = UpdateState(automatic: true)
+        state.callInProgress = true
+        _ = state.beginCheck(requested: true)
+        _ = state.endCheck(staging: appURL)
+        XCTAssertNil(state.setAutomatic(false))
+        state.callInProgress = false
+        XCTAssertEqual(state.takeInstallable(), appURL)
     }
 }

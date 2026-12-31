@@ -659,6 +659,10 @@ private func run() throws {
     let mediaPause = MediaPause()
     let updater = Updater(onRestart: quit)
     menuBar.addSetting(updater.menuItem)
+    // Right under its switch, which addSetting would not do: it puts each setting just above About.
+    if let menu = updater.menuItem.menu {
+        menu.insertItem(updater.checkNowItem, at: menu.index(of: updater.menuItem) + 1)
+    }
     updater.start()
     phone.onCallState = { callState, ringingNumber in
         DispatchQueue.main.async {

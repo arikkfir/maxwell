@@ -5,7 +5,7 @@ description: How an installed release of Maxwell finds a newer release every hou
 
 import { Badge } from '@astrojs/starlight/components';
 
-<Badge text="As of 30 Dec 2026" variant="note" /> · [KFIRS-1036](https://cobranch.app/kfirs/issues/KFIRS-1036) · branch [kfirs/maxwell#58](https://cobranch.app/kfirs/maxwell/58)
+<Badge text="As of 31 Dec 2026" variant="note" /> · [KFIRS-1036](https://cobranch.app/kfirs/issues/KFIRS-1036), [KFIRS-1106](https://cobranch.app/kfirs/issues/KFIRS-1106) · branch [kfirs/maxwell#58](https://cobranch.app/kfirs/maxwell/58)
 
 **Decision**: an installed release of Maxwell reads the newest release's description when it starts and every hour. When it names another commit, Maxwell downloads its disk image, checks it against the description and against the owner's Developer ID, swaps the app in place and starts again, never during a call.
 
@@ -37,7 +37,7 @@ flowchart LR
 | --- | --- |
 | `https://storage.googleapis.com/arikkfir-maxwell/latest/release.json` | The newest release, the same source getmaxwell.app lists. Read without any cache |
 | `mac/Sources/MaxwellUpdates` | Reads a `release.json` and refuses one whose image isn't `releases/<its commit>/Maxwell.dmg`; decides when to check, keep and install (`UpdateState`); swaps the apps (`AppSwap`). Tested on Linux by job `wire` |
-| `mac/Sources/maxwell/Updater.swift` | The timer, the download, the checks, the swap and the restart, and the menu's **Update Automatically** switch, on by default |
+| `mac/Sources/maxwell/Updater.swift` | The timer, the download, the checks, the swap and the restart, the menu's **Update Automatically** switch, on by default, and **Check for Updates Now** ([KFIRS-1106](https://cobranch.app/kfirs/issues/KFIRS-1106)) |
 | `mac/ci.sh` | Checks each release against the words the updater checks, so that no release it would refuse is published |
 
 The app knows its own release by `MaxwellCommit` in its `Info.plist`, the commit's first seven characters, which `mac/build-app.sh` writes.
@@ -56,6 +56,7 @@ The download, the mounted image and the new app live in a temporary folder macOS
 | Only releases update | A build of the Mac's own key is another app to macOS: replacing it with a release would reset every permission the owner gave | Updating every build |
 | Never during a call | A restart drops the call's audio on the Mac | Asking the owner: the owner wants nothing to do |
 | Turning the switch off drops an update that waits | Off means nothing changes on the Mac, even after a call | Installing what was already checked |
+| **Check for Updates Now** checks at once, even with the switch off, and says what it found | The owner wants a new release without waiting the hour, and an answer to a click | Turning the switch off and on, which said nothing |
 | No notice of the update | It happens within the hour, quietly. The log and About say which commit runs | A banner on each update |
 
 ## Security and failure modes
