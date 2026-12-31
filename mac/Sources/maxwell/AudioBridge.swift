@@ -38,8 +38,8 @@ final class AudioBridge {
     private let captureQueue = DispatchQueue(label: "maxwell.capture")
     // Set before the engine starts, nil while echo cancelling is off.
     private var echoCanceller: EchoCanceller?
-    // Set before the engine starts, nil while the room is left in the owner's voice. Used on the capture queue.
-    private var voiceIsolator: VoiceIsolator?
+    // Set before the engine starts, nil while echo cancelling is off. Used on the capture queue.
+    private var uplinkVoice: UplinkVoice?
     // Read and written on the capture queue.
     private var microphoneMuted = false
     private var sentFrameCount = 0
@@ -78,7 +78,7 @@ final class AudioBridge {
     func start() throws {
         // Echo cancelling may be what delays the far end's voice; this runs a call without it, to compare.
         if ProcessInfo.processInfo.environment["MAXWELL_ECHO_CANCELLING"] == "off" {
-            log("Echo cancellation is off, as MAXWELL_ECHO_CANCELLING asks.")
+            log("Echo cancellation and voice isolation are off, as MAXWELL_ECHO_CANCELLING asks.")
             try startEngine()
             return
         }
@@ -89,12 +89,16 @@ final class AudioBridge {
         }
         self.echoCanceller = echoCanceller
         // Runs a call with the room left in, to compare. A Mac that refuses the filter still gets its call.
+        var voiceIsolator: VoiceIsolator?
         if ProcessInfo.processInfo.environment["MAXWELL_VOICE_ISOLATION"] == "off" {
             log("Voice isolation is off, as MAXWELL_VOICE_ISOLATION asks.")
         } else {
             voiceIsolator = VoiceIsolator(sampleRate: Int(wireFormat.sampleRate), frameSampleCount: frameByteCount / 2)
             log(voiceIsolator == nil ? "macOS refused voice isolation: the far end hears the room." : "Voice isolation is on.")
         }
+        uplinkVoice = UplinkVoice(echoCanceller: echoCanceller, isolate: voiceIsolator?.isolate, onIsolationFailed: {
+            log("Voice isolation failed: the far end hears the room for the rest of the call.")
+        })
         try startEngine()
     }
 
@@ -133,6 +137,8 @@ final class AudioBridge {
         // Delay that macOS and the audio devices add by themselves, which no queue of Maxwell's can shorten.
         log("The Mac's own delay: \(Int(engine.outputNode.presentationLatency * 1000)) ms to the speakers, \(Int(engine.inputNode.presentationLatency * 1000)) ms from the microphone.")
         logOutputDevice()
+        let deviceNames = Self.defaultDeviceNames()
+        log("Speakers: \(deviceNames.output). Microphone: \(deviceNames.input).")
     }
 
     // What the output device says of itself: a wireless or slow device delays the far end's voice by more than Maxwell does.
@@ -269,19 +275,15 @@ final class AudioBridge {
 
     // Runs on the capture queue: takes the echo out of one frame and sends it.
     private func sendUplinkFrame(_ frame: Data) {
-        guard let echoCanceller else {
+        guard let echoCanceller, let uplinkVoice else {
             onUplinkFrame(frame)
             return
         }
         let microphoneSamples = frame.withUnsafeBytes { bytes in
             bytes.bindMemory(to: Int16.self).map { Int16(littleEndian: $0) }
         }
-        // Every frame goes through the canceller, muted or not: one it missed would leave what it
-        // learned out of step with what the speakers played, and the echo would return at each unmute.
-        let echolessSamples = echoCanceller.cancel(microphoneSamples, measured: !microphoneMuted)
-        // The voice of a moment ago must not come out at the unmute, so this hears the muted frames too.
-        let sentSamples = isolateVoice(echolessSamples).map { $0.littleEndian }
-        onUplinkFrame(microphoneMuted ? Data(count: frame.count) : sentSamples.withUnsafeBufferPointer { Data(buffer: $0) })
+        let sentSamples = uplinkVoice.sentFrame(for: microphoneSamples, muted: microphoneMuted).map { $0.littleEndian }
+        onUplinkFrame(sentSamples.withUnsafeBufferPointer { Data(buffer: $0) })
         sentFrameCount += 1
         // How much of the far end goes back into the call, every five seconds of it.
         if sentFrameCount == Self.reportedFrameCount {
@@ -290,16 +292,5 @@ final class AudioBridge {
                 log(report)
             }
         }
-    }
-
-    // A filter that fails once is left out of the rest of the call, so the voice never jumps between the two.
-    private func isolateVoice(_ samples: [Int16]) -> [Int16] {
-        guard let voiceIsolator else { return samples }
-        guard let voiceSamples = voiceIsolator.isolate(samples) else {
-            log("Voice isolation failed: the far end hears the room for the rest of the call.")
-            self.voiceIsolator = nil
-            return samples
-        }
-        return voiceSamples
     }
 }
