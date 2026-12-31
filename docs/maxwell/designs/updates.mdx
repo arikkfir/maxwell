@@ -51,7 +51,7 @@ The download, the mounted image and the new app live in a temporary folder macOS
 | Decision | Why | Rejected |
 | --- | --- | --- |
 | Read the bucket, not a page of getmaxwell.app | The site lists releases from that bucket in the visitor's browser; it serves no file of its own | A copy on the site: a second source to keep in step |
-| A newer release is one with another commit | The bucket's `latest/` is always the last delivered release. `version` changes only by hand | Comparing versions: every release has the same until someone raises it |
+| A newer release is one with another commit | The bucket's `latest/` is always the last delivered release. `version` changes only by hand | Comparing versions: a release that changes only docs, tests or jobs keeps the version of the one before |
 | Our own updater | About 250 lines, no dependency, and the checks a release already passes | [Sparkle](https://sparkle-project.org): a framework, an EdDSA key to keep and an appcast feed to publish, for what Developer ID and the hash already prove |
 | Only releases update | A build of the Mac's own key is another app to macOS: replacing it with a release would reset every permission the owner gave | Updating every build |
 | Never during a call | A restart drops the call's audio on the Mac | Asking the owner: the owner wants nothing to do |
