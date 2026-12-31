@@ -72,6 +72,8 @@ public struct Message: Codable, Identifiable, Hashable, Sendable {
     public var subject: String?
     public var text: String
     public var replyToID: String?
+    /// The UUID that the device it was sent from gave it. The phone's copy has it too. Nil for a message from the phone itself.
+    public var requestID: String?
     public var link: MessageLink?
     public var attachments: [MessageAttachment]?
     public var reactions: [MessageReaction]?

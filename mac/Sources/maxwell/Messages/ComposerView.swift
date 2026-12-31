@@ -23,7 +23,7 @@ struct ComposerView: View {
                     }
                 }
                 if let draftFileURL = conversation.draftFileURL {
-                    part("paperclip", draftFileURL.lastPathComponent) { conversation.draftFileURL = nil }
+                    DraftFileView(fileURL: draftFileURL) { conversation.draftFileURL = nil }
                 }
                 field
             }
