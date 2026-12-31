@@ -83,6 +83,21 @@ final class ComposerViewTests: XCTestCase {
         XCTAssertEqual(model.openConversation?.draftText, "next")
     }
 
+    func testAPictureShowsBeforeItIsSent() async throws {
+        let fileURL = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 400, pixelsHigh: 280, bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: fileURL)
+        let emptyHeight = try XCTUnwrap(window.contentView).fittingSize.height
+        model.openConversation?.draftFileURL = fileURL
+        await eventually("the picture shows") { (window.contentView?.fittingSize.height ?? 0) > emptyHeight + 100 }
+        model.openConversation?.draftFileURL = nil
+        await eventually("the picture is gone") { window.contentView?.fittingSize.height == emptyHeight }
+    }
+
     func testAFileIsLeftToTheConversation() throws {
         XCTAssertEqual(try editor.acceptableDragTypes, [.string])
     }

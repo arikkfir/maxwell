@@ -152,7 +152,8 @@ extension MessagesClient {
         return batch.failures
     }
 
-    /// Answers where an attachment's file is, once the phone has given it.
+    /// Answers where an attachment's file is, once the phone has given it. Empty while the phone has uploaded nothing: the
+    /// message changes once it has.
     public func fetchAttachment(messageID: String, partID: String) async throws -> String {
         let file: FileAnswer = try await ask("fetchAttachment", ["messageID": .string(messageID), "partID": .string(partID)] as Parameters)
         return file.path

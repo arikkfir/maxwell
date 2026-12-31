@@ -6,10 +6,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"mime"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -412,9 +410,9 @@ func uploadFile(ctx context.Context, client *libgm.Client, path string) (*gmprot
 	if err != nil {
 		return nil, fmt.Errorf("read the file to send: %w", err)
 	}
-	mediaType, _, _ := strings.Cut(mime.TypeByExtension(filepath.Ext(path)), ";")
-	if mediaType == "" {
-		mediaType, _, _ = strings.Cut(http.DetectContentType(content), ";")
+	mediaType, err := messaging.FileMediaType(path)
+	if err != nil {
+		return nil, err
 	}
 	media, err := client.UploadMedia(ctx, content, info.Name(), mediaType)
 	if err != nil {
