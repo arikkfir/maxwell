@@ -17,14 +17,19 @@ final class UplinkQueue {
     // A reserve that never fell below this for a whole window is longer than the gaps need.
     private static final int SPARE_FRAME_COUNT = 2;
     private static final int WINDOW_FRAME_COUNT = 250;
-    // Voice isolation leaves next to nothing of a pause, and speech is far louder than this.
+    // A pause is never silent: a third of the room's noise comes through the voice isolation. It is told by
+    // being far quieter, 18 dB, than the loudest the owner lately was. Below the level a frame is one in any room.
+    private static final int PAUSE_RATIO = 8;
     private static final int PAUSE_LEVEL = 200;
+    // How much of the loudest level is left a frame later: half of it after 14 seconds, as when the owner leans back.
+    private static final double LOUDEST_LEVEL_DECAY = 0.999;
 
     private final ArrayDeque<byte[]> frames = new ArrayDeque<>();
     private boolean refilling = true;
     private int windowFrameCount;
     private int lowestFrameCount = Integer.MAX_VALUE;
     private int surplusFrameCount;
+    private double loudestLevel;
     private int waitingFrameCountSum;
     private int takenCount;
     private int emptyCount;
@@ -51,7 +56,9 @@ final class UplinkQueue {
             return null;
         }
         byte[] frame = frames.poll();
-        if (surplusFrameCount > 0 && frames.size() > SPARE_FRAME_COUNT && isPause(frame)) {
+        loudestLevel = Math.max(level(frame), loudestLevel * LOUDEST_LEVEL_DECAY);
+        // Both frames around the cut are of the pause, so it never touches the start or the end of a word.
+        if (surplusFrameCount > 0 && frames.size() > SPARE_FRAME_COUNT && isPause(frame) && isPause(frames.peek())) {
             surplusFrameCount--;
             skippedPauseCount++;
             frame = frames.poll();
@@ -68,13 +75,17 @@ final class UplinkQueue {
         }
     }
 
-    private static boolean isPause(byte[] frame) {
+    private boolean isPause(byte[] frame) {
+        return level(frame) <= Math.max(PAUSE_LEVEL, loudestLevel / PAUSE_RATIO);
+    }
+
+    /** The loudest sample of a frame. */
+    private static int level(byte[] frame) {
+        int level = 0;
         for (int byteIndex = 0; byteIndex + 1 < frame.length; byteIndex += 2) {
-            if (Math.abs((frame[byteIndex + 1] << 8) | (frame[byteIndex] & 0xff)) > PAUSE_LEVEL) {
-                return false;
-            }
+            level = Math.max(level, Math.abs((frame[byteIndex + 1] << 8) | (frame[byteIndex] & 0xff)));
         }
-        return true;
+        return level;
     }
 
     /** Starts over, as when a call starts: neither the frames nor the gaps of the last call say anything of this one. */
@@ -84,6 +95,7 @@ final class UplinkQueue {
         windowFrameCount = 0;
         lowestFrameCount = Integer.MAX_VALUE;
         surplusFrameCount = 0;
+        loudestLevel = 0;
         startReport();
     }
 

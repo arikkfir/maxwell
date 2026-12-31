@@ -9,6 +9,8 @@ final class UplinkQueueTest {
         dropsTheOldestFramesOfABurstItCannotHold();
         leavesOutPausesWhenItsReserveIsLongerThanTheGaps();
         keepsPausesWhenTheGapsNeedItsReserve();
+        leavesOutPausesOfANoisyRoom();
+        leavesTheFrameBeforeAWord();
         neverLeavesOutSpeech();
         startsEachCallAfresh();
         System.out.println("UplinkQueueTest passed");
@@ -63,6 +65,24 @@ final class UplinkQueueTest {
         checkReport(queue, "0 had nothing from the Mac, 0 of the Mac's came too many at once and were dropped, 1 in a pause");
     }
 
+    private static void leavesOutPausesOfANoisyRoom() {
+        UplinkQueue queue = queueAfterAWindow(8);
+        for (int count = 0; count < 20; count++) {
+            queue.add(noise(400));
+            check("a pause is played", true, queue.take() != null);
+        }
+        checkReport(queue, "0 had nothing from the Mac, 0 of the Mac's came too many at once and were dropped, 5 in a pause");
+    }
+
+    private static void leavesTheFrameBeforeAWord() {
+        UplinkQueue queue = queueAfterAWindow(8);
+        for (int count = 0; count < 20; count++) {
+            queue.add(count % 2 == 0 ? pause() : speech(1));
+            check("a frame is played", true, queue.take() != null);
+        }
+        checkReport(queue, "0 had nothing from the Mac, 0 of the Mac's came too many at once and were dropped, 0 in a pause");
+    }
+
     private static void neverLeavesOutSpeech() {
         UplinkQueue queue = queueAfterAWindow(8);
         for (int count = 0; count < 100; count++) {
@@ -113,12 +133,17 @@ final class UplinkQueueTest {
         return frame;
     }
 
-    /** A frame of a pause, with the little noise that is left in one: -100 in every sample. */
+    /** A frame of a pause, with the little noise that is left in a quiet room. */
     private static byte[] pause() {
+        return noise(100);
+    }
+
+    /** A frame that holds this level below zero in every sample. */
+    private static byte[] noise(int level) {
         byte[] frame = new byte[CallAudio.FRAME_BYTES];
         for (int byteIndex = 0; byteIndex < frame.length; byteIndex += 2) {
-            frame[byteIndex] = (byte) -100;
-            frame[byteIndex + 1] = (byte) 0xff;
+            frame[byteIndex] = (byte) -level;
+            frame[byteIndex + 1] = (byte) (-level >> 8);
         }
         return frame;
     }
