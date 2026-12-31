@@ -7,6 +7,7 @@ import android.content.Context;
 import android.media.AudioManager;
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.PowerManager;
 import android.os.Process;
@@ -467,6 +468,7 @@ public final class Agent {
         }
         byte[] downlinkFrame = new byte[CallAudio.FRAME_BYTES];
         byte[] silence = new byte[CallAudio.FRAME_BYTES];
+        WifiManager.WifiLock wifiLock = CallWifiLock.acquire(context);
         DirectAudio directAudio = DirectAudio.open(frame -> queueUplinkFrame(uplinkFrames, frame));
         try {
             Wire.write(output, Wire.TYPE_CALL_STARTED, silence, 0);
@@ -552,6 +554,9 @@ public final class Agent {
             closeActiveCallAudio();
             if (directAudio != null) {
                 directAudio.close();
+            }
+            if (wifiLock != null) {
+                wifiLock.release();
             }
         }
         Wire.write(output, Wire.TYPE_CALL_ENDED, silence, 0);

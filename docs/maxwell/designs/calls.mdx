@@ -97,8 +97,10 @@ sequenceDiagram
   - At each call the agent opens a UDP port on the Pixel's Wi-Fi address, makes a key for that call, and offers both to the Mac inside adb. The port closes with the call.
   - A packet is an eight-byte counter, then a byte and the frame, sealed with AES-256-GCM. The byte says whether the sender heard the other side in the last two seconds. The nonce holds the sender and the counter, so none repeats under a key. A packet that the key doesn't open, or whose counter is not above the last one's, is dropped.
   - A side sends its frames directly only while the other says that it hears it. Otherwise the frame goes inside adb, and an empty packet looks for the path. So a network that carries no datagrams between the two costs nothing.
+  - With the Pixel on a cable, the audio stays inside adb and skips the Wi-Fi.
   - Both sides mark the packets as voice, which Wi-Fi sends ahead of other traffic. A packet every 20 ms also keeps the Pixel's Wi-Fi awake: with that traffic its pauses ended after two seconds.
-  - Every five seconds of a call, both sides log how many frames went and came this way and how many were lost, and the Mac the longest wait between two.
+  - Every five seconds of a call, both sides log how many frames went and came this way and how many were lost, and the longest wait between two.
+- **The Pixel's Wi-Fi stays awake**: while a call is on the Mac the agent holds an Android Wi-Fi lock (`CallWifiLock`), so the radio doesn't nap between packets. Android 14 and later turn that lock into the low-latency one, which [works with the screen off only for some callers](https://android.googlesource.com/platform/packages/modules/Wifi/+/refs/heads/main/service/java/com/android/server/wifi/WifiLockManager.java), and the shell user, whom the agent runs as, has the permission it asks for. Whether the Pixel honours it isn't confirmed yet: the log says what Android was asked, and the longest gap in the sound.
 - **The Mac's microphone** is read through a sink node, which gets each few milliseconds as the hardware delivers them. A tap on the input handed it over 100 ms at a time, as measured in a call, and the far end heard that as delay and gaps.
 - **Echo**: the Mac plays the far end on its speakers next to its microphone. `maxwell` runs the raw microphone through WebRTC's echo canceller, AEC3, the one Chrome and Meet use ([KFIRS-896](https://cobranch.app/kfirs/issues/KFIRS-896)).
   - Measured with `spikes/echo-check` on the owner's Logitech webcam microphone, echo left in what would be sent, in dB against the far end's voice, with the quiet room at about -34:
@@ -125,10 +127,11 @@ sequenceDiagram
   - The first of Apple's is the one that runs: it is part of macOS, and does about as well as the others. DeepFilterNet would add a Rust library and its model to the app for 26 ms less delay.
   - It comes after the echo canceller, which must hear the raw microphone. If macOS refuses the unit, or it fails during a call, the call goes on without it. `MAXWELL_VOICE_ISOLATION=off` runs a call without it, to compare.
 - **Loudness**: at a Mac volume where YouTube sounded right, a caller sounded faint, since a phone's downlink is not mastered as loud as media ([KFIRS-1051](https://cobranch.app/kfirs/issues/KFIRS-1051)). `DownlinkLevel` follows the level of the caller's speech, ignoring pauses and line noise, and raises it towards -18 dB below full scale, by at most 18 dB, moving the gain across each frame so it never clicks. Peaks above three quarters of full scale are rounded off rather than clipped. The echo canceller learns each frame at the level it plays at. Every 5 seconds of speech the log says the caller's level and the gain: `Downlink level, while the far end spoke`.
-- **What the log says of a call**: `~/Library/Logs/Maxwell.log` holds what it takes to tell one call from another and to find what spoiled it ([KFIRS-1088](https://cobranch.app/kfirs/issues/KFIRS-1088)). The owner asked for every detail until calls are stable. The log stays on his Mac.
+- **What the log says of a call**: `~/Library/Logs/Maxwell.log` holds what it takes to tell one call from another and to find what spoiled it ([KFIRS-1088](https://cobranch.app/kfirs/issues/KFIRS-1088)). The owner asked for every detail until calls are stable. The log stays on the owner's Mac.
   - `CallReport`: the other side's name and number, each change of the call's state, and, once the call is over, the entry of the phone's own call log: incoming, outgoing or missed, when it started and how long it lasted.
   - Every five seconds: which SIM has the call, mobile or Wi-Fi calling, whether the Pixel's screen is on, both devices' Wi-Fi signal and speed, the frames lost and late in each direction, the echo and the levels.
-  - Never: the keypad's keys, which spell PINs, and what was said.
+  - The keypad's keys, as pressed. They can spell a PIN, and the owner chose to have them: the log is private to whoever uses the Mac.
+  - Never what was said.
 - **Quiet phone**: the `CALL_REDIRECT` audio mode takes the earpiece and the microphone out of the call. The agent also mutes the microphone, as a second guard. The phone sets its own audio mode again whenever its calls change, as when a second one rings, which turns the far end down at the Mac, so the agent looks at the mode five times a second and takes it back.
 
 ### The wire
@@ -298,7 +301,7 @@ sequenceDiagram
 - **Asking it**: the agent broadcasts each key to the app with `am broadcast`, and the app's service takes it only from a sender that may inject input: the shell user may, and no app from a store can. The service plays the key on the active call for 200 ms and answers whether it did. A local socket came first and the phone refused it: its security policy lets the shell user connect to no socket of an app. Keys go one at a time on a thread of their own, so the voice does not wait.
 - **Two tries before it**: tones in the call's audio, which a call center's menu ignored, and typing on the Pixel's call screen, which the phone app accepted and sent nowhere, because it does not open its keypad when asked.
 - **Only on the Mac**: with the call on the Pixel the keypad button is off, and the phone's own keypad serves.
-- Which key was pressed is never logged, since keys spell PINs and account numbers.
+- Each key pressed is logged, at the owner's request, although keys can spell PINs: the log never leaves the Mac.
 
 ## Design of slice 8
 

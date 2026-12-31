@@ -228,6 +228,11 @@ private final class Session {
             }
         case .directAudio(let offer):
             guard let queue else { return }
+            if let serial = adb.serial, !Adb.isWirelessSerial(serial) {
+                // The direct path is over Wi-Fi, and the cable is the better way.
+                log("The call's sound travels over the cable.")
+                return
+            }
             let directAudioLink = DirectAudioLink(offer: offer) { [weak self] frame in
                 self?.audioBridge?.play(frame)
             }
@@ -341,8 +346,7 @@ private final class Session {
     }
 
     func pressKey(_ key: Character) {
-        // Which key is not logged: keys spell PINs and account numbers.
-        log("Asked the phone to press a keypad key.")
+        log("Asked the phone to press the keypad key \(key).")
         link?.sendPressKey(key)
     }
 

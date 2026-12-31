@@ -168,8 +168,7 @@ final class CallControl {
 
     /**
      * Sends a key of the keypad into the active call, for an automated line that says "press 1".
-     * Only an in-call service may do that, so the companion app does it. Which key is never
-     * logged: keys spell PINs and account numbers.
+     * Only an in-call service may do that, so the companion app does it.
      */
     void pressKeypadKey(char key) {
         if (KEYPAD_KEYS.indexOf(key) < 0 || state() != STATE_ACTIVE) {
@@ -177,8 +176,8 @@ final class CallControl {
             return;
         }
         try {
-            log(Companion.sendKey(key) ? "The companion app sent a keypad key into the call."
-                    : "The companion app sent no key: it has no active call, or telecom did not bind it.");
+            log(Companion.sendKey(key) ? "The companion app sent the keypad key " + key + " into the call."
+                    : "The companion app did not send the keypad key " + key + ": it has no active call, or telecom did not bind it.");
         } catch (IOException e) {
             log("Could not reach the companion app (" + describe(e) + "): sent no key.");
         } catch (InterruptedException e) {
