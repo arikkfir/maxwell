@@ -7,9 +7,9 @@ import AVFoundation
 public final class VoiceIsolator {
     // The unit's delay and effect were measured at this rate. The engine converts to it and back.
     private static let isolationSampleRate = 48000.0
-    // How much of what comes out is the isolated voice; the rest is the microphone as it was. The unit
-    // cuts into words now and then, and at full strength they were gone for up to half a second (KFIRS-1102).
-    private static let isolatedPercent: AudioUnitParameterValue = 85
+    // How much of what comes out is the isolated voice; the rest is the microphone as it was. The unit cuts
+    // into words, most of all while the far end talks too, and the more it is given the more is gone (KFIRS-1102).
+    private static let isolatedPercent: AudioUnitParameterValue = 65
     // Silence ahead of the voice, because converting the rate reads a little past the frame it returns.
     private static let headStartMillis = 5
 

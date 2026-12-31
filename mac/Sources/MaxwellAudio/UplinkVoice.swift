@@ -47,8 +47,8 @@ struct IsolationMeter: CustomStringConvertible {
     private static let delayFrameCount = 3
     // A frame quieter than this, -45 dB below full scale, is a pause.
     private static let soundEnergyFloor = 3.2e-5 * 32768 * 32768
-    // 12 dB.
-    private static let cutEnergyRatio = 0.063
+    // 6 dB. The part of the microphone that VoiceIsolator leaves as it was keeps any cut under 9 dB.
+    private static let cutEnergyRatio = 0.25
 
     private(set) var soundFrameCount = 0
     private var cutFrameCount = 0
@@ -70,7 +70,7 @@ struct IsolationMeter: CustomStringConvertible {
     }
 
     var description: String {
-        "Voice isolation: of \(soundFrameCount) frames with sound it took over 12 dB out of \(cutFrameCount)."
+        "Voice isolation: of \(soundFrameCount) frames with sound it took over 6 dB out of \(cutFrameCount)."
     }
 
     private static func energy(_ samples: [Int16]) -> Double {

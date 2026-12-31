@@ -134,7 +134,17 @@ sequenceDiagram
   | DeepFilterNet 3 | -43 dB | -43 dB | 30 ms |
 
   - The first of Apple's is the one that runs: it is part of macOS, and does about as well as the others. DeepFilterNet would add a Rust library and its model to the app for 26 ms less delay.
-  - It runs at 85%, with 15% of the microphone as it was. At full strength it cut into words: 9 to 16% of the speech in the recordings came out over 12 dB lower, for up to half a second at a time, and up to 41% when the voice reached it with holes. At 85% that is 5 to 8%, and the sound that lingers after a word is 2 to 8 dB louder than at full strength ([KFIRS-1102](https://cobranch.app/kfirs/issues/KFIRS-1102)).
+  - It runs at 65%, with 35% of the microphone as it was, because it cuts into words, most of all while both people talk ([KFIRS-1102](https://cobranch.app/kfirs/issues/KFIRS-1102)). Measured after the echo canceller, with its new settings, on the same recordings as above:
+
+    | | 100%, with the old canceller | 85% | 75% | 65% | 50% | Off |
+    | --- | --- | --- | --- | --- | --- | --- |
+    | Speech cut by over 12 dB, only the owner talks | 14 to 17% | 8 to 10% | 1 to 2% | 0% | 0% | 0% |
+    | Speech cut by over 12 dB, both talk, equally loud | 80 to 91% | 58 to 64% | 35 to 46% | 22 to 32% | 18 to 26% | 13 to 20% |
+    | Room's sound in the owner's pauses, against the microphone | Not measured | -10 to -12 dB | -8 to -10 dB | -7 to -8 dB | -5 to -6 dB | -1 dB |
+    | Echo left while the owner is silent, HECATE | -59 dB | -48 dB | -46 dB | -44 dB | -42 dB | -36 dB |
+    | Echo left while the owner is silent, DELL | -46 dB | -34 dB | -33 dB | -32 dB | -31 dB | -27 dB |
+
+    Rejected: a strength that follows whether the far end talks. Switching between 85% and 50% made the room's sound jump by up to 10 dB, and 50% cuts only 4 to 7 points less than 65%.
   - It comes after the echo canceller, which must hear the raw microphone. If macOS refuses the unit, or it fails during a call, the call goes on without it. `MAXWELL_VOICE_ISOLATION=off` runs a call without it, to compare.
 - **Loudness**: at a Mac volume where YouTube sounded right, a caller sounded faint, since a phone's downlink is not mastered as loud as media ([KFIRS-1051](https://cobranch.app/kfirs/issues/KFIRS-1051)). `DownlinkLevel` follows the mean energy of the caller's speech, ignoring pauses and line noise, and raises it towards -14 dB below full scale, by at most 18 dB, moving the gain across each frame so it never clicks. It used to average decibels, which follows the soft syllables: loud ones then passed full scale, a tenth of the samples in one call ([KFIRS-1101](https://cobranch.app/kfirs/issues/KFIRS-1101)). Peaks above three quarters of full scale are rounded off rather than clipped. The echo canceller learns each frame at the level it plays at. Every 5 seconds of speech the log says the caller's level and the gain: `Downlink level, while the far end spoke`.
 - **What the log says of a call**: `~/Library/Logs/Maxwell.log` holds what it takes to tell one call from another and to find what spoiled it ([KFIRS-1088](https://cobranch.app/kfirs/issues/KFIRS-1088)). The owner asked for every detail until calls are stable. The log stays on the owner's Mac.

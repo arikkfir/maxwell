@@ -39,8 +39,8 @@ final class UplinkVoiceTests: XCTestCase {
             _ = kept.sentFrame(for: speech, muted: false)
             _ = cut.sentFrame(for: speech, muted: false)
         }
-        XCTAssertEqual(kept.isolationReport(), "Voice isolation: of 97 frames with sound it took over 12 dB out of 0.")
-        XCTAssertEqual(cut.isolationReport(), "Voice isolation: of 97 frames with sound it took over 12 dB out of 97.")
+        XCTAssertEqual(kept.isolationReport(), "Voice isolation: of 97 frames with sound it took over 6 dB out of 0.")
+        XCTAssertEqual(cut.isolationReport(), "Voice isolation: of 97 frames with sound it took over 6 dB out of 97.")
         XCTAssertNil(kept.isolationReport())
     }
 
@@ -49,7 +49,7 @@ final class UplinkVoiceTests: XCTestCase {
         for frameIndex in 0..<60 {
             _ = voice.sentFrame(for: speech, muted: (20..<40).contains(frameIndex))
         }
-        XCTAssertEqual(voice.isolationReport(), "Voice isolation: of 37 frames with sound it took over 12 dB out of 0.")
+        XCTAssertEqual(voice.isolationReport(), "Voice isolation: of 37 frames with sound it took over 6 dB out of 0.")
     }
 
     func testAnIsolationThatFailsIsLeftOutAndTheVoiceGoesOn() throws {
