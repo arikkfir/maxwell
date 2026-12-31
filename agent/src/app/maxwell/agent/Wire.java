@@ -10,7 +10,7 @@ import java.io.IOException;
  * docs/maxwell/designs/calls.mdx lists them, clipboard.mdx the two that carry copies, and notifications.mdx the two of notifications.
  */
 final class Wire {
-    static final int PROTOCOL_VERSION = 12;
+    static final int PROTOCOL_VERSION = 13;
 
     static final int TYPE_HELLO = 1;
     static final int TYPE_CALL_STARTED = 2;
@@ -40,6 +40,8 @@ final class Wire {
     static final int TYPE_NOTIFICATION_EVENT = 25;
     /** A request of the Mac's for one notification, a line of JSON. */
     static final int TYPE_NOTIFICATION_REQUEST = 26;
+    /** Where the call's frames may go without adb; DirectAudio.offer describes the body. */
+    static final int TYPE_DIRECT_AUDIO = 27;
 
     static final int CALL_PLACE_PHONE = 0;
     static final int CALL_PLACE_MAC = 1;

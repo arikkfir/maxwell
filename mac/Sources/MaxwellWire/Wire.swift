@@ -19,6 +19,15 @@ public enum Wire {
         case clipChunk(Clip.Chunk)
         /// A chunk of one of the phone's notification events, a line of JSON.
         case notificationChunk(last: Bool, bytes: Data)
+        case directAudio(DirectAudioOffer)
+    }
+
+    /// DirectAudioOffer says where the frames of the call that just started may go without adb, and
+    /// the key that seals them, made for this call alone.
+    public struct DirectAudioOffer: Equatable {
+        public let port: UInt16
+        public let key: Data
+        public let address: String
     }
 
     /// What the Mac may ask of the phone's calls when it has more than one. The numbers are the
@@ -41,7 +50,7 @@ public enum Wire {
         case active = 2
     }
 
-    public static let protocolVersion: UInt8 = 12
+    public static let protocolVersion: UInt8 = 13
     static let typeHello: UInt8 = 1
     static let typeCallStarted: UInt8 = 2
     static let typeCallEnded: UInt8 = 3
@@ -68,6 +77,8 @@ public enum Wire {
     static let typeShareClipboard: UInt8 = 24
     static let typeNotificationEvent: UInt8 = 25
     static let typeNotificationRequest: UInt8 = 26
+    static let typeDirectAudio: UInt8 = 27
+    static let directAudioKeyByteCount = 32
     static let chunkFlagLast: UInt8 = 1
     static let clipChunkHeaderByteCount = 2
     static let clipFlagLast: UInt8 = 1
@@ -238,6 +249,15 @@ public enum Wire {
                     }
                 case Wire.typeNotificationEvent where !body.isEmpty:
                     messages.append(.notificationChunk(last: body[0] & Wire.chunkFlagLast != 0, bytes: Data(body.dropFirst())))
+                case Wire.typeDirectAudio where body.count > 2 + Wire.directAudioKeyByteCount:
+                    // The port, the key, then the address in text.
+                    let port = UInt16(body[0]) << 8 | UInt16(body[1])
+                    if port != 0 {
+                        messages.append(.directAudio(DirectAudioOffer(
+                            port: port,
+                            key: Data(body[2..<2 + Wire.directAudioKeyByteCount]),
+                            address: String(decoding: body[(2 + Wire.directAudioKeyByteCount)...], as: UTF8.self))))
+                    }
                 default:
                     break
                 }

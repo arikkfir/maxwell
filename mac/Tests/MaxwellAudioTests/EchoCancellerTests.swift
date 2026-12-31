@@ -57,7 +57,7 @@ final class EchoCancellerTests: XCTestCase {
 }
 
 /// SeededGenerator makes the same noise on every run, so a failure can be run again.
-private struct SeededGenerator: RandomNumberGenerator {
+struct SeededGenerator: RandomNumberGenerator {
     var state: UInt64
 
     mutating func next() -> UInt64 {

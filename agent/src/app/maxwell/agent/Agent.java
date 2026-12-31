@@ -7,7 +7,9 @@ import android.content.Context;
 import android.media.AudioManager;
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
+import android.net.wifi.WifiManager;
 import android.os.Build;
+import android.os.PowerManager;
 import android.os.Process;
 import android.os.SystemClock;
 import android.telephony.TelephonyManager;
@@ -57,11 +59,13 @@ public final class Agent {
     private static final int UNSETTLED_CALLS_MILLIS = 4000;
     // Two calls can change without the phone's call state changing, so they are asked for this often.
     private static final int SEVERAL_CALLS_QUERY_MILLIS = 2000;
+    private static final int PHONE_REPORT_INTERVAL_MILLIS = 5000;
     private static final int CLIPBOARD_POLL_MILLIS = 500;
 
     private final Context context;
     private final AudioManager audioManager;
     private final TelephonyManager telephonyManager;
+    private final PowerManager powerManager;
     private final CallControl callControl;
     private final Clipboard clipboard;
     private int reportedCallState;
@@ -81,6 +85,7 @@ public final class Agent {
         this.token = token.getBytes(StandardCharsets.UTF_8);
         this.audioManager = ShellEnvironment.audioManager(context);
         this.telephonyManager = ShellEnvironment.telephonyManager(context);
+        this.powerManager = context.getSystemService(PowerManager.class);
         this.callControl = new CallControl(context, telephonyManager);
         this.clipboard = new Clipboard(context);
     }
@@ -268,9 +273,7 @@ public final class Agent {
                 if (message.type != Wire.TYPE_UPLINK_FRAME || message.body.length != CallAudio.FRAME_BYTES) {
                     continue;
                 }
-                while (!uplinkFrames.offer(message.body)) {
-                    uplinkFrames.poll();
-                }
+                queueUplinkFrame(uplinkFrames, message.body);
             }
         } catch (IOException e) {
             log("Reading from the Mac ended: " + describe(e));
@@ -283,6 +286,13 @@ public final class Agent {
             socket.shutdownOutput();
         } catch (IOException e) {
             log("Shutting the Mac's connection: " + describe(e));
+        }
+    }
+
+    // A full queue loses its oldest frame. Frames come from adb and from the direct path, each on its own thread.
+    private static void queueUplinkFrame(ArrayBlockingQueue<byte[]> uplinkFrames, byte[] frame) {
+        while (!uplinkFrames.offer(frame)) {
+            uplinkFrames.poll();
         }
     }
 
@@ -375,6 +385,7 @@ public final class Agent {
         int callState = -1;
         long unsettledEndMillis = 0;
         long queryDueMillis = 0;
+        long phoneReportDueMillis = 0;
         try {
             while (reader.isAlive()) {
                 long nowMillis = SystemClock.elapsedRealtime();
@@ -396,6 +407,12 @@ public final class Agent {
                     reportedCalls = calls;
                     byte[] body = calls.getBytes(StandardCharsets.UTF_8);
                     Wire.write(output, Wire.TYPE_CALLS, body, body.length);
+                }
+                // Also for a call that stays on the phone, to compare.
+                if (callState != CallControl.STATE_IDLE && nowMillis >= phoneReportDueMillis) {
+                    phoneReportDueMillis = nowMillis + PHONE_REPORT_INTERVAL_MILLIS;
+                    log("The phone during the call: " + callControl.describeCallNetwork() + "; screen "
+                            + (powerManager.isInteractive() ? "on" : "off") + "; Wi-Fi " + PhoneReport.wifi() + ".");
                 }
                 Thread.sleep(IDLE_POLL_MILLIS);
             }
@@ -451,8 +468,14 @@ public final class Agent {
         }
         byte[] downlinkFrame = new byte[CallAudio.FRAME_BYTES];
         byte[] silence = new byte[CallAudio.FRAME_BYTES];
+        WifiManager.WifiLock wifiLock = CallWifiLock.acquire(context);
+        DirectAudio directAudio = DirectAudio.open(frame -> queueUplinkFrame(uplinkFrames, frame));
         try {
             Wire.write(output, Wire.TYPE_CALL_STARTED, silence, 0);
+            if (directAudio != null) {
+                byte[] offer = directAudio.offer();
+                Wire.write(output, Wire.TYPE_DIRECT_AUDIO, offer, offer.length);
+            }
             uplinkFrames.clear();
             callAudio.discardQueuedDownlink();
             int silentFrameCount = 0;
@@ -492,7 +515,9 @@ public final class Agent {
                     peakDownlinkLevel = Math.max(peakDownlinkLevel,
                             Math.abs((downlinkFrame[byteIndex + 1] << 8) | (downlinkFrame[byteIndex] & 0xff)));
                 }
-                Wire.write(output, Wire.TYPE_DOWNLINK_FRAME, downlinkFrame, readByteCount);
+                if (directAudio == null || !directAudio.send(downlinkFrame, readByteCount)) {
+                    Wire.write(output, Wire.TYPE_DOWNLINK_FRAME, downlinkFrame, readByteCount);
+                }
                 queuedFrameCountSum += uplinkFrames.size();
                 uplinkRefilling = uplinkFrames.isEmpty() || (uplinkRefilling && uplinkFrames.size() < UPLINK_REFILL_FRAME_COUNT);
                 byte[] uplinkFrame = uplinkRefilling ? null : uplinkFrames.poll();
@@ -510,6 +535,9 @@ public final class Agent {
                             + (backlogMillisSum / AUDIO_REPORT_FRAME_COUNT) + " ms waited in the phone's recorder on average, "
                             + skippedFrameCount + " skipped to catch up, loudest sample " + peakDownlinkLevel
                             + " of 32768, audio mode " + audioManager.getMode() + ".");
+                    if (directAudio != null) {
+                        log(directAudio.report());
+                    }
                     peakDownlinkLevel = 0;
                     skippedFrameCount = 0;
                     backlogMillisSum = 0;
@@ -524,6 +552,12 @@ public final class Agent {
             }
         } finally {
             closeActiveCallAudio();
+            if (directAudio != null) {
+                directAudio.close();
+            }
+            if (wifiLock != null) {
+                wifiLock.release();
+            }
         }
         Wire.write(output, Wire.TYPE_CALL_ENDED, silence, 0);
     }

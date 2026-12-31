@@ -109,6 +109,30 @@ final class CallControl {
         }
     }
 
+    /** Which SIM has the call, and over which kind of network its voice goes, for the log. */
+    String describeCallNetwork() {
+        StringBuilder networks = new StringBuilder();
+        try {
+            for (int slotIndex = 0; slotIndex < telephonyManager.getActiveModemCount(); slotIndex++) {
+                int subscriptionID = SubscriptionManager.getSubscriptionId(slotIndex);
+                if (subscriptionID == SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                    continue;
+                }
+                TelephonyManager subscription = telephonyManager.createForSubscriptionId(subscriptionID);
+                if (subscription.getCallStateForSubscription() == TelephonyManager.CALL_STATE_IDLE) {
+                    continue;
+                }
+                int networkType = subscription.getVoiceNetworkType();
+                networks.append(networks.length() > 0 ? "; " : "").append("SIM ").append(slotIndex + 1).append(" (")
+                        .append(subscription.getSimOperatorName()).append("), ")
+                        .append(networkType == TelephonyManager.NETWORK_TYPE_IWLAN ? "Wi-Fi calling" : "mobile network type " + networkType);
+            }
+        } catch (RuntimeException e) {
+            return "unknown (" + describe(e) + ")";
+        }
+        return networks.length() > 0 ? networks.toString() : "none";
+    }
+
     /** The number of the call that rings now, or empty when there is none or Android withheld it. */
     String ringingNumber() {
         return ringingNumber;
@@ -144,8 +168,7 @@ final class CallControl {
 
     /**
      * Sends a key of the keypad into the active call, for an automated line that says "press 1".
-     * Only an in-call service may do that, so the companion app does it. Which key is never
-     * logged: keys spell PINs and account numbers.
+     * Only an in-call service may do that, so the companion app does it.
      */
     void pressKeypadKey(char key) {
         if (KEYPAD_KEYS.indexOf(key) < 0 || state() != STATE_ACTIVE) {
@@ -153,8 +176,8 @@ final class CallControl {
             return;
         }
         try {
-            log(Companion.sendKey(key) ? "The companion app sent a keypad key into the call."
-                    : "The companion app sent no key: it has no active call, or telecom did not bind it.");
+            log(Companion.sendKey(key) ? "The companion app sent the keypad key " + key + " into the call."
+                    : "The companion app did not send the keypad key " + key + ": it has no active call, or telecom did not bind it.");
         } catch (IOException e) {
             log("Could not reach the companion app (" + describe(e) + "): sent no key.");
         } catch (InterruptedException e) {

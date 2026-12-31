@@ -7,7 +7,7 @@ import { Badge } from '@astrojs/starlight/components';
 
 <Badge text="Tested in real calls by its owner" variant="success" /> · [KFIRS-816](https://cobranch.app/kfirs/issues/KFIRS-816)
 
-A call's audio leaves the Pixel through Android's call audio interception, travels to the Mac inside an adb connection over Wi-Fi, and plays on the Mac's speakers. The Mac's microphone travels back the same way. The Mac's Bluetooth is never involved.
+A call's audio leaves the Pixel through Android's call audio interception, travels to the Mac over Wi-Fi in encrypted datagrams, or inside the adb connection when those don't get through, and plays on the Mac's speakers. The Mac's microphone travels back the same way. The Mac's Bluetooth is never involved.
 
 ```mermaid
 flowchart LR
@@ -20,7 +20,7 @@ flowchart LR
     app["maxwell<br/>menu bar app"] --> speakers["Speakers"]
     microphone["Microphone"] --> app
   end
-  agent <-->|"adb over Wi-Fi<br/>20 ms PCM frames"| app
+  agent <-->|"Wi-Fi: encrypted datagrams,<br/>else adb. 20 ms PCM frames"| app
 ```
 
 ## Context and goal
@@ -62,7 +62,8 @@ Two spikes settled the route. Their tools and results are in `spikes/`.
 | --- | --- | --- |
 | Agent | `agent/`, Java, runs on the Pixel under `app_process` as the shell user | Watches for a cellular call. During one, records the downlink, plays the uplink, and silences the Pixel's own earpiece and microphone. |
 | `maxwell` | `mac/`, a Swift package, a menu bar app that `install.sh` builds | Finds the Pixel through adb, starts the agent, and bridges its audio to the Mac's speakers and microphone with echo cancellation. |
-| Link | adb | Starts the agent and carries its audio through a forwarded socket. |
+| Link | adb | Starts the agent and carries every message through a forwarded socket, and the audio when the direct path doesn't. |
+| Direct path | `DirectAudio.java`, `DirectAudioLink.swift`, `DirectPath.swift` | Carries the audio in datagrams between the Mac and the Pixel. |
 
 ### A call
 
@@ -92,6 +93,14 @@ sequenceDiagram
 - **Format**: 16 kHz, mono, 16-bit PCM, in 20 ms frames, uncompressed. That is 32 kB/s each way, which a home network does not notice.
 - **One clock**: the modem's downlink paces everything. Each downlink frame the agent reads sends one frame to the Mac and plays one frame from the Mac. The Mac absorbs drift in a small jitter buffer.
 - **Delay**: every queue on the way is short, because a queue that fills once stays full for the rest of the call: at most 160 ms waiting to play on the Mac, 80 ms in the Pixel's uplink buffer, 120 ms of the Mac's frames at the agent. The two outer ones were 80 and 60 ms until calls ran over Wi-Fi, which delivers frames in bursts: up to a seventh of them were dropped or missing, and the voice broke up. The agent also lets its queue fill to two frames after it ran dry, as the cushion for the next gap. The first calls ran with 200 ms queues and had a delay of about half a second.
+- **Direct path**: adb sends one packet and waits for its answer before the next, so one late packet holds up all that follow. On 2026-12-31 that cost up to 75% of a call's frames ([KFIRS-1088](https://cobranch.app/kfirs/issues/KFIRS-1088)): the Pixel's Wi-Fi was pausing for up to 0.9 seconds to save power, on a channel that was busy 75% of the time, and the call itself ran over the same Wi-Fi as Wi-Fi calling. So each frame now travels in a datagram of its own.
+  - At each call the agent opens a UDP port on the Pixel's Wi-Fi address, makes a key for that call, and offers both to the Mac inside adb. The port closes with the call.
+  - A packet is an eight-byte counter, then a byte and the frame, sealed with AES-256-GCM. The byte says whether the sender heard the other side in the last two seconds. The nonce holds the sender and the counter, so none repeats under a key. A packet that the key doesn't open, or whose counter is not above the last one's, is dropped.
+  - A side sends its frames directly only while the other says that it hears it. Otherwise the frame goes inside adb, and an empty packet looks for the path. So a network that carries no datagrams between the two costs nothing.
+  - With the Pixel on a cable, the audio stays inside adb and skips the Wi-Fi.
+  - Both sides mark the packets as voice, which Wi-Fi sends ahead of other traffic. A packet every 20 ms also keeps the Pixel's Wi-Fi awake: with that traffic its pauses ended after two seconds.
+  - Every five seconds of a call, both sides log how many frames went and came this way and how many were lost, and the longest wait between two.
+- **The Pixel's Wi-Fi stays awake**: while a call is on the Mac the agent holds an Android Wi-Fi lock (`CallWifiLock`), so the radio doesn't nap between packets. Android 14 and later turn that lock into the low-latency one, which [works with the screen off only for some callers](https://android.googlesource.com/platform/packages/modules/Wifi/+/refs/heads/main/service/java/com/android/server/wifi/WifiLockManager.java), and the shell user, whom the agent runs as, has the permission it asks for. Whether the Pixel honours it isn't confirmed yet: the log says what Android was asked, and the longest gap in the sound.
 - **The Mac's microphone** is read through a sink node, which gets each few milliseconds as the hardware delivers them. A tap on the input handed it over 100 ms at a time, as measured in a call, and the far end heard that as delay and gaps.
 - **Echo**: the Mac plays the far end on its speakers next to its microphone. `maxwell` runs the raw microphone through WebRTC's echo canceller, AEC3, the one Chrome and Meet use ([KFIRS-896](https://cobranch.app/kfirs/issues/KFIRS-896)).
   - Measured with `spikes/echo-check` on the owner's Logitech webcam microphone, echo left in what would be sent, in dB against the far end's voice, with the quiet room at about -34:
@@ -104,9 +113,25 @@ sequenceDiagram
 
   - AEC3 finds the echo's delay itself, so it works with any speakers and microphone. It takes each far-end frame as the player finishes it, which the output's clock paces as it paces the microphone, and keeps at most four of them waiting, so the reference always comes before its echo. While both people talk, it lowers the owner's voice by about 7 dB.
   - No package of it exists for the Mac: `mac/webrtc/build.sh` builds PulseAudio's release of it, 2.1, with its pinned Abseil, using Meson and Ninja from PyPI, into one static library with a small C interface. `build-app.sh` and `ci.sh` run it first; it builds once per version.
-  - Every five seconds of a call, the log says how loud the microphone heard the far end, and how loud what went into the call was, against the far end's own level. While the owner is silent, that is how much of the far end goes back, so a call to a recorded line tests it alone.
+  - Every five seconds of a call, the log says how loud the microphone heard the far end, and how loud the echo canceller left it, against the far end's own level. While the owner is silent, that is how much of the far end goes back, so a call to a recorded line tests it alone.
   - Rejected: Apple's voice processing, audible on the HECATE; SpeexDSP's canceller after it ([KFIRS-875](https://cobranch.app/kfirs/issues/KFIRS-875)), which could not learn the leftover of Apple's, whose shape changes all the time; and a gate that mutes the microphone while the far end speaks, which cuts the owner off whenever both talk.
+- **The owner's room**: the Mac's microphone is far from the owner's mouth, so a caller heard them as if in a bathroom ([KFIRS-1089](https://cobranch.app/kfirs/issues/KFIRS-1089)). After the echo canceller, `VoiceIsolator` runs Apple's voice isolation audio unit, `AUSoundIsolation`, on each frame. While the owner is muted it hears silence, since what it holds back would come out at the unmute. On two recordings of speech in the owner's room it lowered the sound that lingers after each word:
+
+  | Filter | HECATE | DELL | Delay |
+  | --- | --- | --- | --- |
+  | None | -29 dB | -30 dB | None |
+  | `AUSoundIsolation`, voice | -41 dB | -45 dB | 56 ms |
+  | `AUSoundIsolation`, high quality voice | -45 dB | -43 dB | 93 ms |
+  | DeepFilterNet 3 | -43 dB | -43 dB | 30 ms |
+
+  - The first of Apple's is the one that runs: it is part of macOS, and does about as well as the others. DeepFilterNet would add a Rust library and its model to the app for 26 ms less delay.
+  - It comes after the echo canceller, which must hear the raw microphone. If macOS refuses the unit, or it fails during a call, the call goes on without it. `MAXWELL_VOICE_ISOLATION=off` runs a call without it, to compare.
 - **Loudness**: at a Mac volume where YouTube sounded right, a caller sounded faint, since a phone's downlink is not mastered as loud as media ([KFIRS-1051](https://cobranch.app/kfirs/issues/KFIRS-1051)). `DownlinkLevel` follows the level of the caller's speech, ignoring pauses and line noise, and raises it towards -18 dB below full scale, by at most 18 dB, moving the gain across each frame so it never clicks. Peaks above three quarters of full scale are rounded off rather than clipped. The echo canceller learns each frame at the level it plays at. Every 5 seconds of speech the log says the caller's level and the gain: `Downlink level, while the far end spoke`.
+- **What the log says of a call**: `~/Library/Logs/Maxwell.log` holds what it takes to tell one call from another and to find what spoiled it ([KFIRS-1088](https://cobranch.app/kfirs/issues/KFIRS-1088)). The owner asked for every detail until calls are stable. The log stays on the owner's Mac.
+  - `CallReport`: the other side's name and number, each change of the call's state, and, once the call is over, the entry of the phone's own call log: incoming, outgoing or missed, when it started and how long it lasted.
+  - Every five seconds: which SIM has the call, mobile or Wi-Fi calling, whether the Pixel's screen is on, both devices' Wi-Fi signal and speed, the frames lost and late in each direction, the echo and the levels.
+  - The keypad's keys, as pressed. They can spell a PIN, and the owner chose to have them: the log is private to whoever uses the Mac.
+  - Never what was said.
 - **Quiet phone**: the `CALL_REDIRECT` audio mode takes the earpiece and the microphone out of the call. The agent also mutes the microphone, as a second guard. The phone sets its own audio mode again whenever its calls change, as when a second one rings, which turns the far end down at the Mac, so the agent looks at the mode five times a second and takes it back.
 
 ### The wire
@@ -135,6 +160,7 @@ One socket, the agent listening on a local abstract socket that adb forwards to 
 | `press key` | Mac to agent | One byte: the keypad key, as its character. Slice 7 |
 | `calls` | Agent to Mac | The phone's calls as the companion app describes them, in text: an entry for each call, `;` between them, each a state's letter (`r` rings, `a` active, `h` held, `d` dialling), `c` for a conference, `m` for a call that can take another into a conference, `:` and the number. Empty with no call. Sent on every change. Slice 12 |
 | `call request` | Mac to agent | One byte: 1 answers the call that rings and holds the active one, 2 declines the call that rings, 3 swaps the active call and the held one, 4 merges them. Slice 12 |
+| `direct audio` | Agent to Mac | Follows `call started`: two bytes of port, a key of 32 bytes, then the Pixel's Wi-Fi address in text. Not sent when the Pixel is on no Wi-Fi |
 | `clip chunk`, `share clipboard` | Both, Mac to agent | Carry copies between the two clipboards: see [Copy and paste](./clipboard.mdx) |
 
 ## Design of slice 2
@@ -275,7 +301,7 @@ sequenceDiagram
 - **Asking it**: the agent broadcasts each key to the app with `am broadcast`, and the app's service takes it only from a sender that may inject input: the shell user may, and no app from a store can. The service plays the key on the active call for 200 ms and answers whether it did. A local socket came first and the phone refused it: its security policy lets the shell user connect to no socket of an app. Keys go one at a time on a thread of their own, so the voice does not wait.
 - **Two tries before it**: tones in the call's audio, which a call center's menu ignored, and typing on the Pixel's call screen, which the phone app accepted and sent nowhere, because it does not open its keypad when asked.
 - **Only on the Mac**: with the call on the Pixel the keypad button is off, and the phone's own keypad serves.
-- Which key was pressed is never logged, since keys spell PINs and account numbers.
+- Each key pressed is logged, at the owner's request, although keys can spell PINs: the log never leaves the Mac.
 
 ## Design of slice 8
 
@@ -397,7 +423,7 @@ sequenceDiagram
 | Whether a player plays is asked through `osascript` | macOS answers the Now Playing question only to its own programs, and has no public call for it. `osascript` is one, answers in 40 ms, and asks no permission. Should a later macOS stop answering, `MediaPause` gets no answer and leaves players alone | CoreAudio's running output alone, which started a paused video in the owner's browser ([KFIRS-895](https://cobranch.app/kfirs/issues/KFIRS-895)); tapping other programs' sound to measure it, which asks the owner for one more permission |
 | Playback is paused with the play/pause key | It reaches any player, in a browser too, and needs one permission | The system's now-playing service, which macOS 15.4 closed to apps without Apple's entitlement, and scripting each player, which asks permission for each one and leaves browsers out |
 | Keys are sent by a companion app with an in-call service | It is the one way Android offers to send a key on a call, and the same service can hold, swap and merge calls later. The agent installs and enables it, so the owner taps nothing | Tones in the call's audio, which a call center's menu ignored in a real call. Typing on the Pixel's call screen with `input`, which the phone app accepted without sending anything. Tapping that screen's buttons by their position, which breaks with every update of the phone app |
-| Audio travels inside adb | adb's wireless debugging is paired, authenticated and encrypted, and the Pixel opens no port of its own | A socket of our own on the network, which needs its own pairing and encryption |
+| Audio travels in datagrams of our own, with adb as the way in and the way back | adb waits for an answer to each packet, which broke calls up on a busy Wi-Fi. adb's paired connection hands over the key, so there is no pairing of our own | Audio inside adb alone, as until 2026-12-31. adb's burst mode, which doesn't wait but which the Pixel's adb doesn't offer. Longer queues, which would add the length of the Wi-Fi's pauses, up to a second, to the call's delay. Android's low-latency Wi-Fi lock, which works only for an app on a lit screen |
 | Our own audio builders, with a context attributed to `com.android.shell` | AudioManager's helpers refuse a caller whose package is not the shell's | The helpers alone |
 | Uncompressed PCM | Simple, and cheap on a home network | Opus, worth it only once Maxwell leaves the home network |
 | A command line tool first | Slice 1 needs no interface. The menu bar app arrives with answering in slice 2 | Building the app first |
@@ -429,7 +455,7 @@ sequenceDiagram
 | A web page or a mail holds a phone number link | A click could start a call | The link only fills the dial window. The owner confirms the call |
 | A rebuilt app has a new ad hoc signature | macOS may ask again for the microphone | Allow it once more. A stable signature comes with [KFIRS-824](https://cobranch.app/kfirs/issues/KFIRS-824) |
 | An Android update changes the hidden interfaces | The agent cannot open the call's audio | The agent logs which step failed. `spikes/call-audio-probe` isolates it |
-| Someone on the network | They would need the Mac's adb key to reach the agent | The audio never leaves the adb connection |
+| Someone on the network | They could try to hear a call, or to speak into it | Outside adb the audio is sealed with AES-256-GCM, under a key made for one call and sent inside adb. The agent ignores a packet that the key doesn't open, and its port is open only during a call |
 | Another app on the Pixel connects to the agent's socket | It could hear the call or play into it | The agent serves only a connection that presents a random token, which `maxwell` makes for each run and passes on the agent's command line |
 | Another program of the same user on the Mac | It can read the token from the process list, and can run adb itself anyway | None: the owner's Mac account is trusted |
 | Call recording | Maxwell could keep a call's audio | It never writes audio to disk |

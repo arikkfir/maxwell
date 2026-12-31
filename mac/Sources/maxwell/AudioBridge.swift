@@ -10,8 +10,9 @@ struct AudioBridgeError: Error, CustomStringConvertible {
 
 /// AudioBridge is one call's audio on the Mac: it plays the far end's frames on the speakers
 /// and turns the microphone into frames for the call. It runs the microphone through WebRTC's
-/// echo canceller, so the far end does not hear itself echoed from the speakers. main creates one
-/// per call, which keeps the microphone off between calls.
+/// echo canceller, so the far end does not hear itself echoed from the speakers, then through
+/// Apple's voice isolation, so it does not hear the owner's room. main creates one per call,
+/// which keeps the microphone off between calls.
 final class AudioBridge {
     // Frames waiting to play are delay the far end's voice arrives with, so the queue is kept
     // short, yet long enough for the bursts that Wi-Fi delivers them in: 160 ms.
@@ -37,6 +38,8 @@ final class AudioBridge {
     private let captureQueue = DispatchQueue(label: "maxwell.capture")
     // Set before the engine starts, nil while echo cancelling is off.
     private var echoCanceller: EchoCanceller?
+    // Set before the engine starts, nil while echo cancelling is off. Used on the capture queue.
+    private var uplinkVoice: UplinkVoice?
     // Read and written on the capture queue.
     private var microphoneMuted = false
     private var sentFrameCount = 0
@@ -75,7 +78,7 @@ final class AudioBridge {
     func start() throws {
         // Echo cancelling may be what delays the far end's voice; this runs a call without it, to compare.
         if ProcessInfo.processInfo.environment["MAXWELL_ECHO_CANCELLING"] == "off" {
-            log("Echo cancellation is off, as MAXWELL_ECHO_CANCELLING asks.")
+            log("Echo cancellation and voice isolation are off, as MAXWELL_ECHO_CANCELLING asks.")
             try startEngine()
             return
         }
@@ -85,6 +88,17 @@ final class AudioBridge {
             throw AudioBridgeError(description: "WebRTC's echo canceller would not start")
         }
         self.echoCanceller = echoCanceller
+        // Runs a call with the room left in, to compare. A Mac that refuses the filter still gets its call.
+        var voiceIsolator: VoiceIsolator?
+        if ProcessInfo.processInfo.environment["MAXWELL_VOICE_ISOLATION"] == "off" {
+            log("Voice isolation is off, as MAXWELL_VOICE_ISOLATION asks.")
+        } else {
+            voiceIsolator = VoiceIsolator(sampleRate: Int(wireFormat.sampleRate), frameSampleCount: frameByteCount / 2)
+            log(voiceIsolator == nil ? "macOS refused voice isolation: the far end hears the room." : "Voice isolation is on.")
+        }
+        uplinkVoice = UplinkVoice(echoCanceller: echoCanceller, isolate: voiceIsolator?.isolate, onIsolationFailed: {
+            log("Voice isolation failed: the far end hears the room for the rest of the call.")
+        })
         try startEngine()
     }
 
@@ -123,6 +137,8 @@ final class AudioBridge {
         // Delay that macOS and the audio devices add by themselves, which no queue of Maxwell's can shorten.
         log("The Mac's own delay: \(Int(engine.outputNode.presentationLatency * 1000)) ms to the speakers, \(Int(engine.inputNode.presentationLatency * 1000)) ms from the microphone.")
         logOutputDevice()
+        let deviceNames = Self.defaultDeviceNames()
+        log("Speakers: \(deviceNames.output). Microphone: \(deviceNames.input).")
     }
 
     // What the output device says of itself: a wireless or slow device delays the far end's voice by more than Maxwell does.
@@ -259,17 +275,15 @@ final class AudioBridge {
 
     // Runs on the capture queue: takes the echo out of one frame and sends it.
     private func sendUplinkFrame(_ frame: Data) {
-        guard let echoCanceller else {
+        guard let echoCanceller, let uplinkVoice else {
             onUplinkFrame(frame)
             return
         }
         let microphoneSamples = frame.withUnsafeBytes { bytes in
             bytes.bindMemory(to: Int16.self).map { Int16(littleEndian: $0) }
         }
-        // Every frame goes through the canceller, muted or not: one it missed would leave what it
-        // learned out of step with what the speakers played, and the echo would return at each unmute.
-        let sentSamples = echoCanceller.cancel(microphoneSamples, measured: !microphoneMuted).map { $0.littleEndian }
-        onUplinkFrame(microphoneMuted ? Data(count: frame.count) : sentSamples.withUnsafeBufferPointer { Data(buffer: $0) })
+        let sentSamples = uplinkVoice.sentFrame(for: microphoneSamples, muted: microphoneMuted).map { $0.littleEndian }
+        onUplinkFrame(sentSamples.withUnsafeBufferPointer { Data(buffer: $0) })
         sentFrameCount += 1
         // How much of the far end goes back into the call, every five seconds of it.
         if sentFrameCount == Self.reportedFrameCount {
@@ -277,6 +291,7 @@ final class AudioBridge {
             if let report = echoCanceller.report() {
                 log(report)
             }
+            log(CallReport.wifiDescription())
         }
     }
 }
