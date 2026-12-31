@@ -408,6 +408,14 @@ final class MessagesModelTests: XCTestCase {
         XCTAssertEqual(model.openConversation?.draftText, "on my way")
     }
 
+    func testAReplyThatFailsWithoutAHelperJoinsTheDraftOfItsOpenConversation() async {
+        model.open(makeConversation("7"))
+        client.error = MessagesError("no helper")
+        let sent = await model.reply("on my way", inConversation: "7")
+        XCTAssertFalse(sent)
+        XCTAssertEqual(model.openConversation?.draftText, "on my way")
+    }
+
     func testAChangeAnswersWhetherItWorked() async {
         client.conversations = [makeConversation("7", isUnread: true)]
         let marked = await model.change(["7"], .markRead)

@@ -214,7 +214,11 @@ public final class MessagesModel {
         } catch {
             // Its draft takes it once the conversation opens, now or later.
             unsentReplies[conversationID, default: []].append(text)
-            await open(conversationID: conversationID, at: nil)
+            if let openedConversation = openedConversations[conversationID] {
+                show(openedConversation)
+            } else {
+                await open(conversationID: conversationID, at: nil)
+            }
             show(error)
             return false
         }
