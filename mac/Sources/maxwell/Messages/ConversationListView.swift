@@ -11,7 +11,7 @@ struct ConversationListView: View {
         List(selection: $model.selectedConversationIDs) {
             Section {
                 ForEach(list.conversations) { conversation in
-                    ConversationRow(conversation: conversation, isQuiet: model.quietConversationIDs.contains(conversation.id))
+                    ConversationRow(conversation: conversation)
                 }
                 if list.hasMoreConversations {
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity).onAppear { list.loadMore() }
@@ -64,7 +64,6 @@ extension MessageFolder {
 /// ConversationRow is a conversation in the list.
 private struct ConversationRow: View {
     let conversation: Conversation
-    let isQuiet: Bool
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -75,8 +74,13 @@ private struct ConversationRow: View {
                     if conversation.isPinned {
                         Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary)
                     }
-                    if isQuiet {
+                    if conversation.isMuted {
                         Image(systemName: "bell.slash.fill").font(.caption2).foregroundStyle(.secondary)
+                    }
+                    if conversation.isHiddenFromAgents {
+                        Image(systemName: "eye.slash.fill").font(.caption2).foregroundStyle(.secondary)
+                            .help("Hidden from agents")
+                            .accessibilityLabel("Hidden from agents")
                     }
                     Spacer()
                     Text(ListTime.text(conversation.lastMessage.time)).font(.caption).foregroundStyle(.secondary)
@@ -147,8 +151,14 @@ struct ConversationActions: View {
             } else {
                 item("Mark as Unread", .markUnread)
             }
-            let isQuiet = conversationIDs.isSubset(of: model.quietConversationIDs)
-            Button(isQuiet ? "Show Banners" : "Hide Banners") { model.setQuiet(conversationIDs, !isQuiet) }
+            let isMuted = conversations.allSatisfy(\.isMuted)
+            Button(isMuted ? "Show Banners" : "Hide Banners") {
+                Task { await model.mute(conversationIDs, !isMuted) }
+            }
+            let isHidden = conversations.allSatisfy(\.isHiddenFromAgents)
+            Button(isHidden ? "Show to Agents" : "Hide from Agents") {
+                Task { await model.hideFromAgents(conversationIDs, !isHidden) }
+            }
             Divider()
             if conversations.contains(where: { $0.folder == .inbox }) {
                 item("Archive", .archive)

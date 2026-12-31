@@ -14,13 +14,19 @@ public enum MessagesEvent: Decodable, Equatable, Sendable {
     case sessionChanged(String)
     /// The emoji to tap on the Pixel.
     case pairingEmoji(String)
+    case relayLinkChanged(RelayLink)
+    /// The session that answers agents without another sign-in, which belongs in the Keychain. Nil is to be forgotten.
+    case agentSessionChanged(String?)
+    /// An agent called a tool, or such a call ended.
+    case agentActivityChanged
 
     private enum Kind: String, Decodable {
         case conversationsChanged, storeEmptied, messagesChanged, messageArrived, copyChanged, connectionChanged, sessionChanged, pairingEmoji
+        case relayLinkChanged, agentSessionChanged, agentActivityChanged
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, conversationID, message, conversation, copy, connection, session, emoji
+        case kind, conversationID, message, conversation, copy, connection, session, emoji, relayLink
     }
 
     public init(from decoder: Decoder) throws {
@@ -43,6 +49,12 @@ public enum MessagesEvent: Decodable, Equatable, Sendable {
             self = .sessionChanged(try fields.decode(String.self, forKey: .session))
         case .pairingEmoji:
             self = .pairingEmoji(try fields.decode(String.self, forKey: .emoji))
+        case .relayLinkChanged:
+            self = .relayLinkChanged(try fields.decode(RelayLink.self, forKey: .relayLink))
+        case .agentSessionChanged:
+            self = .agentSessionChanged(try fields.decodeIfPresent(String.self, forKey: .session))
+        case .agentActivityChanged:
+            self = .agentActivityChanged
         }
     }
 }

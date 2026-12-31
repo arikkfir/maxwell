@@ -51,34 +51,42 @@ Android lets no app but Google Messages read RCS chats: they are not in the phon
 
 ### On the Mac
 
-The helper alone opens the store. The app asks it for everything it shows, so the window, the notifications and later the agent gate read one copy, through one set of rules.
+The helper alone opens the store. The app asks it for everything it shows, so the window, the notifications and the agent gate read one copy, through one set of rules.
 
 ```mermaid
 flowchart TB
   subgraph app["Maxwell.app, Swift"]
-    views["maxwell<br/>window, notifications, Google sign-in, Keychain"]
-    models["MaxwellMessages<br/>what the window shows"]
+    views["maxwell<br/>windows, notifications, sign-ins, Keychain"]
+    models["MaxwellMessages<br/>what the windows show"]
   end
   subgraph helper["maxwell-messages, Go"]
     server["server<br/>JSON lines"]
     messaging["messaging<br/>copy, send, change"]
+    relaylink["relaylink<br/>pulls calls, posts answers"]
+    agentgate["agentgate<br/>the tools, what is hidden, batches"]
     gmessages["gmessages<br/>libgm"]
     store["store<br/>SQLite + FTS5"]
   end
   phone["Google Messages<br/>on the Pixel"]
+  relay["Maxwell relay"]
   views --> models
   models <-->|"requests, answers, events<br/>stdin and stdout"| server
   server --> messaging
+  server --> relaylink
+  relaylink --> agentgate
+  agentgate --> messaging
+  agentgate --> store
   messaging --> store
   messaging --> gmessages
   gmessages <-->|"Google's servers"| phone
+  relaylink -->|"HTTPS"| relay
 ```
 
 | Part | In the repository | Tested by |
 | --- | --- | --- |
-| The helper | `messages/` | Job `messages`: the domain against a phone made of code, the store against real SQLite files, the libgm part against answers made by hand |
-| What the window shows | `mac/Sources/MaxwellMessages/` | Jobs `wire` and `mac`: against a helper made of code |
-| The window itself | `mac/Sources/maxwell/Messages/` | The owner |
+| The helper | `messages/` | Job `messages`: the domain against a phone made of code, the store against real SQLite files, the libgm part against answers made by hand, the line to the relay against a relay made of code |
+| What the windows show | `mac/Sources/MaxwellMessages/` | Jobs `wire` and `mac`: against a helper made of code |
+| The windows themselves | `mac/Sources/maxwell/Messages/` | The owner |
 
 - **The copy** starts with the newest page of every conversation, then goes back through each one's history, latest conversation first. After a lost connection only what changed is copied, and once a day everything is listed again. A copy that was cut short goes on where it stopped.
 - **Sending** goes through a line in the store, so the window never waits. A message whose sending was cut short shows as "unknown" and isn't sent again by itself: the owner looks, and sends it again if it isn't there.
@@ -104,7 +112,7 @@ One request, start to end:
 2. The relay checks the token, finds the owner's Mac, and queues the request for it in memory. If the Mac is offline, the agent is told so at once.
 3. The Mac's waiting `POST /v1/tunnel/next`, held open for up to 25 seconds, returns the request.
 4. The agent gate leaves out what the owner hid, then reads the store or has the helper make the change.
-5. The Mac posts `POST /v1/tunnel/answers/{requestID}` and records the request in its Agent activity window.
+5. The Mac posts `POST /v1/tunnel/answers/{requestID}` and records the request, which the Agents window lists.
 6. The relay returns the answer to the agent and forgets it. It waits 40 seconds for one. After that the agent gets an error, which says that a change it asked for may still have happened.
 
 The Mac pulls in a loop of its own, whatever else it does, so a long batch never makes it look offline. The relay takes it for offline in three cases, and then fails what waits for it at once, until its next pull:
@@ -147,7 +155,7 @@ sequenceDiagram
 
 ### Filters
 
-A filter's fields all have to match; a field that takes a list matches any of its values. Until the first copy of the contacts is in the store, a filter by contact or by the sender's kind answers with an error, as `list_contacts` does, rather than take everyone for unknown.
+A filter's fields all have to match; a field that takes a list matches any of its values. Until the first copy of the contacts is in the store, a filter by the sender's kind answers with an error, as `list_contacts` does, rather than take everyone for unknown.
 
 | Conversation filter | Message filter |
 | --- | --- |
@@ -182,8 +190,18 @@ A filter's fields all have to match; a field that takes a list matches any of it
 
 The agent gate stands between the store and every tool, so what it leaves out is missing from lists, counts, searches, the messages around a match and results alike.
 
-- **A conversation the owner hid.** "Hide from agents" in the Messages window hides one conversation, with all it holds and all that arrives in it, until the owner shows it again. The store keeps the choice, also while the conversation is deleted, as the phone can bring it back from its trash. A new conversation with the same person starts hidden too. A call that names it by ID is told that no such conversation exists. A send to its number is refused before the phone is asked, with an error that says the owner keeps that number from agents. A group with the same person stays visible unless it is hidden too.
-- **One-time codes.** The gate replaces the code in a message, or in its link's address and preview, with `[code hidden]`, before a search looks at the text, so a search for the digits finds nothing. Reading the code in the Messages window changes nothing for agents. They see codes only if the owner turns on "Let agents read one-time codes" in Maxwell's menu, which is off at first. Maxwell knows a code by its shape and the words around it, in English and Hebrew at first, so an unusual one can slip through.
+- **A conversation the owner hid.** "Hide from Agents" in the Messages window hides one conversation, with all it holds and all that arrives in it, until the owner shows it again. The store keeps the choice, also while the conversation is deleted, as the phone can bring it back from its trash. A new conversation with the same person starts hidden too. A call that names it by ID is told that no such conversation exists. A send to its number is refused before the phone is asked, with an error that says the owner keeps that number from agents. A group with the same person stays visible unless it is hidden too.
+- **One-time codes.** The gate replaces the code in a message, or in its link's address and preview, with `[code hidden]`, before a search looks at the text, so a search for the digits finds nothing. Reading the code in the Messages window changes nothing for agents. They see codes only if the owner turns on "Let Agents Read One-Time Codes" in Maxwell's menu, which is off at first. Maxwell knows a code by its shape and the words around it, in English and Hebrew at first, so an unusual one can slip through.
+
+### What the owner sees of agents
+
+| Where | What |
+| --- | --- |
+| Agents, in Maxwell's menu | Whether agents reach this Mac, the off switch, and whether they read one-time codes |
+| The Agents window | Before the Mac joins, what that means and the sign-in. After it, the address to give an agent, the agents that are signed in, each with its "Sign Out", and what each call was about and how it ended |
+| The Messages window | "Hide from Agents" on a conversation, which then carries a crossed-out eye in the list |
+
+The helper keeps a call's record for 30 days, and at most 1,000 of them, on the Mac alone. The app tells each helper that starts what the owner decided before it hands over the session, so no agent gets in ahead of the off switch. If the helper can't be told, the Mac doesn't connect.
 
 ## Decisions
 
@@ -201,11 +219,11 @@ The agent gate stands between the store and every tool, so what it leaves out is
 
 ## Security and failure modes
 
-- **Agents sign in** through the relay's OAuth 2.1 flow, with Google as the identity provider, asked only who the person is. Access tokens last an hour, and the Agent activity window signs an agent out.
-- **The Mac joins** once: "Connect agents" in the menu signs the owner in in the browser, the Mac makes a key pair that stays in its Keychain, and the relay keeps the public key. Every pull and every answer is signed with it, over the method, path, time and body hash. The relay accepts an answer only from the Mac its request was queued for, once, and only while the agent still waits.
+- **Agents sign in** through the relay's OAuth 2.1 flow, with Google as the identity provider, asked only who the person is. Access tokens last an hour, and the Agents window signs an agent out.
+- **The Mac joins** once: "Connect Agents…" in the menu signs the owner in in their own browser, where their passkeys work, the Mac makes a key pair that stays in its Keychain, and the relay keeps the public key. Every pull and every answer is signed with it, over the method, path, time and body hash. The relay accepts an answer only from the Mac its request was queued for, once, and only while the agent still waits.
 - **A message can talk to the agent.** A text may hold instructions meant for whoever reads it. Tools return texts marked as untrusted data, but with free sending the agent's own guardrails are what stops it from obeying one. The owner accepts this.
 - **A stolen agent token** reads and sends as the owner until they sign it out.
-- **Off switch:** a menu bar switch stops the pulls at once.
+- **Off switch:** "Let Agents Reach This Mac" in the menu stops the pulls at once, until the owner turns it on again.
 - **Google breaks libgm.** It changed the protocol in August and on 11 December 2026. Until a Maxwell release carries the fix, new messages don't reach the Mac and nothing can be sent from it. The Pixel is not affected, the store still answers reads, and the helper fills the gap afterwards. Maxwell [updates itself](./updates.mdx) within the hour.
 - **The Mac asleep or offline, or the relay down:** agents get an error saying so, within 40 seconds at the latest; nothing queues for later.
 - **One account's flood** doesn't slow the others: each account has at most 20 requests waiting.
@@ -220,7 +238,7 @@ Two batches, each one branch, tested once by the owner:
 | Batch | Owner's test | Complexity |
 | --- | --- | --- |
 | A · Messages on the Mac, [KFIRS-882](https://cobranch.app/kfirs/issues/KFIRS-882): helper and pairing, store, native window with search, pictures, reply and spam folder, new-message banner | A week of texting from the Mac | High |
-| B · Agents through MCP, [KFIRS-883](https://cobranch.app/kfirs/issues/KFIRS-883): relay and its delivery, sign-in, tunnel client, agent gate with its hide control, the batch tools, Agent activity window | Claude sorts out their spam and answers a conversation | High |
+| B · Agents through MCP, [KFIRS-883](https://cobranch.app/kfirs/issues/KFIRS-883): relay and its delivery, sign-in, tunnel client, agent gate with its hide control, the batch tools, the Agents window | Claude sorts out their spam and answers a conversation | High |
 
 Batch A started with [a test on the owner's account](https://cobranch.app/kfirs/maxwell/blob/main/spikes/messages-pairing/README.md). Pairing from a web view works, and leaves the Messages website signed in elsewhere. A hundred changes in a row took 57 seconds, and neither the Pixel nor Google refused one. Batch B also needs an address, an image repository and a place for a secret from the hub ([Maxwell's relay on the hub](https://cobranch.app/kfirs/infra/blob/main/docs/designs/maxwell-relay.mdx)).
 

@@ -1,12 +1,22 @@
 import Foundation
 import Security
 
-/// MessagesSession keeps the session of the pairing with Google Messages in the Keychain: whoever has it reads and sends
-/// the owner's messages.
-enum MessagesSession {
-    private static let itemQuery: [CFString: Any] = [
-        kSecClass: kSecClassGenericPassword, kSecAttrService: "Maxwell Messages", kSecAttrAccount: "Google Messages session",
-    ]
+/// KeptSession is a session that Maxwell keeps in the Keychain, so that the owner signs in once.
+struct KeptSession {
+    /// The pairing with Google Messages. Whoever has it reads and sends the owner's messages.
+    static let phone = KeptSession(accountName: "Google Messages session")
+    /// This Mac's place at the relay. Whoever has it answers the owner's agents.
+    static let agents = KeptSession(accountName: "Agents session")
+
+    private let accountName: String
+
+    private init(accountName: String) {
+        self.accountName = accountName
+    }
+
+    private var itemQuery: [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: "Maxwell Messages", kSecAttrAccount: accountName]
+    }
 
     /// KeychainError is what the Keychain says went wrong.
     struct KeychainError: LocalizedError {
@@ -17,8 +27,8 @@ enum MessagesSession {
         }
     }
 
-    /// Answers the session, or nil if no Pixel was paired. macOS may first ask the owner to allow it.
-    static func read() throws -> String? {
+    /// Answers the session, or nil if there is none. macOS may first ask the owner to allow it.
+    func read() throws -> String? {
         var item: CFTypeRef?
         let query = itemQuery.merging([kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne]) { $1 }
         let status = SecItemCopyMatching(query as CFDictionary, &item)
@@ -29,7 +39,7 @@ enum MessagesSession {
         return String(decoding: data, as: UTF8.self)
     }
 
-    static func save(_ session: String) throws {
+    func save(_ session: String) throws {
         let value: [CFString: Any] = [kSecValueData: Data(session.utf8)]
         var status = SecItemUpdate(itemQuery as CFDictionary, value as CFDictionary)
         if status == errSecItemNotFound {
@@ -38,7 +48,7 @@ enum MessagesSession {
         guard status == errSecSuccess else { throw KeychainError(status: status) }
     }
 
-    static func delete() throws {
+    func delete() throws {
         let status = SecItemDelete(itemQuery as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status: status) }
     }

@@ -2,7 +2,8 @@ import AppKit
 import MaxwellMessages
 
 /// MessagesPart is Maxwell's part for texts. It keeps the helper running and its session in the Keychain, and opens the
-/// Messages window and a notification for each message that arrives. main makes one, if the helper is there.
+/// Messages window and a notification for each message that arrives. Its AgentsPart lets agents at the messages. main
+/// makes one, if the helper is there.
 @MainActor
 final class MessagesPart: NSObject {
     private static let minRestartDelaySeconds = 5.0
@@ -11,6 +12,7 @@ final class MessagesPart: NSObject {
 
     /// Opens the window, and shows how many conversations are unread. The menu bar holds it.
     let menuItem = NSMenuItem(title: "Messages…", action: #selector(openWindow), keyEquivalent: "")
+    let agents: AgentsPart
     private let helper: MessagesHelper
     private let model: MessagesModel
     private let pairingFlow: PairingFlow
@@ -28,6 +30,7 @@ final class MessagesPart: NSObject {
         helper = MessagesHelper(executableURL: executableURL, directoryURL: .applicationSupportDirectory.appending(path: "Maxwell"))
         model = MessagesModel(client: helper)
         pairingFlow = PairingFlow(client: helper)
+        agents = AgentsPart(client: helper)
         super.init()
         menuItem.target = self
         helper.onEvent = { [weak self] in self?.handle($0) }
@@ -59,7 +62,9 @@ final class MessagesPart: NSObject {
             return
         }
         model.reload()
+        Task { await model.moveMutedConversations() }
         Task { await connectAgain() }
+        Task { await agents.start() }
     }
 
     private func startAgain() {
@@ -68,6 +73,7 @@ final class MessagesPart: NSObject {
         restartDelaySeconds = ranLong ? Self.minRestartDelaySeconds : min(2 * restartDelaySeconds, Self.maxRestartDelaySeconds)
         log("Messages ended. Starting it again in \(Int(restartDelaySeconds)) seconds.")
         model.handle(.connectionChanged(PhoneConnection(state: .connecting, reason: "Messages ended, and starts again soon. Its log says: \(lastLogLine)")))
+        agents.noteHelperEnded()
         DispatchQueue.main.asyncAfter(deadline: .now() + restartDelaySeconds) { [weak self] in self?.start() }
     }
 
@@ -76,6 +82,7 @@ final class MessagesPart: NSObject {
             save(session)
         }
         pairingFlow.pairing?.handle(event)
+        agents.handle(event)
         model.handle(event)
     }
 
@@ -85,7 +92,7 @@ final class MessagesPart: NSObject {
     private func connectAgain() async {
         do {
             // Apart from the main thread, which macOS would hold while it asks the owner to allow it.
-            if let session = try await Task.detached(operation: { try MessagesSession.read() }).value {
+            if let session = try await Task.detached(operation: { try KeptSession.phone.read() }).value {
                 await connect(session)
             } else {
                 model.handle(.connectionChanged(PhoneConnection(state: .unpaired)))
@@ -95,7 +102,7 @@ final class MessagesPart: NSObject {
             model.handle(.connectionChanged(PhoneConnection(state: .unpaired, reason: error.localizedDescription)))
         }
         if model.isDisconnecting {
-            await model.finishDisconnecting(deleteSession: MessagesSession.delete)
+            await model.finishDisconnecting(deleteSession: KeptSession.phone.delete)
         }
     }
 
@@ -108,7 +115,7 @@ final class MessagesPart: NSObject {
 
     private func save(_ session: String) {
         do {
-            try MessagesSession.save(session)
+            try KeptSession.phone.save(session)
         } catch {
             log("Could not keep the session of Messages: \(error.localizedDescription)")
             model.problemText = "\(error.localizedDescription) Maxwell will have to be connected to the Pixel again after it restarts."
@@ -127,7 +134,7 @@ final class MessagesPart: NSObject {
         alert.addButton(withTitle: "Disconnect").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        Task { await model.disconnect(deleteSession: MessagesSession.delete) }
+        Task { await model.disconnect(deleteSession: KeptSession.phone.delete) }
     }
 
     // MARK: Showing
