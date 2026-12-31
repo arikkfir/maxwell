@@ -49,6 +49,8 @@ public final class MessagesModel {
     private static let isDisconnectingKey = "isDisconnectingMessages"
     // Every conversation opened so far, so that a draft waits where it was written.
     @ObservationIgnored private var openedConversations = [String: ConversationModel]()
+    // Replies typed in notifications that the helper didn't take, by conversation, until its draft holds them.
+    @ObservationIgnored private var unsentReplies = [String: [String]]()
 
     public init(client: MessagesClient, defaults: UserDefaults = .standard) {
         self.client = client
@@ -97,6 +99,7 @@ public final class MessagesModel {
         openedConversations = [:]
         selectedConversationIDs = []
         copyProgress = nil
+        unsentReplies = [:]
         setQuiet(quietConversationIDs, false)
         onPhoneForgotten?()
     }
@@ -161,6 +164,9 @@ public final class MessagesModel {
     }
 
     private func show(_ conversation: ConversationModel) {
+        if let replies = unsentReplies.removeValue(forKey: conversation.id) {
+            conversation.draftText = ([conversation.draftText] + replies).filter { !$0.isEmpty }.joined(separator: "\n")
+        }
         guard openConversation !== conversation else { return }
         openConversation = conversation
         conversation.open()
@@ -209,10 +215,9 @@ public final class MessagesModel {
             try await client.sendMessage(OutgoingMessage(conversationID: conversationID, text: text))
             return true
         } catch {
-            if await open(conversationID: conversationID, at: nil), let openConversation, openConversation.id == conversationID,
-               openConversation.draftText.isEmpty {
-                openConversation.draftText = text
-            }
+            // Its draft takes it once the conversation opens, now or later.
+            unsentReplies[conversationID, default: []].append(text)
+            await open(conversationID: conversationID, at: nil)
             show(error)
             return false
         }

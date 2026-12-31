@@ -355,6 +355,19 @@ final class MessagesModelTests: XCTestCase {
         XCTAssertEqual(model.openConversation?.id, "7")
         XCTAssertEqual(model.openConversation?.draftText, "on my way")
         XCTAssertEqual(model.problemText, "no signal")
+
+        // A second one joins the draft.
+        _ = await model.reply("10 minutes", inConversation: "7")
+        XCTAssertEqual(model.openConversation?.draftText, "on my way\n10 minutes")
+    }
+
+    func testAReplyThatFailsWhileItsConversationCannotOpenWaitsForIt() async {
+        client.failsToSend = true
+        let sent = await model.reply("on my way", inConversation: "7")
+        XCTAssertFalse(sent)
+        XCTAssertNil(model.openConversation)
+        model.open(makeConversation("7"))
+        XCTAssertEqual(model.openConversation?.draftText, "on my way")
     }
 
     func testAChangeAnswersWhetherItWorked() async {
