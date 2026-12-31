@@ -39,6 +39,7 @@ final class MessagesPart: NSObject {
         pairingFlow.onSession = { [weak self] in self?.use($0) }
         model.onMessageArrived = { [weak self] in self?.notifications.show($0, in: $1) }
         model.onConversationSeen = { [weak self] in self?.notifications.clear(conversationID: $0) }
+        model.onPhoneForgotten = { [weak self] in self?.notifications.clear(conversationID: nil) }
         model.list.onUnreadCountChanged = { [weak self] in self?.showUnreadCount($0) }
         NSApp.mainMenu = MessagesMenu.make(target: self, disconnectAction: #selector(disconnect))
     }

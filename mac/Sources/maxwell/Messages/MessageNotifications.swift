@@ -18,7 +18,7 @@ final class MessageNotifications {
     private let model: MessagesModel
     private let onOpened: () -> Void
 
-    /// onOpened shows the Messages window, once a click has opened a conversation in it.
+    /// onOpened shows the Messages window: with the conversation a click opened, or with what went wrong.
     init(model: MessagesModel, onOpened: @escaping () -> Void) {
         self.model = model
         self.onOpened = onOpened
@@ -49,12 +49,15 @@ final class MessageNotifications {
         }
     }
 
-    /// Takes away a conversation's notifications, once the owner has seen it in the window.
-    func clear(conversationID: String) {
+    /// Takes away a conversation's notifications, once the owner has seen it in the window, or all of them, nil, once the
+    /// Mac's copy of the messages is forgotten.
+    func clear(conversationID: String?) {
         guard let center else { return }
         center.getDeliveredNotifications { delivered in
-            let identifiers = delivered.filter { $0.request.content.userInfo[Self.conversationIDKey] as? String == conversationID }
-                .map(\.request.identifier)
+            let identifiers = delivered.filter {
+                guard let shownID = $0.request.content.userInfo[Self.conversationIDKey] as? String else { return false }
+                return conversationID == nil || shownID == conversationID
+            }.map(\.request.identifier)
             if !identifiers.isEmpty {
                 center.removeDeliveredNotifications(withIdentifiers: identifiers)
             }
@@ -80,26 +83,35 @@ final class MessageNotifications {
     // MARK: The owner's picks
 
     /// Answers the IDs a message's notification carries, or nil for another notification.
-    nonisolated static func ids(of userInfo: [AnyHashable: Any]) -> (conversationID: String, messageID: String)? {
+    nonisolated static func ids(of userInfo: [AnyHashable: Any]) -> (conversationID: String, messageID: String?)? {
         guard let conversationID = userInfo[conversationIDKey] as? String else { return nil }
-        return (conversationID, userInfo[messageIDKey] as? String ?? "")
+        return (conversationID, userInfo[messageIDKey] as? String)
     }
 
-    func act(_ actionID: String, conversationID: String, messageID: String, typedText: String?) {
+    // What goes wrong shows in the Messages window, which comes forward for it.
+    func act(_ actionID: String, conversationID: String, messageID: String?, typedText: String?) {
         switch actionID {
         case UNNotificationDefaultActionIdentifier:
             Task {
-                if await model.open(conversationID: conversationID, at: messageID) {
-                    onOpened()
-                }
+                await model.open(conversationID: conversationID, at: messageID)
+                onOpened()
             }
         case Self.replyID:
             if let text = typedText?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
-                Task { await model.reply(text, inConversation: conversationID) }
+                Task {
+                    if await !model.reply(text, inConversation: conversationID) {
+                        onOpened()
+                    }
+                }
             }
         case Self.markReadID:
-            Task { await model.change([conversationID], .markRead) }
-            clear(conversationID: conversationID)
+            Task {
+                if await model.change([conversationID], .markRead) {
+                    clear(conversationID: conversationID)
+                } else {
+                    onOpened()
+                }
+            }
         case let id where id.hasPrefix(Self.copyPrefix):
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(String(id.dropFirst(Self.copyPrefix.count)), forType: .string)

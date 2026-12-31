@@ -8,6 +8,7 @@ private final class FakeClient: MessagesClient {
     var messages = [Message]()
     var error: Error?
     var phoneProblem: String?
+    var failsToSend = false
     private(set) var changes = [String]()
     private(set) var listCount = 0
 
@@ -50,6 +51,7 @@ private final class FakeClient: MessagesClient {
             conversations = []
             return try result(["phoneProblem": phoneProblem])
         case "sendMessage":
+            if failsToSend { throw MessagesError("no signal") }
             changes.append("send \(text("text")) in answer to \(text("replyToID"))")
             return Data("{}".utf8)
         default:
@@ -339,8 +341,35 @@ final class MessagesModelTests: XCTestCase {
     }
 
     func testAReplyTypedInANotificationIsSent() async {
-        await model.reply("on my way", inConversation: "7")
+        let sent = await model.reply("on my way", inConversation: "7")
+        XCTAssertTrue(sent)
         XCTAssertEqual(client.changes, ["send on my way in answer to "])
         XCTAssertNil(model.problemText)
+    }
+
+    func testAReplyThatFailsWaitsAsTheDraftOfItsConversation() async {
+        client.conversations = [makeConversation("7")]
+        client.failsToSend = true
+        let sent = await model.reply("on my way", inConversation: "7")
+        XCTAssertFalse(sent)
+        XCTAssertEqual(model.openConversation?.id, "7")
+        XCTAssertEqual(model.openConversation?.draftText, "on my way")
+        XCTAssertEqual(model.problemText, "no signal")
+    }
+
+    func testAChangeAnswersWhetherItWorked() async {
+        client.conversations = [makeConversation("7", isUnread: true)]
+        let marked = await model.change(["7"], .markRead)
+        XCTAssertTrue(marked)
+        client.error = MessagesError("no helper")
+        let markedWithoutHelper = await model.change(["7"], .markRead)
+        XCTAssertFalse(markedWithoutHelper)
+    }
+
+    func testForgettingAPhoneIsTold() async {
+        var forgotten = false
+        model.onPhoneForgotten = { forgotten = true }
+        model.handle(.storeEmptied)
+        XCTAssertTrue(forgotten)
     }
 }
