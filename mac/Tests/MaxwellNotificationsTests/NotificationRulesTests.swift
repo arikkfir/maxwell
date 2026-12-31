@@ -92,4 +92,16 @@ final class NotificationRulesTests: XCTestCase {
         XCTAssertNil(SignInCode.find(in: "Your order 12345 is shipping"))
         XCTAssertEqual(SignInCode.find(in: "Your PIN is 4821"), "4821")
     }
+
+    func testTheAppGoesUnderTheTitle() {
+        var notification = PhoneNotification(key: "k", package: "com.google.android.apps.cloudconsole", app: "Google Cloud",
+                                             title: "New error in weesp-ai")
+        XCTAssertEqual(notification.headline.title, "New error in weesp-ai")
+        XCTAssertEqual(notification.headline.subtitle, "Google Cloud")
+        notification.conversation = "Team"
+        XCTAssertEqual(notification.headline.subtitle, "Google Cloud · Team")
+        notification.title = nil
+        XCTAssertEqual(notification.headline.title, "Google Cloud")
+        XCTAssertEqual(notification.headline.subtitle, "Team")
+    }
 }
