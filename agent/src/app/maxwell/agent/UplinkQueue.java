@@ -77,10 +77,14 @@ final class UplinkQueue {
         return true;
     }
 
-    /** Drops what waits, as when a call starts. */
+    /** Starts over, as when a call starts: neither the frames nor the gaps of the last call say anything of this one. */
     synchronized void clear() {
         frames.clear();
         refilling = true;
+        windowFrameCount = 0;
+        lowestFrameCount = Integer.MAX_VALUE;
+        surplusFrameCount = 0;
+        startReport();
     }
 
     /** How the frames fared since the last report, for the call's log. */
@@ -88,11 +92,15 @@ final class UplinkQueue {
         String report = emptyCount + " had nothing from the Mac, " + overflowFrameCount + " of the Mac's came too many at once and were dropped, "
                 + skippedPauseCount + " in a pause were left out to shorten the delay, "
                 + waitingFrameCountSum * CallAudio.FRAME_MILLIS / Math.max(takenCount, 1) + " ms waited at the agent on average";
+        startReport();
+        return report;
+    }
+
+    private void startReport() {
         takenCount = 0;
         waitingFrameCountSum = 0;
         emptyCount = 0;
         overflowFrameCount = 0;
         skippedPauseCount = 0;
-        return report;
     }
 }
