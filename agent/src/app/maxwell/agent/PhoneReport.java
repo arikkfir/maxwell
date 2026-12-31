@@ -2,6 +2,10 @@ package app.maxwell.agent;
 
 import static app.maxwell.agent.ShellEnvironment.describe;
 
+import android.content.Context;
+import android.hardware.display.DisplayManager;
+import android.view.Display;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
@@ -20,6 +24,15 @@ final class PhoneReport {
             "(RSSI|Tx Link speed|Rx Link speed|Frequency|successfulTxPackets|retriedTxPackets|lostTxPackets|successfulRxPackets): *(-?[0-9.]+ ?[A-Za-z]*)");
 
     private PhoneReport() {
+    }
+
+    /** Whether the screen is lit. A phone that lies face down in a call darkens it and stays awake. */
+    static String screen(Context context) {
+        Display display = context.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+        if (display == null) {
+            return "screen unknown";
+        }
+        return display.getState() == Display.STATE_ON ? "screen lit" : "screen dark (state " + display.getState() + ")";
     }
 
     static String wifi() throws InterruptedException {
