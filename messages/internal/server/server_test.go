@@ -6,8 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	"cobranch.app/kfirs/maxwell/messages/internal/agentgate"
 	"cobranch.app/kfirs/maxwell/messages/internal/gmessages"
 	"cobranch.app/kfirs/maxwell/messages/internal/messaging"
+	"cobranch.app/kfirs/maxwell/messages/internal/relaylink"
 	"cobranch.app/kfirs/maxwell/messages/internal/store"
 )
 
@@ -39,9 +41,12 @@ func serve(t *testing.T, requests string) []line {
 	phone := gmessages.NewPhone(s.SaveSession, s.NotifyConnection)
 	service, err := messaging.NewService(t.Context(), messageStore, phone, s.NotifyEvent)
 	check(t, err)
+	gate, err := agentgate.NewService(t.Context(), messageStore, service, s.NotifyEvent)
+	check(t, err)
+	link := relaylink.New("https://relay.example", gate, s.SaveAgentSession, s.NotifyRelayLink)
 	served := make(chan error, 1)
 	go func() {
-		served <- s.Serve(t.Context(), service, phone, requestReader)
+		served <- s.Serve(t.Context(), Domains{Service: service, Phone: phone, Gate: gate, Link: link}, requestReader)
 		s.SaveSession(t.Context(), []byte(`{"key":"value"}`))
 		_ = lineWriter.Close() // It never fails.
 	}()
@@ -147,5 +152,42 @@ func TestEventsAreLinesOfTheirOwn(t *testing.T) {
 	}
 	if last := lines[len(lines)-1].Event; last.Kind != "sessionChanged" || last.Session != `{"key":"value"}` {
 		t.Errorf("got event %+v", last)
+	}
+}
+
+func TestAgentsBeforeTheOwnerConnectsThem(t *testing.T) {
+	lines := serve(t, `{"id":1,"kind":"startConnectingAgents","parameters":{"macName":"Dana's Mac"}}
+		{"id":2,"kind":"finishConnectingAgents","parameters":{"callbackURL":"app.maxwell.mac:/connected?code=x&state=y"}}
+		{"id":3,"kind":"listAgents"}
+		{"id":4,"kind":"disconnectAgents"}
+		{"id":5,"kind":"listAgentActivity","parameters":{"limit":10}}`)
+	if got := string(answerTo(t, lines, 1).Result); !strings.HasPrefix(got, `{"signInURL":"https://relay.example/oauth/authorize?`) {
+		t.Errorf("the sign-in got %s", got)
+	}
+	if got := answerTo(t, lines, 2).Error; got != "That sign-in is over. Start it again." {
+		t.Errorf("another sign-in's callback got %q", got)
+	}
+	if got := answerTo(t, lines, 3).Error; got != "Agents aren't connected to this Mac." {
+		t.Errorf("the agents got %q", got)
+	}
+	if got := string(answerTo(t, lines, 4).Result); got != "{}" {
+		t.Errorf("disconnecting got %s", got)
+	}
+	if got := string(answerTo(t, lines, 5).Result); got != `{"activity":[]}` {
+		t.Errorf("the agents' calls got %s", got)
+	}
+}
+
+func TestConversationsHaveTheOwnersChoices(t *testing.T) {
+	lines := serve(t, `{"id":1,"kind":"hideFromAgents","parameters":{"conversationIDs":["7"],"isHidden":true}}
+		{"id":2,"kind":"muteConversations","parameters":{"conversationIDs":["7"],"isMuted":true}}`)
+	changedCount := 0
+	for _, l := range lines {
+		if l.Event.Kind == "conversationsChanged" {
+			changedCount++
+		}
+	}
+	if changedCount != 2 || answerTo(t, lines, 1).Error != "" || answerTo(t, lines, 2).Error != "" {
+		t.Errorf("got %+v", lines)
 	}
 }

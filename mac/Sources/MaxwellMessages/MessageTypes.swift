@@ -33,6 +33,10 @@ public struct Conversation: Codable, Identifiable, Hashable, Sendable {
     public var isPinned: Bool
     /// Nobody can answer, as in a group the owner left.
     public var isReadOnly: Bool
+    /// No agent finds it. The owner chose so on this Mac.
+    public var isHiddenFromAgents: Bool
+    /// Its messages put up no banner. The owner chose so on this Mac, as the phone's own choice can't be read.
+    public var isMuted: Bool
     public var lastMessage: LastMessage
     public var participants: [Participant]
 
@@ -72,6 +76,8 @@ public struct Message: Codable, Identifiable, Hashable, Sendable {
     public var subject: String?
     public var text: String
     public var replyToID: String?
+    /// The UUID that the device it was sent from gave it. The phone's copy has it too. Nil for a message from the phone itself.
+    public var requestID: String?
     public var link: MessageLink?
     public var attachments: [MessageAttachment]?
     public var reactions: [MessageReaction]?

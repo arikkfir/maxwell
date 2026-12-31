@@ -4,17 +4,24 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"mime"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 	"uuid"
 
 	"cobranch.app/kfirs/maxwell/messages/internal/store"
 )
 
-const maxWaitingMessageCount = 1000
+const (
+	maxWaitingMessageCount = 1000
+	// What http.DetectContentType looks at.
+	sniffedByteCount = 512
+)
 
 var errTooManyWaiting = errors.New("too many messages wait to be sent")
 
@@ -106,12 +113,32 @@ func pendingMessage(outgoing OutgoingMessage) (store.Message, error) {
 	if err != nil {
 		return store.Message{}, fmt.Errorf("look at the file to send: %w", err)
 	}
+	mediaType, err := FileMediaType(outgoing.FilePath)
+	if err != nil {
+		return store.Message{}, err
+	}
 	pending.Attachments = []store.Attachment{{
-		Name:      filepath.Base(outgoing.FilePath),
-		MediaType: mime.TypeByExtension(filepath.Ext(outgoing.FilePath)),
-		ByteCount: info.Size(),
+		Name: filepath.Base(outgoing.FilePath), MediaType: mediaType, ByteCount: info.Size(),
 	}}
 	return pending, nil
+}
+
+// FileMediaType answers the media type of a file to send, by its name, or by its content when the name doesn't tell.
+func FileMediaType(path string) (mediaType string, err error) {
+	mediaType, _, _ = strings.Cut(mime.TypeByExtension(filepath.Ext(path)), ";")
+	if mediaType != "" {
+		return mediaType, nil
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return "", fmt.Errorf("open the file to send: %w", err)
+	}
+	start, err := io.ReadAll(io.LimitReader(file, sniffedByteCount))
+	if err = errors.Join(err, file.Close()); err != nil {
+		return "", fmt.Errorf("read the start of the file to send: %w", err)
+	}
+	mediaType, _, _ = strings.Cut(http.DetectContentType(start), ";")
+	return mediaType, nil
 }
 
 func (s *Service) notifyOfMessage(ctx context.Context, conversationID string) {
@@ -120,7 +147,8 @@ func (s *Service) notifyOfMessage(ctx context.Context, conversationID string) {
 }
 
 // FetchAttachment answers the path of an attachment's file, which it fetches the first time. While the phone has
-// uploaded only the thumbnail, that is what it answers, and the message arrives again once there is more.
+// uploaded only the thumbnail, that is what it answers, and the path is empty while the phone has uploaded nothing. The
+// message arrives again once there is more.
 func (s *Service) FetchAttachment(ctx context.Context, messageID, partID string) (string, error) {
 	ctx = s.store.ForPhone(ctx)
 	message, err := s.store.GetMessage(ctx, messageID)
@@ -143,7 +171,7 @@ func (s *Service) fetchAttachment(ctx context.Context, messageID string, attachm
 	}
 	path := s.store.AttachmentPath(attachment)
 	if path == "" {
-		return "", fmt.Errorf("the phone hasn't uploaded attachment %q of message %s: %w", attachment.PartID, messageID, store.ErrNotFound)
+		return "", nil
 	}
 	_, err := os.Stat(path)
 	if !errors.Is(err, os.ErrNotExist) {

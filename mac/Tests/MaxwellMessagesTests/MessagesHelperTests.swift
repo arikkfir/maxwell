@@ -101,7 +101,7 @@ final class MessagesHelperTests: XCTestCase {
         // As the helper writes it.
         let line = """
             {"event":{"kind":"messageArrived","conversation":{"id":"7","name":"Dana","isGroup":false,"protocol":"rcs",\
-            "folder":"inbox","isUnread":true,"isPinned":false,"isReadOnly":false,"lastMessage":{"id":"m1","time":1798545600123,\
+            "folder":"inbox","isUnread":true,"isPinned":false,"isReadOnly":false,"isHiddenFromAgents":true,"isMuted":false,"lastMessage":{"id":"m1","time":1798545600123,\
             "text":"look","isOutgoing":false},"participants":[{"id":"1","name":"Dana","number":"+972501234567",\
             "formattedNumber":"050-123-4567","isSelf":false}]},"message":{"id":"m1","conversationID":"7","senderID":"1",\
             "isOutgoing":false,"state":"received","sentTime":1798545600123,"text":"look","replyToID":"m0",\

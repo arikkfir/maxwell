@@ -33,14 +33,12 @@ public final class MessagesModel {
         }
     }
 
-    /// Conversations whose messages put up no banner. The owner chose them on this Mac, as the phone's own choice can't be read.
-    public private(set) var quietConversationIDs: Set<String>
-
     /// Called with a message that arrived while the owner looks elsewhere.
     @ObservationIgnored public var onMessageArrived: ((Message, Conversation) -> Void)?
 
     @ObservationIgnored private let client: MessagesClient
     @ObservationIgnored private let defaults: UserDefaults
+    // Where Maxwell kept the muted conversations before the helper did.
     private static let quietConversationsKey = "quietConversationIDs"
     private static let isDisconnectingKey = "isDisconnectingMessages"
     // Every conversation opened so far, so that a draft waits where it was written.
@@ -49,7 +47,6 @@ public final class MessagesModel {
     public init(client: MessagesClient, defaults: UserDefaults = .standard) {
         self.client = client
         self.defaults = defaults
-        quietConversationIDs = Set(defaults.stringArray(forKey: Self.quietConversationsKey) ?? [])
         isDisconnecting = defaults.bool(forKey: Self.isDisconnectingKey)
         list = ConversationListModel(client: client)
         list.isHidden = isDisconnecting
@@ -76,14 +73,14 @@ public final class MessagesModel {
         case .messagesChanged(let conversationID):
             openedConversations[conversationID]?.reload()
         case .messageArrived(let message, let conversation):
-            if !quietConversationIDs.contains(conversation.id), !isWindowSeen || openConversation?.id != conversation.id {
+            if !conversation.isMuted, !isWindowSeen || openConversation?.id != conversation.id {
                 onMessageArrived?(message, conversation)
             }
         case .copyChanged(let copyProgress):
             self.copyProgress = copyProgress
         case .connectionChanged(let connection):
             self.connection = connection
-        case .sessionChanged, .pairingEmoji:
+        case .sessionChanged, .pairingEmoji, .relayLinkChanged, .agentSessionChanged, .agentActivityChanged:
             break
         }
     }
@@ -93,7 +90,7 @@ public final class MessagesModel {
         openedConversations = [:]
         selectedConversationIDs = []
         copyProgress = nil
-        setQuiet(quietConversationIDs, false)
+        defaults.removeObject(forKey: Self.quietConversationsKey)
     }
 
     // MARK: Disconnecting
@@ -200,15 +197,42 @@ public final class MessagesModel {
         }
     }
 
-    public func fetchAttachment(_ attachment: MessageAttachment, of message: Message) async throws -> URL {
-        URL(fileURLWithPath: try await client.fetchAttachment(messageID: message.id, partID: attachment.partID))
+    /// Answers an attachment's file, or nil while the phone has yet to upload it. The message changes once it has.
+    public func fetchAttachment(_ attachment: MessageAttachment, of message: Message) async throws -> URL? {
+        guard !attachment.partID.isEmpty else { return nil }
+        let path = try await client.fetchAttachment(messageID: message.id, partID: attachment.partID)
+        return path.isEmpty ? nil : URL(fileURLWithPath: path)
     }
 
     // MARK: Changing
 
-    public func setQuiet(_ conversationIDs: Set<String>, _ isQuiet: Bool) {
-        quietConversationIDs = isQuiet ? quietConversationIDs.union(conversationIDs) : quietConversationIDs.subtracting(conversationIDs)
-        defaults.set(quietConversationIDs.sorted(), forKey: Self.quietConversationsKey)
+    public func mute(_ conversationIDs: Set<String>, _ isMuted: Bool) async {
+        do {
+            try await client.muteConversations(conversationIDs.sorted(), isMuted: isMuted)
+        } catch {
+            show(error)
+        }
+    }
+
+    public func hideFromAgents(_ conversationIDs: Set<String>, _ isHidden: Bool) async {
+        do {
+            try await client.hideFromAgents(conversationIDs.sorted(), isHidden: isHidden)
+        } catch {
+            show(error)
+        }
+    }
+
+    /// Gives the helper the muted conversations that an earlier Maxwell kept by itself, once.
+    public func moveMutedConversations() async {
+        guard let conversationIDs = defaults.stringArray(forKey: Self.quietConversationsKey) else { return }
+        do {
+            try await client.muteConversations(conversationIDs, isMuted: true)
+            defaults.removeObject(forKey: Self.quietConversationsKey)
+        } catch is NoHelperError {
+            // The next helper gets them.
+        } catch {
+            show(error)
+        }
     }
 
     /// Makes a change to conversations, and says how many of them it failed for.

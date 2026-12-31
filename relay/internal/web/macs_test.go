@@ -171,3 +171,25 @@ func TestProblems(t *testing.T) {
 		}
 	}
 }
+
+func TestLongRequestsAreRefusedUnread(t *testing.T) {
+	r := startRelay(t)
+	mac := r.joinMac("dana", "Dana's Mac")
+	answerPath := "/v1/tunnel/answers/" + mac.mac.ID.String()
+	for name, attempt := range map[string]struct {
+		token, path string
+		byteCount   int
+		status      int
+	}{
+		"joining":                 {"", "/v1/macs", 100_000, http.StatusRequestEntityTooLarge},
+		"asking":                  {"a", "/v1/tunnel/next", 100_000, http.StatusRequestEntityTooLarge},
+		"answering at length":     {"a", answerPath, 100_000, http.StatusUnauthorized},
+		"answering without end":   {"a", answerPath, 5_000_000, http.StatusRequestEntityTooLarge},
+		"answering without a key": {"", answerPath, 5_000_000, http.StatusUnauthorized},
+	} {
+		response, _ := mac.sendAs(t.Context(), attempt.token, http.MethodPost, attempt.path, make([]byte, attempt.byteCount), nil)
+		if response.StatusCode != attempt.status {
+			t.Errorf("%s got %d, want %d", name, response.StatusCode, attempt.status)
+		}
+	}
+}

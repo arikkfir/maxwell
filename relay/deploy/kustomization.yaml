@@ -1,0 +1,8 @@
+# The relay in the hub's cluster, in the namespace that Cobranch makes for environment relay (cobranch.yaml). What the hub
+# gives it beyond that is kfirs/infra's (https://cobranch.app/kfirs/infra/blob/main/docs/designs/maxwell-relay.mdx).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - secrets.yaml
+  - postgres.yaml
+  - relay.yaml

@@ -746,7 +746,7 @@ private func run() throws {
     let messagesPart = MainActor.assumeIsolated { MessagesPart(helperPath: options.messagesHelperPath) }
     if let messagesPart {
         MainActor.assumeIsolated {
-            menuBar.addMessages(messagesPart.menuItem)
+            menuBar.addMessages([messagesPart.menuItem, messagesPart.agents.menuItem])
             messagesPart.start()
         }
     } else {
