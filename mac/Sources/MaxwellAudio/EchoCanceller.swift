@@ -110,7 +110,7 @@ struct EchoMeter: CustomStringConvertible {
     var sentDecibels: Double { Self.decibels(sentEnergy, playedEnergy) }
 
     var description: String {
-        String(format: "Echo, while the far end spoke (%d frames): the microphone heard it at %.0f dB, Maxwell sent %.0f dB, so %.0f dB removed.",
+        String(format: "Echo, while the far end spoke (%d frames): the microphone heard it at %.0f dB, the echo canceller left %.0f dB, so it removed %.0f dB.",
                       speechFrameCount, microphoneDecibels, sentDecibels, microphoneDecibels - sentDecibels)
     }
 

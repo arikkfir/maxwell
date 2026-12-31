@@ -68,6 +68,7 @@ final class DirectAudio implements AutoCloseable {
 
     /** Opens a port for one call's frames, or returns null when the phone is on no Wi-Fi or refuses: adb carries the call then. */
     static DirectAudio open(Consumer<byte[]> onUplinkFrame) {
+        DatagramSocket socket = null;
         try {
             InetAddress address = wifiAddress();
             if (address == null) {
@@ -76,13 +77,16 @@ final class DirectAudio implements AutoCloseable {
             }
             byte[] key = new byte[KEY_BYTE_COUNT];
             new SecureRandom().nextBytes(key);
-            DatagramSocket socket = new DatagramSocket(0, address);
+            socket = new DatagramSocket(0, address);
             socket.setTrafficClass(VOICE_TRAFFIC_CLASS);
             DirectAudio directAudio = new DirectAudio(socket, address, key, onUplinkFrame);
             new Thread(directAudio::receive, "direct audio").start();
             return directAudio;
         } catch (IOException | RuntimeException e) {
             log("Could not open a direct path for the call's sound, it travels inside adb: " + describe(e));
+            if (socket != null) {
+                socket.close();
+            }
             return null;
         }
     }

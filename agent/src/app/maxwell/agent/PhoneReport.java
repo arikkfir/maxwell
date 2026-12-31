@@ -4,6 +4,7 @@ import static app.maxwell.agent.ShellEnvironment.describe;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -13,6 +14,7 @@ import java.util.regex.Pattern;
  * the Mac. The agent logs one every few seconds of a call.
  */
 final class PhoneReport {
+    private static final int ANSWER_TIMEOUT_SECONDS = 2;
     // What is worth reading of the command's answer. The network's name and addresses are left out.
     private static final Pattern WIFI_FIELD = Pattern.compile(
             "(RSSI|Tx Link speed|Rx Link speed|Frequency|successfulTxPackets|retriedTxPackets|lostTxPackets|successfulRxPackets): *(-?[0-9.]+ ?[A-Za-z]*)");
@@ -23,8 +25,12 @@ final class PhoneReport {
     static String wifi() throws InterruptedException {
         try {
             Process process = new ProcessBuilder("cmd", "wifi", "status").redirectErrorStream(true).start();
+            // The answer is a few lines, which fit in the pipe while nobody reads it.
+            if (!process.waitFor(ANSWER_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                return "unknown (no answer)";
+            }
             String answer = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            process.waitFor();
             StringBuilder fields = new StringBuilder();
             Matcher matcher = WIFI_FIELD.matcher(answer);
             while (matcher.find()) {
