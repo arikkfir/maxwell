@@ -57,6 +57,14 @@ public struct PhoneNotification: Codable, Equatable, Sendable {
     }
 
     /// The text a reader sees first: the latest message of a conversation, with its sender in a group.
+    /// The title and subtitle on the Mac. Notification Center names Maxwell above each one, so the phone's app
+    /// goes under the notification's own title, or is the title when it has none.
+    public var headline: (title: String, subtitle: String) {
+        let place = conversation ?? subText
+        guard let title else { return (app, place ?? "") }
+        return (title, [app, place].compactMap { $0 }.joined(separator: " · "))
+    }
+
     public var bodyText: String {
         if let last = messages?.last, let lastText = last.text {
             if isGroup == true, let sender = last.sender {

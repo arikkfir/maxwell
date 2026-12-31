@@ -104,8 +104,7 @@ final class PhoneNotifications: NSObject, UNUserNotificationCenterDelegate {
         let repeated = earlier.map { $0.postTime == notification.postTime || notification.onlyAlertOnce == true } ?? false
         shown[notification.key] = notification
         let content = UNMutableNotificationContent()
-        content.title = [notification.app, notification.title].compactMap { $0 }.joined(separator: " · ")
-        content.subtitle = notification.conversation ?? notification.subText ?? ""
+        (content.title, content.subtitle) = notification.headline
         content.body = notification.bodyText
         content.threadIdentifier = notification.threadID
         content.userInfo = ["key": notification.key]
