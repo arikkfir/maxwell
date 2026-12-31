@@ -160,10 +160,14 @@ public final class MessagesModel {
         }()
     }
 
-    private func show(_ conversation: ConversationModel) {
+    private func takeUnsentReplies(into conversation: ConversationModel) {
         if let replies = unsentReplies.removeValue(forKey: conversation.id) {
             conversation.draftText = ([conversation.draftText] + replies).filter { !$0.isEmpty }.joined(separator: "\n")
         }
+    }
+
+    private func show(_ conversation: ConversationModel) {
+        takeUnsentReplies(into: conversation)
         guard openConversation !== conversation else { return }
         openConversation = conversation
         conversation.open()
@@ -214,8 +218,8 @@ public final class MessagesModel {
         } catch {
             // Its draft takes it once the conversation opens, now or later.
             unsentReplies[conversationID, default: []].append(text)
-            if let openedConversation = openedConversations[conversationID] {
-                show(openedConversation)
+            if let openConversation, openConversation.id == conversationID {
+                takeUnsentReplies(into: openConversation)
             } else {
                 await open(conversationID: conversationID, at: nil)
             }
