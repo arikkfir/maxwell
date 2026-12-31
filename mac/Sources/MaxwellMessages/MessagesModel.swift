@@ -35,6 +35,10 @@ public final class MessagesModel {
 
     /// Called with a message that arrived while the owner looks elsewhere.
     @ObservationIgnored public var onMessageArrived: ((Message, Conversation) -> Void)?
+    /// Called with the ID of a conversation the owner now looks at in the window, whose notifications have then been seen.
+    @ObservationIgnored public var onConversationSeen: ((String) -> Void)?
+    /// Called once the Mac's copy of a phone's messages is forgotten, so that nothing shown elsewhere outlives it.
+    @ObservationIgnored public var onPhoneForgotten: (() -> Void)?
 
     @ObservationIgnored private let client: MessagesClient
     @ObservationIgnored private let defaults: UserDefaults
@@ -43,6 +47,8 @@ public final class MessagesModel {
     private static let isDisconnectingKey = "isDisconnectingMessages"
     // Every conversation opened so far, so that a draft waits where it was written.
     @ObservationIgnored private var openedConversations = [String: ConversationModel]()
+    // Replies typed in notifications that the helper didn't take, by conversation, until its draft holds them.
+    @ObservationIgnored private var unsentReplies = [String: [String]]()
 
     public init(client: MessagesClient, defaults: UserDefaults = .standard) {
         self.client = client
@@ -90,7 +96,9 @@ public final class MessagesModel {
         openedConversations = [:]
         selectedConversationIDs = []
         copyProgress = nil
+        unsentReplies = [:]
         defaults.removeObject(forKey: Self.quietConversationsKey)
+        onPhoneForgotten?()
     }
 
     // MARK: Disconnecting
@@ -152,7 +160,14 @@ public final class MessagesModel {
         }()
     }
 
+    private func takeUnsentReplies(into conversation: ConversationModel) {
+        if let replies = unsentReplies.removeValue(forKey: conversation.id) {
+            conversation.draftText = ([conversation.draftText] + replies).filter { !$0.isEmpty }.joined(separator: "\n")
+        }
+    }
+
     private func show(_ conversation: ConversationModel) {
+        takeUnsentReplies(into: conversation)
         guard openConversation !== conversation else { return }
         openConversation = conversation
         conversation.open()
@@ -174,6 +189,42 @@ public final class MessagesModel {
         selectedConversationIDs = [conversation.id]
         if let messageID {
             model.seek(messageID)
+        }
+    }
+
+    /// Opens the conversation of this ID at a message, as a click on the message's notification asks. It answers whether it
+    /// could: the conversation may be gone from the Pixel since.
+    @discardableResult
+    public func open(conversationID: String, at messageID: String?) async -> Bool {
+        do {
+            guard let conversation = try await client.getConversation(conversationID) else {
+                throw MessagesError("That conversation is no longer on the Pixel.")
+            }
+            open(conversation, at: messageID)
+            return true
+        } catch {
+            show(error)
+            return false
+        }
+    }
+
+    /// Sends a text to a conversation, as one typed in a message's notification. How that goes shows in the conversation.
+    /// It answers whether the helper took it. When it didn't, the conversation opens with the text as its draft, so that
+    /// nothing typed is lost.
+    public func reply(_ text: String, inConversation conversationID: String) async -> Bool {
+        do {
+            try await client.sendMessage(OutgoingMessage(conversationID: conversationID, text: text))
+            return true
+        } catch {
+            // Its draft takes it once the conversation opens, now or later.
+            unsentReplies[conversationID, default: []].append(text)
+            if let openConversation, openConversation.id == conversationID {
+                takeUnsentReplies(into: openConversation)
+            } else {
+                await open(conversationID: conversationID, at: nil)
+            }
+            show(error)
+            return false
         }
     }
 
@@ -235,24 +286,29 @@ public final class MessagesModel {
         }
     }
 
-    /// Makes a change to conversations, and says how many of them it failed for.
-    public func change(_ conversationIDs: Set<String>, _ change: ConversationChange) async {
+    /// Makes a change to conversations, and says how many of them it failed for. It answers whether all of them changed.
+    @discardableResult
+    public func change(_ conversationIDs: Set<String>, _ change: ConversationChange) async -> Bool {
         if change == .markUnread {
             conversationIDs.forEach { openedConversations[$0]?.keepUnread() }
         }
         do {
             let failures = try await client.changeConversations(conversationIDs.sorted(), change)
-            guard let failure = failures.first else { return }
+            guard let failure = failures.first else { return true }
             throw MessagesError(conversationIDs.count == 1 ? failure.reason
                 : "\(failures.count) of \(conversationIDs.count) conversations failed. The first: \(failure.reason)")
         } catch {
             show(error)
+            return false
         }
     }
 
     private func tellWhatIsSeen() {
         for conversation in openedConversations.values {
             conversation.isSeen = isWindowSeen && conversation === openConversation
+        }
+        if isWindowSeen, let openConversation {
+            onConversationSeen?(openConversation.id)
         }
     }
 }

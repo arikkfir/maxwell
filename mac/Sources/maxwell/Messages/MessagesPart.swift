@@ -2,8 +2,8 @@ import AppKit
 import MaxwellMessages
 
 /// MessagesPart is Maxwell's part for texts. It keeps the helper running and its session in the Keychain, and opens the
-/// Messages window and a banner for each message that arrives. Its AgentsPart lets agents at the messages. main makes one,
-/// if the helper is there.
+/// Messages window and a notification for each message that arrives. Its AgentsPart lets agents at the messages. main
+/// makes one, if the helper is there.
 @MainActor
 final class MessagesPart: NSObject {
     private static let minRestartDelaySeconds = 5.0
@@ -17,7 +17,8 @@ final class MessagesPart: NSObject {
     private let model: MessagesModel
     private let pairingFlow: PairingFlow
     private lazy var window = MessagesWindow(model: model, pairingFlow: pairingFlow)
-    private lazy var banner = MessageBanner { [weak self] in self?.open($0) }
+    /// Shows the messages that arrive in the Notification Center. PhoneNotifications hands it the owner's picks on them.
+    private(set) lazy var notifications = MessageNotifications(model: model) { [weak self] in self?.openWindow() }
     private var startTime = Date.distantPast
     private var restartDelaySeconds = minRestartDelaySeconds
     private var lastLogLine = ""
@@ -39,7 +40,9 @@ final class MessagesPart: NSObject {
         }
         helper.onEnd = { [weak self] in self?.startAgain() }
         pairingFlow.onSession = { [weak self] in self?.use($0) }
-        model.onMessageArrived = { [weak self] in self?.banner.show($0, in: $1) }
+        model.onMessageArrived = { [weak self] in self?.notifications.show($0, in: $1) }
+        model.onConversationSeen = { [weak self] in self?.notifications.clear(conversationID: $0) }
+        model.onPhoneForgotten = { [weak self] in self?.notifications.clear(conversationID: nil) }
         model.list.onUnreadCountChanged = { [weak self] in self?.showUnreadCount($0) }
         NSApp.mainMenu = MessagesMenu.make(target: self, disconnectAction: #selector(disconnect))
     }
@@ -138,11 +141,6 @@ final class MessagesPart: NSObject {
 
     /// openWindow shows the Messages window, from the menu bar's item and from a click on the Dock icon.
     @objc func openWindow() {
-        window.show()
-    }
-
-    private func open(_ conversation: Conversation) {
-        model.open(conversation)
         window.show()
     }
 

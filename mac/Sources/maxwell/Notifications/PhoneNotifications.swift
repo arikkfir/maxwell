@@ -24,12 +24,13 @@ final class PhoneNotifications: NSObject, UNUserNotificationCenterDelegate {
     private let onRequest: (NotificationRequest) -> Void
     /// Whether Maxwell's Messages window is connected, which shows the phone's texts itself.
     var messagesConnected: @MainActor () -> Bool = { false }
+    /// Takes the owner's picks on the notifications of messages, which share the center.
+    var messageNotifications: MessageNotifications?
     // Only an app bundle has one: macOS stops a maxwell started from a terminal that asks for it.
     private var center: UNUserNotificationCenter?
     // What the phone shows now, by key, as it last came: a notification's actions name its parts by place.
     private var shown = [String: PhoneNotification]()
     private var noted = [String: Int64]()
-    private var categories = [String: UNNotificationCategory]()
     private var unavailableLogged = false
     private let picturesURL = FileManager.default.temporaryDirectory.appending(path: "Maxwell notifications")
 
@@ -70,7 +71,9 @@ final class PhoneNotifications: NSObject, UNUserNotificationCenterDelegate {
             // What the phone cleared while the Mac was away leaves now.
             let kept = Set(keys)
             center?.getDeliveredNotifications { [center = self.center] delivered in
-                let gone = delivered.map(\.request.identifier).filter { !kept.contains($0) }
+                // Those of messages are not the phone's to clear.
+                let gone = delivered.filter { $0.request.content.userInfo["key"] != nil }.map(\.request.identifier)
+                    .filter { !kept.contains($0) }
                 center?.removeDeliveredNotifications(withIdentifiers: gone)
             }
             shown = shown.filter { kept.contains($0.key) }
@@ -138,10 +141,7 @@ final class PhoneNotifications: NSObject, UNUserNotificationCenterDelegate {
         actions.append(UNNotificationAction(identifier: Self.clearOnPhoneID, title: "Clear on Phone Too"))
         actions.append(UNNotificationAction(identifier: Self.makeRuleID, title: "Make a Rule…"))
         let categoryID = actions.map { "\($0.identifier)=\($0.title)" }.joined(separator: "|")
-        if categories[categoryID] == nil {
-            categories[categoryID] = UNNotificationCategory(identifier: categoryID, actions: actions, intentIdentifiers: [])
-            center?.setNotificationCategories(Set(categories.values))
-        }
+        NotificationCategories.add(UNNotificationCategory(identifier: categoryID, actions: actions, intentIdentifiers: []))
         return categoryID
     }
 
@@ -172,7 +172,9 @@ final class PhoneNotifications: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
-        let key = response.notification.request.content.userInfo["key"] as? String
+        let userInfo = response.notification.request.content.userInfo
+        let key = userInfo["key"] as? String
+        let messageIDs = MessageNotifications.ids(of: userInfo)
         let actionID = response.actionIdentifier
         let typedText = (response as? UNTextInputNotificationResponse)?.userText
         let date = response.notification.date
@@ -180,6 +182,9 @@ final class PhoneNotifications: NSObject, UNUserNotificationCenterDelegate {
             MainActor.assumeIsolated {
                 if let key {
                     self.act(actionID, key: key, typedText: typedText, deliveredAt: date)
+                } else if let messageIDs {
+                    self.messageNotifications?.act(actionID, conversationID: messageIDs.conversationID, messageID: messageIDs.messageID,
+                                                   typedText: typedText)
                 }
             }
             completionHandler()
@@ -239,6 +244,19 @@ final class PhoneNotifications: NSObject, UNUserNotificationCenterDelegate {
             }
         }
         return installed
+    }
+}
+
+/// NotificationCategories keeps the actions of every kind of notification Maxwell has posted. macOS takes them all at
+/// once, so the phone's notifications and those of messages add theirs here.
+@MainActor
+enum NotificationCategories {
+    private static var categories = [String: UNNotificationCategory]()
+
+    static func add(_ category: UNNotificationCategory) {
+        guard categories[category.identifier] == nil else { return }
+        categories[category.identifier] = category
+        UNUserNotificationCenter.current().setNotificationCategories(Set(categories.values))
     }
 }
 

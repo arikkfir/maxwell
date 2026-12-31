@@ -755,6 +755,7 @@ private func run() throws {
     let phoneNotifications = MainActor.assumeIsolated { () -> PhoneNotifications in
         let phoneNotifications = PhoneNotifications(onRequest: { request in queue.async { phone.requestOfNotification(request) } })
         phoneNotifications.messagesConnected = { messagesPart?.isConnected ?? false }
+        phoneNotifications.messageNotifications = messagesPart?.notifications
         menuBar.addSetting(phoneNotifications.menuItem)
         phoneNotifications.start()
         return phoneNotifications
