@@ -310,4 +310,37 @@ final class MessagesModelTests: XCTestCase {
         XCTAssertEqual(toldIDs, ["a", "c"])
         XCTAssertEqual(MessagesModel(client: client, defaults: defaults).quietConversationIDs, ["8"])
     }
+
+    func testAClickedNotificationOpensItsConversationAtItsMessage() async {
+        client.conversations = [makeConversation("7", folder: .archive)]
+        client.messages = [makeMessage("a"), makeMessage("b", minute: 1)]
+        let opened = await model.open(conversationID: "7", at: "a")
+        XCTAssertTrue(opened)
+        XCTAssertEqual(model.openConversation?.id, "7")
+        XCTAssertEqual(model.selectedConversationIDs, ["7"])
+
+        let openedGone = await model.open(conversationID: "8", at: "c")
+        XCTAssertFalse(openedGone)
+        XCTAssertEqual(model.openConversation?.id, "7")
+        XCTAssertNotNil(model.problemText)
+    }
+
+    func testAConversationIsToldSeenOnlyWhileTheWindowIsSeen() async {
+        client.conversations = [makeConversation("7"), makeConversation("8")]
+        var seenIDs = [String]()
+        model.onConversationSeen = { seenIDs.append($0) }
+        model.open(client.conversations[0])
+        XCTAssertEqual(seenIDs, [])
+        model.isWindowSeen = true
+        model.open(client.conversations[1])
+        model.isWindowSeen = false
+        model.open(client.conversations[0])
+        XCTAssertEqual(seenIDs, ["7", "8"])
+    }
+
+    func testAReplyTypedInANotificationIsSent() async {
+        await model.reply("on my way", inConversation: "7")
+        XCTAssertEqual(client.changes, ["send on my way in answer to "])
+        XCTAssertNil(model.problemText)
+    }
 }

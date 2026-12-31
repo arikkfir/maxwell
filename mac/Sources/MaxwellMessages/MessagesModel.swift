@@ -38,6 +38,8 @@ public final class MessagesModel {
 
     /// Called with a message that arrived while the owner looks elsewhere.
     @ObservationIgnored public var onMessageArrived: ((Message, Conversation) -> Void)?
+    /// Called with the ID of a conversation the owner now looks at in the window, whose notifications have then been seen.
+    @ObservationIgnored public var onConversationSeen: ((String) -> Void)?
 
     @ObservationIgnored private let client: MessagesClient
     @ObservationIgnored private let defaults: UserDefaults
@@ -180,6 +182,30 @@ public final class MessagesModel {
         }
     }
 
+    /// Opens the conversation of this ID at a message, as a click on the message's notification asks. It answers whether it
+    /// could: the conversation may be gone from the Pixel since.
+    public func open(conversationID: String, at messageID: String) async -> Bool {
+        do {
+            guard let conversation = try await client.getConversation(conversationID) else {
+                throw MessagesError("That conversation is no longer on the Pixel.")
+            }
+            open(conversation, at: messageID)
+            return true
+        } catch {
+            show(error)
+            return false
+        }
+    }
+
+    /// Sends a text to a conversation, as one typed in a message's notification. How that goes shows in the conversation.
+    public func reply(_ text: String, inConversation conversationID: String) async {
+        do {
+            try await client.sendMessage(OutgoingMessage(conversationID: conversationID, text: text))
+        } catch {
+            show(error)
+        }
+    }
+
     /// Opens the conversation with these numbers, a new one if there is none. It answers whether that worked.
     public func startConversation(numbers: [String]) async -> Bool {
         do {
@@ -229,6 +255,9 @@ public final class MessagesModel {
     private func tellWhatIsSeen() {
         for conversation in openedConversations.values {
             conversation.isSeen = isWindowSeen && conversation === openConversation
+        }
+        if isWindowSeen, let openConversation {
+            onConversationSeen?(openConversation.id)
         }
     }
 }
