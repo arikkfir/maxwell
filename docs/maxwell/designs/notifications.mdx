@@ -85,6 +85,7 @@ An event's `event` is `posted` (the notification's fields, with its pictures in 
 
 - Notifications travel inside the adb connection, which is authenticated and encrypted on Wi-Fi, and only to the Mac that started the agent with this run's token. The provider refuses any caller that may not inject input, which no app from a store may.
 - Sign-in codes cross, so the Mac can offer Copy. Android hides them from listeners unless the agent's grant works.
+- The companion may see every installed app (`QUERY_ALL_PACKAGES`), only to name a notification's app and show its icon: Android hides other apps from an app otherwise.
 - Notification text is never logged, only an app's name and what was asked of it.
 - The phone's Bluetooth signal carries a random number that never changes, which a stranger nearby could recognise. It says nothing else.
 - Each connection starts a session in the companion: a wait left over from the connection before ends with nothing, so it can't take the new one's events, and one answer carries at most 200,000 characters of events, well within what Android lets one call carry.

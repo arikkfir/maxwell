@@ -104,8 +104,10 @@ final class PhoneNotifications: NSObject, UNUserNotificationCenterDelegate {
         let repeated = earlier.map { $0.postTime == notification.postTime || notification.onlyAlertOnce == true } ?? false
         shown[notification.key] = notification
         let content = UNMutableNotificationContent()
-        content.title = [notification.app, notification.title].compactMap { $0 }.joined(separator: " · ")
-        content.subtitle = notification.conversation ?? notification.subText ?? ""
+        // Notification Center names Maxwell above each one, so the phone's app goes under the title.
+        let place = notification.conversation ?? notification.subText
+        content.title = notification.title ?? notification.app
+        content.subtitle = (notification.title == nil ? [place] : [notification.app, place]).compactMap { $0 }.joined(separator: " · ")
         content.body = notification.bodyText
         content.threadIdentifier = notification.threadID
         content.userInfo = ["key": notification.key]

@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.RECEIVE_SENSITIVE_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <!-- Android shows an app no other app's name or icon without it, and a notification names its app by both. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <application android:label="Maxwell" android:hasCode="true">
         <service
             android:name=".CallService"
