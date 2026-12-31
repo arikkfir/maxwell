@@ -45,6 +45,10 @@ private final class FakeClient: MessagesClient {
                 conversations[index].isUnread = false
             }
             return try result(["failures": [ItemFailure]()])
+        case "muteConversations", "hideFromAgents":
+            let conversationIDs = parameters["conversationIDs"] as! [String]
+            changes.append("\(kind) \(parameters["isMuted"] ?? parameters["isHidden"]!) \(conversationIDs.joined(separator: ","))")
+            return Data("{}".utf8)
         case "deleteMessages":
             changes.append("delete \((parameters["messageIDs"] as! [String]).joined(separator: ","))")
             return try result(["failures": [ItemFailure]()])
@@ -82,16 +86,6 @@ final class MessagesModelTests: XCTestCase {
 
     override func tearDown() async throws {
         defaults.removePersistentDomain(forName: "MessagesModelTests")
-    }
-
-    /// Waits for what the model does on its own time. It can miss a state that passes, so a condition has to stay true once
-    /// it is.
-    private func eventually(_ what: String, _ condition: () -> Bool) async {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !condition(), ContinuousClock.now < deadline {
-            await Task.yield()
-        }
-        XCTAssertTrue(condition(), what)
     }
 
     private func messageIDs(of conversation: ConversationModel?) -> [String] {
@@ -171,13 +165,13 @@ final class MessagesModelTests: XCTestCase {
         client.conversations = [makeConversation("7"), makeConversation("8")]
         model.open(client.conversations[0])
         model.openConversation?.draftText = "for Dana alone"
-        model.setQuiet(["8"], true)
+        defaults.set(["8"], forKey: "quietConversationIDs")
         model.handle(.copyChanged(CopyProgress(conversationCount: 2, completeCount: 1)))
         model.handle(.storeEmptied)
         XCTAssertNil(model.openConversation)
         XCTAssertNil(model.copyProgress)
         XCTAssertEqual(model.selectedConversationIDs, [])
-        XCTAssertEqual(model.quietConversationIDs, [])
+        XCTAssertNil(defaults.stringArray(forKey: "quietConversationIDs"))
         // Another phone gives its conversations the same IDs.
         model.open(client.conversations[0])
         XCTAssertEqual(model.openConversation?.draftText, "")
@@ -333,9 +327,25 @@ final class MessagesModelTests: XCTestCase {
         model.handle(.messageArrived(makeMessage("c"), in: client.conversations[1]))
         XCTAssertEqual(toldIDs, ["a", "c"])
 
-        model.setQuiet(["8"], true)
-        model.handle(.messageArrived(makeMessage("d"), in: client.conversations[1]))
+        model.handle(.messageArrived(makeMessage("d"), in: makeConversation("8", isMuted: true)))
         XCTAssertEqual(toldIDs, ["a", "c"])
-        XCTAssertEqual(MessagesModel(client: client, defaults: defaults).quietConversationIDs, ["8"])
+    }
+
+    func testTheOwnersChoicesReachTheHelper() async {
+        await model.mute(["8", "7"], true)
+        await model.hideFromAgents(["7"], true)
+        await model.hideFromAgents(["7"], false)
+        XCTAssertEqual(client.changes, ["muteConversations 1 7,8", "hideFromAgents 1 7", "hideFromAgents 0 7"])
+    }
+
+    func testMutedConversationsOfAnEarlierMaxwellMoveOnce() async {
+        defaults.set(["7", "8"], forKey: "quietConversationIDs")
+        client.error = NoHelperError("Messages isn't running.")
+        await model.moveMutedConversations()
+        XCTAssertNil(model.problemText)
+        client.error = nil
+        await model.moveMutedConversations()
+        await model.moveMutedConversations()
+        XCTAssertEqual(client.changes, ["muteConversations 1 7,8"])
     }
 }

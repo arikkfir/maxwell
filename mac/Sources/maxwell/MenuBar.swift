@@ -139,10 +139,12 @@ final class MenuBar: NSObject {
         show(.idle, ringingNumber: "")
     }
 
-    /// Adds the item that opens the Messages window, under the calls' items.
-    func addMessages(_ item: NSMenuItem) {
+    /// Adds the items of messages, under the calls' items.
+    func addMessages(_ items: [NSMenuItem]) {
         guard let menu = statusItem.menu else { return }
-        menu.insertItem(item, at: menu.index(of: callHistoryItem) + 1)
+        for item in items.reversed() {
+            menu.insertItem(item, at: menu.index(of: callHistoryItem) + 1)
+        }
     }
 
     /// Adds a switch of another part of Maxwell to the menu, above About. Its owner handles its clicks.

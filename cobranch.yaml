@@ -53,11 +53,21 @@ jobs:
               fi
               go vet ./...
               go test -race ./...
+              go generate ./...
+              if [ -n "$(git status --porcelain)" ]; then
+                echo "go generate changed these files, run it and commit them:" >&2
+                git status --short >&2
+                exit 1
+              fi
               ./build.sh
           env:
             # Go keeps its caches under the home directory.
             - {name: HOME, value: /tmp}
             - {name: GOPATH, value: /tmp/go}
+            # Another user owns the checkout, which Git refuses to read unless safe.directory allows it.
+            - {name: GIT_CONFIG_COUNT, value: "1"}
+            - {name: GIT_CONFIG_KEY_0, value: safe.directory}
+            - {name: GIT_CONFIG_VALUE_0, value: /workspace}
           resources:
             requests: {cpu: "2", memory: 1Gi}
             limits: {memory: 3Gi}
