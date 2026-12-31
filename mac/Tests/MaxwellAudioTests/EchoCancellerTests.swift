@@ -54,6 +54,36 @@ final class EchoCancellerTests: XCTestCase {
         }
         XCTAssertGreaterThan(10 * log10(sentEnergy / voiceEnergy), -3)
     }
+
+    // Speech as the canceller sees it: noise in syllables, some samples on and some off.
+    private func syllables(count: Int, amplitude: Double, onCount: Int, offCount: Int, seed: UInt64) -> [Int16] {
+        noise(count: count, amplitude: amplitude, seed: seed).enumerated().map { $0 % (onCount + offCount) < onCount ? $1 : 0 }
+    }
+
+    func testTheOwnersVoiceIsNotCutUpWhileTheFarEndTalksToo() {
+        let canceller = EchoCanceller(sampleRate: sampleRate, frameSampleCount: frameSampleCount)!
+        let frameCount = 20 * sampleRate / frameSampleCount
+        let played = syllables(count: frameCount * frameSampleCount, amplitude: 8000, onCount: 4000, offCount: 1600, seed: 5)
+        let voice = syllables(count: frameCount * frameSampleCount, amplitude: 4000, onCount: 3200, offCount: 2400, seed: 6)
+        var spokenFrameCount = 0
+        var cutFrameCount = 0
+        for frameIndex in 0..<frameCount {
+            let start = frameIndex * frameSampleCount
+            canceller.notePlayed(Array(played[start..<start + frameSampleCount]))
+            // The owner starts to talk after ten seconds, once the canceller has learned the room.
+            let voiceFrame = frameIndex < frameCount / 2 ? [Int16](repeating: 0, count: frameSampleCount) : Array(voice[start..<start + frameSampleCount])
+            let sentFrame = canceller.cancel(voiceFrame.indices.map { Int16(clamping: Int(voiceFrame[$0]) + Int(echo(of: played, at: start + $0))) })
+            // A whole syllable is 200 ms. The canceller is about 8 ms late, so a syllable's first frame doesn't count.
+            guard voiceFrame.first != 0, voiceFrame.last != 0, voice[start - 1] != 0 else { continue }
+            let voiceEnergy = voiceFrame.reduce(0) { $0 + Double($1) * Double($1) }
+            let sentEnergy = sentFrame.reduce(0) { $0 + Double($1) * Double($1) }
+            spokenFrameCount += 1
+            cutFrameCount += 10 * log10(max(sentEnergy, 1) / voiceEnergy) < -12 ? 1 : 0
+        }
+        XCTAssertGreaterThan(spokenFrameCount, 200)
+        // With WebRTC's own settings half of them were cut.
+        XCTAssertLessThan(Double(cutFrameCount) / Double(spokenFrameCount), 0.15)
+    }
 }
 
 /// SeededGenerator makes the same noise on every run, so a failure can be run again.

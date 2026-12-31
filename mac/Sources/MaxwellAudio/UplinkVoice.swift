@@ -6,6 +6,7 @@ public final class UplinkVoice {
     // Returns the voice in a frame, some frames late, or nil when it failed. nil while the room is left in.
     private var isolate: (([Int16]) -> [Int16]?)?
     private let onIsolationFailed: () -> Void
+    private var isolationMeter = IsolationMeter()
 
     public init(echoCanceller: EchoCanceller, isolate: (([Int16]) -> [Int16]?)?, onIsolationFailed: @escaping () -> Void) {
         self.echoCanceller = echoCanceller
@@ -28,6 +29,53 @@ public final class UplinkVoice {
             onIsolationFailed()
             return unmutedFrame
         }
+        if !muted {
+            isolationMeter.add(voice: echolessFrame, isolated: isolatedFrame)
+        }
         return muted ? silentFrame : isolatedFrame
+    }
+
+    /// What the isolation did since the last report, for the call's log; nil when it heard no sound.
+    public func isolationReport() -> String? {
+        defer { isolationMeter.startReport() }
+        return isolationMeter.soundFrameCount > 0 ? isolationMeter.description : nil
+    }
+}
+
+/// IsolationMeter counts how much of the microphone's sound the voice isolation took out. While
+/// the owner talks that is their voice being cut; while they are silent it is the room's noise.
+struct IsolationMeter: CustomStringConvertible {
+    // The isolation's delay of about 63 ms, in whole frames.
+    private static let delayFrameCount = 3
+    // A frame quieter than this, -45 dB below full scale, is a pause.
+    private static let soundEnergyFloor = 3.2e-5 * 32768 * 32768
+    // 12 dB.
+    private static let cutEnergyRatio = 0.063
+
+    private(set) var soundFrameCount = 0
+    private var cutFrameCount = 0
+    // The energies of the frames whose isolated sound is yet to come out.
+    private var waitingEnergies = [Double]()
+
+    mutating func add(voice: [Int16], isolated: [Int16]) {
+        waitingEnergies.append(Self.energy(voice))
+        guard waitingEnergies.count > Self.delayFrameCount else { return }
+        let voiceEnergy = waitingEnergies.removeFirst()
+        guard voiceEnergy >= Self.soundEnergyFloor else { return }
+        soundFrameCount += 1
+        cutFrameCount += Self.energy(isolated) < voiceEnergy * Self.cutEnergyRatio ? 1 : 0
+    }
+
+    mutating func startReport() {
+        soundFrameCount = 0
+        cutFrameCount = 0
+    }
+
+    var description: String {
+        "Voice isolation: of \(soundFrameCount) frames with sound it took over 12 dB out of \(cutFrameCount)."
+    }
+
+    private static func energy(_ samples: [Int16]) -> Double {
+        samples.reduce(0) { $0 + Double($1) * Double($1) } / Double(max(samples.count, 1))
     }
 }

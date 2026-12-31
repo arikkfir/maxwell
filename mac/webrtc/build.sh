@@ -36,9 +36,10 @@ meson install -C "$work_path/build" >/dev/null
 
 rm -rf "$prefix_path"
 mkdir -p "$prefix_path"
+# The source's own headers, because the installed ones leave out the canceller that shim.cc sets up.
 clang++ -std=c++17 -O2 -c shim.cc -o "$work_path/shim.o" \
-  -DWEBRTC_POSIX -DWEBRTC_MAC -DWEBRTC_LIBRARY_IMPL -DNOMINMAX \
-  -I../Sources/WebRTCAudio/include -I"$work_path/install/include/webrtc-audio-processing-2" -I"$source_path/subprojects/$abseil_directory"
+  -DWEBRTC_POSIX -DWEBRTC_MAC -DWEBRTC_LIBRARY_IMPL -DWEBRTC_APM_DEBUG_DUMP=0 -DNOMINMAX \
+  -I../Sources/WebRTCAudio/include -I"$source_path/webrtc" -I"$source_path/subprojects/$abseil_directory"
 # One archive with everything, so that Package.swift names one library.
 find "$work_path/build" -name '*.a' > "$work_path/archives"
 libtool -static -no_warning_for_no_symbols -o "$prefix_path/libmaxwell-webrtc.a" "$work_path/shim.o" $(cat "$work_path/archives")

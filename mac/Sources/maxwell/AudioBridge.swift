@@ -291,6 +291,9 @@ final class AudioBridge {
             if let report = echoCanceller.report() {
                 log(report)
             }
+            if let report = uplinkVoice.isolationReport() {
+                log(report)
+            }
             log(CallReport.wifiDescription())
         }
     }
