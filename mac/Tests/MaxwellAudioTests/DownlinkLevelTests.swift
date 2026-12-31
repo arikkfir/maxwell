@@ -63,6 +63,18 @@ final class DownlinkLevelTests: XCTestCase {
         XCTAssertGreaterThan(frame.map { abs(Int($0)) }.max()!, Int(0.75 * 32767))
     }
 
+    func testSoftSyllablesDoNotRaiseTheLoudOnesPastFullScale() {
+        var level = DownlinkLevel()
+        // One loud frame in four, 20 dB above the rest: speech at about -21 dB.
+        var playedFrames = [[Int16]]()
+        for frameIndex in 0..<10 * 50 {
+            playedFrames.append(level.apply(toneFrame(amplitude: frameIndex % 4 == 0 ? 0.25 : 0.025, frameIndex: frameIndex)))
+        }
+        let settledSamples = playedFrames.suffix(5 * 50).flatMap { $0 }
+        XCTAssertEqual(DownlinkLevel.decibels(settledSamples), DownlinkLevel.targetDecibels, accuracy: 1.5)
+        XCTAssertLessThan(settledSamples.map { abs(Int($0)) }.max()!, Int(0.75 * 32767))
+    }
+
     func testTheReportSaysTheSpeechLevelAndTheGain() {
         var level = DownlinkLevel()
         _ = levelAfter(seconds: 3, amplitude: 0.032, level: &level)

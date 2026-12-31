@@ -22,6 +22,11 @@ rm -rf build
 mkdir -p build/classes
 javac -source 11 -target 11 -Xlint:-options -classpath "$android_jar_path" -d build/classes \
   src/app/maxwell/agent/*.java
+# The classes that need nothing of Android are tested here, before they go to a Pixel.
+mkdir -p build/test-classes
+javac -source 11 -target 11 -Xlint:-options -classpath build/classes -d build/test-classes test/app/maxwell/agent/*.java
+java -classpath build/classes:build/test-classes app.maxwell.agent.UplinkQueueTest
+rm -r build/test-classes
 find build/classes -name '*.class' -exec "$d8_path" --release --min-api 33 --lib "$android_jar_path" \
   --output build/maxwell-agent.jar {} +
 echo "Built build/maxwell-agent.jar"

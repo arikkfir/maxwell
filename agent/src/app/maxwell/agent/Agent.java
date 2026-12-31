@@ -22,7 +22,6 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
@@ -42,11 +41,6 @@ public final class Agent {
     private static final int SILENCE_TIMEOUT_MILLIS = 10000;
     private static final int OPEN_ATTEMPT_COUNT = 8;
     private static final int OPEN_RETRY_MILLIS = 300;
-    // The Mac's frames wait here for the downlink's clock. Over Wi-Fi they arrive in bursts, so a
-    // burst this long is kept; more is delay, and the oldest goes.
-    private static final int UPLINK_QUEUED_FRAME_COUNT = 6;
-    // After the queue ran dry it fills to this before it is played again, the cushion for the next gap.
-    private static final int UPLINK_REFILL_FRAME_COUNT = 2;
     private static final int AUDIO_REPORT_FRAME_COUNT = 250;
     // More of the far end's voice than this, waiting in the recorder, is delay worth a skipped frame.
     private static final int DOWNLINK_BACKLOG_LIMIT_MILLIS = 60;
@@ -170,7 +164,7 @@ public final class Agent {
         callOnPhone = false;
         macAskedForCall = false;
         clipboardShared = false;
-        ArrayBlockingQueue<byte[]> uplinkFrames = new ArrayBlockingQueue<>(UPLINK_QUEUED_FRAME_COUNT);
+        UplinkQueue uplinkFrames = new UplinkQueue();
         Thread reader = new Thread(() -> readUplink(socket, input, output, uplinkFrames), "uplink-reader");
         reader.start();
         Wire.writeHello(output, CallAudio.SAMPLE_RATE);
@@ -213,7 +207,7 @@ public final class Agent {
         }
     }
 
-    private void readUplink(LocalSocket socket, DataInputStream input, DataOutputStream output, ArrayBlockingQueue<byte[]> uplinkFrames) {
+    private void readUplink(LocalSocket socket, DataInputStream input, DataOutputStream output, UplinkQueue uplinkFrames) {
         Wire.Message message = new Wire.Message();
         ByteArrayOutputStream clipBytes = new ByteArrayOutputStream();
         boolean clipTooLarge = false;
@@ -273,7 +267,7 @@ public final class Agent {
                 if (message.type != Wire.TYPE_UPLINK_FRAME || message.body.length != CallAudio.FRAME_BYTES) {
                     continue;
                 }
-                queueUplinkFrame(uplinkFrames, message.body);
+                uplinkFrames.add(message.body);
             }
         } catch (IOException e) {
             log("Reading from the Mac ended: " + describe(e));
@@ -286,13 +280,6 @@ public final class Agent {
             socket.shutdownOutput();
         } catch (IOException e) {
             log("Shutting the Mac's connection: " + describe(e));
-        }
-    }
-
-    // A full queue loses its oldest frame. Frames come from adb and from the direct path, each on its own thread.
-    private static void queueUplinkFrame(ArrayBlockingQueue<byte[]> uplinkFrames, byte[] frame) {
-        while (!uplinkFrames.offer(frame)) {
-            uplinkFrames.poll();
         }
     }
 
@@ -411,8 +398,8 @@ public final class Agent {
                 // Also for a call that stays on the phone, to compare.
                 if (callState != CallControl.STATE_IDLE && nowMillis >= phoneReportDueMillis) {
                     phoneReportDueMillis = nowMillis + PHONE_REPORT_INTERVAL_MILLIS;
-                    log("The phone during the call: " + callControl.describeCallNetwork() + "; screen "
-                            + (powerManager.isInteractive() ? "on" : "off") + "; Wi-Fi " + PhoneReport.wifi() + ".");
+                    log("The phone during the call: " + callControl.describeCallNetwork() + "; "
+                            + (powerManager.isInteractive() ? "awake" : "asleep") + ", " + PhoneReport.screen(context) + "; Wi-Fi " + PhoneReport.wifi() + ".");
                 }
                 Thread.sleep(IDLE_POLL_MILLIS);
             }
@@ -460,7 +447,7 @@ public final class Agent {
         }
     }
 
-    private void bridgeCall(DataOutputStream output, ArrayBlockingQueue<byte[]> uplinkFrames, Thread reader)
+    private void bridgeCall(DataOutputStream output, UplinkQueue uplinkFrames, Thread reader)
             throws IOException, InterruptedException {
         CallAudio callAudio = startCallAudio();
         if (callAudio == null) {
@@ -469,7 +456,7 @@ public final class Agent {
         byte[] downlinkFrame = new byte[CallAudio.FRAME_BYTES];
         byte[] silence = new byte[CallAudio.FRAME_BYTES];
         WifiManager.WifiLock wifiLock = CallWifiLock.acquire(context);
-        DirectAudio directAudio = DirectAudio.open(frame -> queueUplinkFrame(uplinkFrames, frame));
+        DirectAudio directAudio = DirectAudio.open(uplinkFrames::add);
         try {
             Wire.write(output, Wire.TYPE_CALL_STARTED, silence, 0);
             if (directAudio != null) {
@@ -478,10 +465,8 @@ public final class Agent {
             }
             uplinkFrames.clear();
             callAudio.discardQueuedDownlink();
-            int silentFrameCount = 0;
-            boolean uplinkRefilling = true;
             int refusedFrameCount = 0;
-            int queuedFrameCountSum = 0;
+            long longestReadNanos = 0;
             int skippedFrameCount = 0;
             long backlogMillisSum = 0;
             int peakDownlinkLevel = 0;
@@ -498,7 +483,9 @@ public final class Agent {
                     log("The call moves to the phone.");
                     break;
                 }
+                long readStartNanos = System.nanoTime();
                 int readByteCount = callAudio.readDownlink(downlinkFrame);
+                longestReadNanos = Math.max(longestReadNanos, System.nanoTime() - readStartNanos);
                 if (readByteCount < 0) {
                     log("Reading the call's audio failed with code " + readByteCount + ".");
                     break;
@@ -518,21 +505,17 @@ public final class Agent {
                 if (directAudio == null || !directAudio.send(downlinkFrame, readByteCount)) {
                     Wire.write(output, Wire.TYPE_DOWNLINK_FRAME, downlinkFrame, readByteCount);
                 }
-                queuedFrameCountSum += uplinkFrames.size();
-                uplinkRefilling = uplinkFrames.isEmpty() || (uplinkRefilling && uplinkFrames.size() < UPLINK_REFILL_FRAME_COUNT);
-                byte[] uplinkFrame = uplinkRefilling ? null : uplinkFrames.poll();
+                byte[] uplinkFrame = uplinkFrames.take();
                 int writtenByteCount = callAudio.writeUplink(uplinkFrame != null ? uplinkFrame : silence);
-                silentFrameCount += uplinkFrame == null ? 1 : 0;
                 refusedFrameCount += writtenByteCount >= 0 && writtenByteCount < CallAudio.FRAME_BYTES ? 1 : 0;
                 if ((frameCount + 1) % AUDIO_REPORT_FRAME_COUNT == 0) {
                     // What the delay of the owner's voice is made of, every five seconds of a call.
-                    log("Uplink, last " + AUDIO_REPORT_FRAME_COUNT + " frames: " + silentFrameCount
-                            + " had nothing from the Mac, the phone's buffer refused " + refusedFrameCount + ", "
-                            + (queuedFrameCountSum * CallAudio.FRAME_MILLIS / AUDIO_REPORT_FRAME_COUNT)
-                            + " ms waited at the agent on average, " + callAudio.uplinkUnderrunCount()
+                    log("Uplink, last " + AUDIO_REPORT_FRAME_COUNT + " frames: " + uplinkFrames.report()
+                            + ", the phone's buffer refused " + refusedFrameCount + ", " + callAudio.uplinkUnderrunCount()
                             + " underruns so far.");
                     log("Downlink, last " + AUDIO_REPORT_FRAME_COUNT + " frames: "
                             + (backlogMillisSum / AUDIO_REPORT_FRAME_COUNT) + " ms waited in the phone's recorder on average, "
+                            + longestReadNanos / 1_000_000 + " ms at most for the modem's next frame, "
                             + skippedFrameCount + " skipped to catch up, loudest sample " + peakDownlinkLevel
                             + " of 32768, audio mode " + audioManager.getMode() + ".");
                     if (directAudio != null) {
@@ -541,9 +524,8 @@ public final class Agent {
                     peakDownlinkLevel = 0;
                     skippedFrameCount = 0;
                     backlogMillisSum = 0;
-                    silentFrameCount = 0;
                     refusedFrameCount = 0;
-                    queuedFrameCountSum = 0;
+                    longestReadNanos = 0;
                 }
                 if (writtenByteCount < 0) {
                     log("Playing into the call failed with code " + writtenByteCount + ".");

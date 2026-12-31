@@ -7,6 +7,9 @@ import AVFoundation
 public final class VoiceIsolator {
     // The unit's delay and effect were measured at this rate. The engine converts to it and back.
     private static let isolationSampleRate = 48000.0
+    // How much of what comes out is the isolated voice; the rest is the microphone as it was. The unit cuts
+    // into words, most of all while the far end talks too, and the more it is given the more is gone (KFIRS-1102).
+    private static let isolatedPercent: AudioUnitParameterValue = 65
     // Silence ahead of the voice, because converting the rate reads a little past the frame it returns.
     private static let headStartMillis = 5
 
@@ -33,6 +36,8 @@ public final class VoiceIsolator {
         }
         // This mixer converts to the unit's rate, and the main mixer back to the call's.
         let inputMixer = AVAudioMixerNode()
+        guard AudioUnitSetParameter(isolationUnit.audioUnit, AudioUnitParameterID(kAUSoundIsolationParam_WetDryMixPercent),
+                                    kAudioUnitScope_Global, 0, Self.isolatedPercent, 0) == noErr else { return nil }
         do {
             try engine.enableManualRenderingMode(.offline, format: callFormat, maximumFrameCount: AVAudioFrameCount(frameSampleCount))
             engine.attach(source)

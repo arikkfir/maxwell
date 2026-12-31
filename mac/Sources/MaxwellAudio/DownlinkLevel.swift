@@ -8,7 +8,7 @@ import Foundation
 /// it plays through it, before the echo canceller learns the frame.
 public struct DownlinkLevel: CustomStringConvertible {
     /// The level speech is brought to, in dB below full scale, about that of media on the Mac.
-    public static let targetDecibels = -18.0
+    public static let targetDecibels = -14.0
     /// The most a caller is raised by: more would raise the line's noise with a whisper.
     public static let maxGainDecibels = 18.0
     // A frame quieter than this is a pause or line noise, which does not move the speech level.
@@ -21,8 +21,9 @@ public struct DownlinkLevel: CustomStringConvertible {
     // Above this, samples are rounded off towards full scale instead of growing on.
     private static let kneeLevel = 0.75
 
-    // The caller's speech level in dB, nil until the first frame of speech.
-    private var speechDecibels: Double?
+    // The mean energy of the caller's speech, nil until its first frame. A mean of the frames'
+    // decibels would follow the soft syllables, and raise the loud ones past full scale (KFIRS-1101).
+    private var speechEnergy: Double?
     private var speechFrameCount = 0
     private var gain = 1.0
     // For the report: speech frames and the sum of their levels and gains since the last one.
@@ -51,12 +52,14 @@ public struct DownlinkLevel: CustomStringConvertible {
     /// Returns frame at the level to play it at.
     public mutating func apply(_ frame: [Int16]) -> [Int16] {
         guard !frame.isEmpty else { return frame }
-        let frameDecibels = Self.decibels(frame)
+        let frameEnergy = Self.energy(frame)
+        let frameDecibels = Self.decibels(energy: frameEnergy)
         if frameDecibels > Self.speechFloorDecibels {
             let rate = speechFrameCount < Self.learningFrameCount ? Self.learningRate : Self.followingRate
-            speechDecibels = speechDecibels.map { $0 + rate * (frameDecibels - $0) } ?? frameDecibels
+            speechEnergy = speechEnergy.map { $0 + rate * (frameEnergy - $0) } ?? frameEnergy
             speechFrameCount += 1
         }
+        let speechDecibels = speechEnergy.map(Self.decibels(energy:))
         let gainDecibels = speechDecibels.map { min(max(Self.targetDecibels - $0, 0), Self.maxGainDecibels) } ?? 0
         let targetGain = pow(10, gainDecibels / 20)
         if frameDecibels > Self.speechFloorDecibels, let speechDecibels {
@@ -81,7 +84,14 @@ public struct DownlinkLevel: CustomStringConvertible {
 
     /// A frame's level in dB below full scale, from its root mean square.
     static func decibels(_ frame: [Int16]) -> Double {
-        let energy = frame.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(max(frame.count, 1))
-        return 10 * log10(max(energy, 1) / (32768 * 32768))
+        decibels(energy: energy(frame))
+    }
+
+    private static func energy(_ frame: [Int16]) -> Double {
+        frame.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(max(frame.count, 1))
+    }
+
+    private static func decibels(energy: Double) -> Double {
+        10 * log10(max(energy, 1) / (32768 * 32768))
     }
 }
