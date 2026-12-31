@@ -44,6 +44,14 @@ final class UplinkVoiceTests: XCTestCase {
         XCTAssertNil(kept.isolationReport())
     }
 
+    func testAMuteIsNotCountedAsACut() throws {
+        let voice = try voice(isolate: delay())
+        for frameIndex in 0..<60 {
+            _ = voice.sentFrame(for: speech, muted: (20..<40).contains(frameIndex))
+        }
+        XCTAssertEqual(voice.isolationReport(), "Voice isolation: of 37 frames with sound it took over 12 dB out of 0.")
+    }
+
     func testAnIsolationThatFailsIsLeftOutAndTheVoiceGoesOn() throws {
         var isolatedFrameCount = 0
         var failureCount = 0

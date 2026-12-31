@@ -29,9 +29,7 @@ public final class UplinkVoice {
             onIsolationFailed()
             return unmutedFrame
         }
-        if !muted {
-            isolationMeter.add(voice: echolessFrame, isolated: isolatedFrame)
-        }
+        isolationMeter.add(voice: unmutedFrame, isolated: isolatedFrame)
         return muted ? silentFrame : isolatedFrame
     }
 
