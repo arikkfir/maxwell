@@ -291,6 +291,7 @@ final class AudioBridge {
             if let report = echoCanceller.report() {
                 log(report)
             }
+            log(CallReport.wifiDescription())
         }
     }
 }

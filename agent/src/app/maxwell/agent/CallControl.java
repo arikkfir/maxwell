@@ -109,6 +109,30 @@ final class CallControl {
         }
     }
 
+    /** Which SIM has the call, and over which kind of network its voice goes, for the log. */
+    String describeCallNetwork() {
+        StringBuilder networks = new StringBuilder();
+        try {
+            for (int slotIndex = 0; slotIndex < telephonyManager.getActiveModemCount(); slotIndex++) {
+                int subscriptionID = SubscriptionManager.getSubscriptionId(slotIndex);
+                if (subscriptionID == SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                    continue;
+                }
+                TelephonyManager subscription = telephonyManager.createForSubscriptionId(subscriptionID);
+                if (subscription.getCallStateForSubscription() == TelephonyManager.CALL_STATE_IDLE) {
+                    continue;
+                }
+                int networkType = subscription.getVoiceNetworkType();
+                networks.append(networks.length() > 0 ? "; " : "").append("SIM ").append(slotIndex + 1).append(" (")
+                        .append(subscription.getSimOperatorName()).append("), ")
+                        .append(networkType == TelephonyManager.NETWORK_TYPE_IWLAN ? "Wi-Fi calling" : "mobile network type " + networkType);
+            }
+        } catch (RuntimeException e) {
+            return "unknown (" + describe(e) + ")";
+        }
+        return networks.length() > 0 ? networks.toString() : "none";
+    }
+
     /** The number of the call that rings now, or empty when there is none or Android withheld it. */
     String ringingNumber() {
         return ringingNumber;

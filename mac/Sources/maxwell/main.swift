@@ -567,6 +567,7 @@ private func run() throws {
         // Nobody reads the output of an app that macOS started, so it goes to a file Console can show.
         freopen(NSHomeDirectory() + "/Library/Logs/Maxwell.log", "a", stdout)
     }
+    log("Maxwell starts. \(AboutWindow.versionText).")
     let options = parseOptions()
     // An installed Maxwell.app carries the agent; from a terminal, run.sh names the one it built.
     let bundledAgentPath = Bundle.main.path(forResource: "maxwell-agent", ofType: "jar")
@@ -650,13 +651,15 @@ private func run() throws {
             queue.async { phone.dial(number) }
         },
         onQuit: quit)
+    let callReport = CallReport()
     let mediaPause = MediaPause()
     let updater = Updater(onRestart: quit)
     menuBar.addSetting(updater.menuItem)
     updater.start()
     phone.onCallState = { callState, ringingNumber in
         DispatchQueue.main.async {
-            // The menu bar first: it asks how long ago the owner touched the Mac, before a key is pressed for the call.
+            callReport.note(callState, ringingNumber: ringingNumber)
+            // The menu bar next: it asks how long ago the owner touched the Mac, before a key is pressed for the call.
             menuBar.show(callState, ringingNumber: ringingNumber)
             mediaPause.callInProgress = callState != .idle
             updater.callInProgress = callState != .idle
@@ -668,7 +671,10 @@ private func run() throws {
         }
     }
     phone.onCalls = { phoneCalls in
-        DispatchQueue.main.async { menuBar.phoneCalls = phoneCalls }
+        DispatchQueue.main.async {
+            callReport.note(phoneCalls)
+            menuBar.phoneCalls = phoneCalls
+        }
     }
     onDialled = { number in menuBar.noteDialled(number) }
     phone.onCallOnMac = { callOnMac in
@@ -682,11 +688,13 @@ private func run() throws {
             let contactBook = ContactBook(contacts: contacts)
             dialWindow.contactBook = contactBook
             menuBar.contactBook = contactBook
+            callReport.contactBook = contactBook
             callHistoryWindow.contactBook = contactBook
         }
     }
     phone.onCallRecords = { callRecords in
         DispatchQueue.main.async {
+            callReport.note(callRecords)
             callHistoryWindow.callRecords = callRecords
             menuBar.noteCallRecords(callRecords)
         }

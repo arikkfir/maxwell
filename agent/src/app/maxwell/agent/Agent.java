@@ -8,6 +8,7 @@ import android.media.AudioManager;
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
 import android.os.Build;
+import android.os.PowerManager;
 import android.os.Process;
 import android.os.SystemClock;
 import android.telephony.TelephonyManager;
@@ -57,11 +58,13 @@ public final class Agent {
     private static final int UNSETTLED_CALLS_MILLIS = 4000;
     // Two calls can change without the phone's call state changing, so they are asked for this often.
     private static final int SEVERAL_CALLS_QUERY_MILLIS = 2000;
+    private static final int PHONE_REPORT_INTERVAL_MILLIS = 5000;
     private static final int CLIPBOARD_POLL_MILLIS = 500;
 
     private final Context context;
     private final AudioManager audioManager;
     private final TelephonyManager telephonyManager;
+    private final PowerManager powerManager;
     private final CallControl callControl;
     private final Clipboard clipboard;
     private int reportedCallState;
@@ -81,6 +84,7 @@ public final class Agent {
         this.token = token.getBytes(StandardCharsets.UTF_8);
         this.audioManager = ShellEnvironment.audioManager(context);
         this.telephonyManager = ShellEnvironment.telephonyManager(context);
+        this.powerManager = context.getSystemService(PowerManager.class);
         this.callControl = new CallControl(context, telephonyManager);
         this.clipboard = new Clipboard(context);
     }
@@ -380,6 +384,7 @@ public final class Agent {
         int callState = -1;
         long unsettledEndMillis = 0;
         long queryDueMillis = 0;
+        long phoneReportDueMillis = 0;
         try {
             while (reader.isAlive()) {
                 long nowMillis = SystemClock.elapsedRealtime();
@@ -401,6 +406,12 @@ public final class Agent {
                     reportedCalls = calls;
                     byte[] body = calls.getBytes(StandardCharsets.UTF_8);
                     Wire.write(output, Wire.TYPE_CALLS, body, body.length);
+                }
+                // Also for a call that stays on the phone, to compare.
+                if (callState != CallControl.STATE_IDLE && nowMillis >= phoneReportDueMillis) {
+                    phoneReportDueMillis = nowMillis + PHONE_REPORT_INTERVAL_MILLIS;
+                    log("The phone during the call: " + callControl.describeCallNetwork() + "; screen "
+                            + (powerManager.isInteractive() ? "on" : "off") + "; Wi-Fi " + PhoneReport.wifi() + ".");
                 }
                 Thread.sleep(IDLE_POLL_MILLIS);
             }

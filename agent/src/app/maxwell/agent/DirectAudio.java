@@ -53,6 +53,7 @@ final class DirectAudio implements AutoCloseable {
     private volatile long macHeardNanos;
     private volatile int receivedFrameCount;
     private volatile int lostPacketCount;
+    private volatile long longestGapNanos;
     private int sentFrameCount;
 
     private DirectAudio(DatagramSocket socket, InetAddress address, byte[] key, Consumer<byte[]> onUplinkFrame) {
@@ -172,10 +173,14 @@ final class DirectAudio implements AutoCloseable {
             }
             lostPacketCount += (int) (counter - lastCounter - 1);
             lastCounter = counter;
+            long nowNanos = System.nanoTime();
+            if (macAddress != null) {
+                longestGapNanos = Math.max(longestGapNanos, nowNanos - heardNanos);
+            }
             macAddress = packet.getSocketAddress();
-            heardNanos = System.nanoTime();
+            heardNanos = nowNanos;
             if (plain[0] != 0) {
-                macHeardNanos = heardNanos;
+                macHeardNanos = nowNanos;
             }
             if (plain.length == 1 + CallAudio.FRAME_BYTES) {
                 byte[] frame = new byte[CallAudio.FRAME_BYTES];
@@ -196,11 +201,13 @@ final class DirectAudio implements AutoCloseable {
     /** How the frames travelled since the last report, for the call's log. */
     String report() {
         String report = "Direct path: " + sentFrameCount + " of the far end's frames sent, " + receivedFrameCount
-                + " of the Mac's received, " + lostPacketCount + " lost on the way.";
+                + " of the Mac's received, " + lostPacketCount + " lost on the way, "
+                + longestGapNanos / 1_000_000 + " ms at most between two.";
         sentFrameCount = 0;
         // A frame that arrives between the lines above and below goes uncounted, which a log can bear.
         receivedFrameCount = 0;
         lostPacketCount = 0;
+        longestGapNanos = 0;
         return report;
     }
 
