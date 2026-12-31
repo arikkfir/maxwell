@@ -89,6 +89,9 @@ private final class Session {
     private let token: String
     private var link: AgentLink?
     private var audioBridge: AudioBridge?
+    private let directAudioLock = NSLock()
+    // Guarded by directAudioLock: the session's queue sets it, and the microphone's queue sends through it.
+    private var directAudioLink: DirectAudioLink?
     private var queue: DispatchQueue?
     // Concurrent, so that a start a stuck device still holds does not keep the next call's start waiting.
     private let audioStartQueue = DispatchQueue(label: "maxwell.audio-start", attributes: .concurrent)
@@ -194,6 +197,7 @@ private final class Session {
         case .callEnded:
             log("The call's audio left the Mac.")
             awaitedAudioStartNumber = nil
+            setDirectAudioLink(nil)
             audioBridge?.stop()
             audioBridge = nil
             onCallOnMac?(false)
@@ -222,6 +226,31 @@ private final class Session {
             if let event = notificationAssembler.append(last: last, bytes: bytes) {
                 onPhoneEvent?(event)
             }
+        case .directAudio(let offer):
+            guard let queue else { return }
+            let directAudioLink = DirectAudioLink(offer: offer) { [weak self] frame in
+                self?.audioBridge?.play(frame)
+            }
+            setDirectAudioLink(directAudioLink)
+            directAudioLink.start(queue: queue)
+        }
+    }
+
+    private func setDirectAudioLink(_ newLink: DirectAudioLink?) {
+        directAudioLock.lock()
+        let oldLink = directAudioLink
+        directAudioLink = newLink
+        directAudioLock.unlock()
+        oldLink?.close()
+    }
+
+    // Runs on the microphone's queue.
+    private func sendUplinkFrame(_ frame: Data) {
+        directAudioLock.lock()
+        let directAudioLink = directAudioLink
+        directAudioLock.unlock()
+        if directAudioLink?.send(frame) != true {
+            link?.sendUplinkFrame(frame)
         }
     }
 
@@ -236,7 +265,7 @@ private final class Session {
         audioStartQueue.async { [weak self] in
             let started = Result {
                 let bridge = try AudioBridge(sampleRate: sampleRate, frameMillis: frameMillis) { [weak self] frame in
-                    self?.link?.sendUplinkFrame(frame)
+                    self?.sendUplinkFrame(frame)
                 }
                 try bridge.start()
                 return bridge
@@ -352,6 +381,7 @@ private final class Session {
         guard !closed else { return }
         closed = true
         awaitedAudioStartNumber = nil
+        setDirectAudioLink(nil)
         audioBridge?.stop()
         audioBridge = nil
         link?.close()

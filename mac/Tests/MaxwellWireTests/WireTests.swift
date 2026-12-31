@@ -20,6 +20,20 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(messages, [.hello(protocolVersion: 10, sampleRate: 16000)])
     }
 
+    func testDirectAudioAsTheAgentWritesIt() {
+        // DirectAudio.java's offer: the port, 32 bytes of key, then the address in text.
+        let key = Data(0..<32)
+        var parser = Wire.Parser()
+        let messages = parser.append(Data([27, 0, 41, 0x9c, 0x40]) + key + Data("1.2.3.4".utf8))
+        XCTAssertEqual(messages, [.directAudio(Wire.DirectAudioOffer(port: 40000, key: key, address: "1.2.3.4"))])
+    }
+
+    func testDirectAudioWithoutAnAddressOrAPortIsSkipped() {
+        var parser = Wire.Parser()
+        XCTAssertEqual(parser.append(Data([27, 0, 34]) + Data(repeating: 1, count: 34)), [])
+        XCTAssertEqual(parser.append(Data([27, 0, 35]) + Data(repeating: 0, count: 34) + Data([0x31])), [])
+    }
+
     func testCallStateCarriesTheRingingNumber() {
         var parser = Wire.Parser()
         let messages = parser.append(Data([7, 0, 4, 1, 0x2b, 0x31, 0x32, 7, 0, 1, 2, 7, 0, 1, 0]))

@@ -268,9 +268,7 @@ public final class Agent {
                 if (message.type != Wire.TYPE_UPLINK_FRAME || message.body.length != CallAudio.FRAME_BYTES) {
                     continue;
                 }
-                while (!uplinkFrames.offer(message.body)) {
-                    uplinkFrames.poll();
-                }
+                queueUplinkFrame(uplinkFrames, message.body);
             }
         } catch (IOException e) {
             log("Reading from the Mac ended: " + describe(e));
@@ -283,6 +281,13 @@ public final class Agent {
             socket.shutdownOutput();
         } catch (IOException e) {
             log("Shutting the Mac's connection: " + describe(e));
+        }
+    }
+
+    // A full queue loses its oldest frame. Frames come from adb and from the direct path, each on its own thread.
+    private static void queueUplinkFrame(ArrayBlockingQueue<byte[]> uplinkFrames, byte[] frame) {
+        while (!uplinkFrames.offer(frame)) {
+            uplinkFrames.poll();
         }
     }
 
@@ -451,8 +456,13 @@ public final class Agent {
         }
         byte[] downlinkFrame = new byte[CallAudio.FRAME_BYTES];
         byte[] silence = new byte[CallAudio.FRAME_BYTES];
+        DirectAudio directAudio = DirectAudio.open(frame -> queueUplinkFrame(uplinkFrames, frame));
         try {
             Wire.write(output, Wire.TYPE_CALL_STARTED, silence, 0);
+            if (directAudio != null) {
+                byte[] offer = directAudio.offer();
+                Wire.write(output, Wire.TYPE_DIRECT_AUDIO, offer, offer.length);
+            }
             uplinkFrames.clear();
             callAudio.discardQueuedDownlink();
             int silentFrameCount = 0;
@@ -492,7 +502,9 @@ public final class Agent {
                     peakDownlinkLevel = Math.max(peakDownlinkLevel,
                             Math.abs((downlinkFrame[byteIndex + 1] << 8) | (downlinkFrame[byteIndex] & 0xff)));
                 }
-                Wire.write(output, Wire.TYPE_DOWNLINK_FRAME, downlinkFrame, readByteCount);
+                if (directAudio == null || !directAudio.send(downlinkFrame, readByteCount)) {
+                    Wire.write(output, Wire.TYPE_DOWNLINK_FRAME, downlinkFrame, readByteCount);
+                }
                 queuedFrameCountSum += uplinkFrames.size();
                 uplinkRefilling = uplinkFrames.isEmpty() || (uplinkRefilling && uplinkFrames.size() < UPLINK_REFILL_FRAME_COUNT);
                 byte[] uplinkFrame = uplinkRefilling ? null : uplinkFrames.poll();
@@ -510,6 +522,9 @@ public final class Agent {
                             + (backlogMillisSum / AUDIO_REPORT_FRAME_COUNT) + " ms waited in the phone's recorder on average, "
                             + skippedFrameCount + " skipped to catch up, loudest sample " + peakDownlinkLevel
                             + " of 32768, audio mode " + audioManager.getMode() + ".");
+                    if (directAudio != null) {
+                        log(directAudio.report());
+                    }
                     peakDownlinkLevel = 0;
                     skippedFrameCount = 0;
                     backlogMillisSum = 0;
@@ -524,6 +539,9 @@ public final class Agent {
             }
         } finally {
             closeActiveCallAudio();
+            if (directAudio != null) {
+                directAudio.close();
+            }
         }
         Wire.write(output, Wire.TYPE_CALL_ENDED, silence, 0);
     }
