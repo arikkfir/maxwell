@@ -21,8 +21,9 @@ struct MessageView: View {
                 if message.replyToID != nil {
                     repliedMessage
                 }
-                ForEach(message.attachments ?? [], id: \.self) { attachment in
-                    AttachmentView(attachment: attachment, message: message, model: model)
+                // By their places, so that a picture goes on showing while its attachment changes.
+                ForEach(Array((message.attachments ?? []).enumerated()), id: \.offset) { _, attachment in
+                    AttachmentView(attachment: attachment, message: message, model: model, sentFileURL: conversation.sentFileURL(of: message))
                 }
                 if !message.text.isEmpty || message.subject != nil {
                     bubble

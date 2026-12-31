@@ -11,30 +11,44 @@ struct AttachmentView: View {
     let attachment: MessageAttachment
     let message: Message
     let model: MessagesModel
+    /// The file itself, if it was sent from here, or nil.
+    let sentFileURL: URL?
     @State private var image: NSImage?
-    @State private var fileURL: URL?
+    @State private var isSentFileShown = false
     @State private var previewedURL: URL?
     @State private var problemText: String?
 
     var body: some View {
         Button(action: look) {
             // One that is on its way to the phone can't be fetched, and may never be.
-            if attachment.isImage && !attachment.partID.isEmpty && problemText == nil {
+            if attachment.isImage && problemText == nil && (image != nil || !attachment.partID.isEmpty) {
                 picture
             } else {
                 file
             }
         }
         .buttonStyle(.plain)
-        .disabled(attachment.partID.isEmpty)
+        .disabled(attachment.partID.isEmpty && sentFileURL == nil)
         .quickLookPreview($previewedURL)
         .contextMenu {
-            Button("Save As…") { Task { await save() } }.disabled(attachment.partID.isEmpty)
+            Button("Save As…") { Task { await save() } }.disabled(attachment.partID.isEmpty && sentFileURL == nil)
         }
-        // Again once the phone has uploaded the whole of what was a thumbnail.
+        .onAppear {
+            if attachment.isImage, image == nil, let sentFileURL {
+                image = NSImage(contentsOf: sentFileURL)
+                isSentFileShown = image != nil
+            }
+        }
+        // Again once the phone has uploaded it, or the whole of what was a thumbnail.
         .task(id: attachment) {
-            if attachment.isImage && !attachment.partID.isEmpty {
-                await fetch()
+            problemText = nil
+            // What was sent is the whole picture, and the phone may have no more than its thumbnail yet.
+            guard attachment.isImage, !isSentFileShown else { return }
+            do {
+                _ = try await fetch()
+            } catch {
+                // One that shows already goes on showing.
+                problemText = image == nil ? error.localizedDescription : nil
             }
         }
     }
@@ -75,22 +89,36 @@ struct AttachmentView: View {
     }
 
     private func look() {
-        Task {
-            await fetch()
-            previewedURL = fileURL
-        }
+        Task { previewedURL = await findFile() }
     }
 
-    private func fetch() async {
+    /// Answers the file, or says why there is none.
+    private func findFile() async -> URL? {
+        if let sentFileURL, FileManager.default.isReadableFile(atPath: sentFileURL.path) {
+            return sentFileURL
+        }
         do {
-            let fileURL = try await model.fetchAttachment(attachment, of: message)
-            try Self.quarantine(fileURL)
-            self.fileURL = fileURL
-            image = attachment.isImage ? NSImage(contentsOf: fileURL) : nil
-            problemText = attachment.isImage && image == nil ? "This Mac can't show it." : nil
+            if let fileURL = try await fetch() {
+                return fileURL
+            }
+            problemText = "The Pixel hasn't uploaded it yet."
         } catch {
             problemText = error.localizedDescription
         }
+        return nil
+    }
+
+    /// Fetches the file and shows it, if it is a picture. Answers nil while the phone has yet to upload it.
+    private func fetch() async throws -> URL? {
+        guard let fileURL = try await model.fetchAttachment(attachment, of: message) else { return nil }
+        try Self.quarantine(fileURL)
+        // What came for an attachment that changed meanwhile doesn't take the place of what came since.
+        guard !Task.isCancelled else { return fileURL }
+        if attachment.isImage {
+            image = NSImage(contentsOf: fileURL) ?? image
+        }
+        problemText = attachment.isImage && image == nil ? "This Mac can't show it." : nil
+        return fileURL
     }
 
     // As a browser marks what it downloads, so that macOS checks a program before it runs.
@@ -102,8 +130,7 @@ struct AttachmentView: View {
     }
 
     private func save() async {
-        await fetch()
-        guard let fileURL else { return }
+        guard let fileURL = await findFile() else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = attachment.name.isEmpty ? fileURL.lastPathComponent : attachment.name
         guard await panel.begin() == .OK, let savedURL = panel.url else { return }

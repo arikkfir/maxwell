@@ -35,6 +35,8 @@ public final class ConversationModel: Identifiable {
     @ObservationIgnored private var awaitedMessageID: String?
     // The last message for which the conversation was marked read, or which the owner marked unread again.
     @ObservationIgnored private var settledMessageID: String?
+    // The files that were sent from here, by their messages' request IDs.
+    @ObservationIgnored private var sentFileURLs = [String: URL]()
 
     init(conversation: Conversation, client: MessagesClient, onProblem: @escaping (Error) -> Void, onRemoved: @escaping (String) -> Void) {
         id = conversation.id
@@ -107,6 +109,7 @@ public final class ConversationModel: Identifiable {
         let message = OutgoingMessage(conversationID: id, text: draftText.trimmingCharacters(in: .whitespacesAndNewlines),
                                       replyToID: repliedMessage?.id ?? "", filePath: draftFileURL?.path ?? "")
         let draft = (draftText, draftFileURL, repliedMessage)
+        sentFileURLs[message.requestID] = draftFileURL
         (draftText, draftFileURL, repliedMessage) = ("", nil, nil)
         do {
             try await client.sendMessage(message)
@@ -117,6 +120,11 @@ public final class ConversationModel: Identifiable {
             }
             onProblem(error)
         }
+    }
+
+    /// Answers the file that was sent with a message from here, which shows until the phone has uploaded its copy.
+    public func sentFileURL(of message: Message) -> URL? {
+        message.requestID.flatMap { sentFileURLs[$0] }
     }
 
     /// Sends a message that wasn't sent again, in place of it.

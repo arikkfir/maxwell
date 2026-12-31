@@ -429,17 +429,25 @@ func TestMessagesGoOutInOrder(t *testing.T) {
 func TestSendingAFileShowsItAtOnce(t *testing.T) {
 	b := newBench(t)
 	check(t, b.HandleConversation(t.Context(), testConversation("a", 5)))
-	path := filepath.Join(t.TempDir(), "cat.png")
-	check(t, os.WriteFile(path, []byte("meow"), 0o600))
-	check(t, b.SendMessage(t.Context(), OutgoingMessage{RequestID: testRequestID(1), ConversationID: "a", FilePath: path}))
-	messages, err := b.ListMessages(t.Context(), "a", 10, "")
-	check(t, err)
-	if len(messages) != 1 || len(messages[0].Attachments) != 1 {
-		t.Fatalf("got messages %+v", messages)
-	}
-	got := messages[0].Attachments[0]
-	if got.Name != "cat.png" || got.MediaType != "image/png" || got.ByteCount != 4 {
-		t.Errorf("got attachment %+v", got)
+	directoryPath := t.TempDir()
+	for index, file := range []struct{ name, content, mediaType string }{
+		{"cat.png", "meow", "image/png"},
+		{"cat", "\x89PNG\r\n\x1a\n", "image/png"},
+		{"notes", "meow", "text/plain"},
+		{"empty", "", "text/plain"},
+	} {
+		path := filepath.Join(directoryPath, file.name)
+		check(t, os.WriteFile(path, []byte(file.content), 0o600))
+		check(t, b.SendMessage(t.Context(), OutgoingMessage{RequestID: testRequestID(index), ConversationID: "a", FilePath: path}))
+		messages, err := b.ListMessages(t.Context(), "a", 10, "")
+		check(t, err)
+		if len(messages) != index+1 || len(messages[index].Attachments) != 1 {
+			t.Fatalf("got messages %+v", messages)
+		}
+		got := messages[index].Attachments[0]
+		if got.Name != file.name || got.MediaType != file.mediaType || got.ByteCount != int64(len(file.content)) {
+			t.Errorf("got attachment %+v, want %+v", got, file)
+		}
 	}
 }
 
@@ -585,6 +593,27 @@ func TestAttachmentIsFetchedOnce(t *testing.T) {
 	checkContent("content of largesmall")
 	if count := b.phone.requestCount("fetchAttachment p"); count != 2 {
 		t.Errorf("the phone was asked for the content %d times, want 2", count)
+	}
+}
+
+func TestAnAttachmentIsNoProblemBeforeThePhoneUploadsIt(t *testing.T) {
+	b := newBench(t)
+	check(t, b.HandleConversation(t.Context(), testConversation("a", 5)))
+	message := testMessage("m", "a", 0)
+	message.Attachments = []store.Attachment{{PartID: "p", MediaType: "image/jpeg"}}
+	check(t, b.HandleMessage(t.Context(), message, false))
+	path, err := b.FetchAttachment(t.Context(), "m", "p")
+	check(t, err)
+	if path != "" {
+		t.Errorf("got path %q of a picture that isn't there yet", path)
+	}
+	if b.phone.requestCount("requestAttachment m p") != 1 {
+		t.Error("the phone wasn't asked for the picture")
+	}
+	message.Attachments[0].MediaID = "large"
+	check(t, b.HandleMessage(t.Context(), message, false))
+	if path, err = b.FetchAttachment(t.Context(), "m", "p"); err != nil || path == "" {
+		t.Errorf("got path %q and error %v once the picture is there", path, err)
 	}
 }
 

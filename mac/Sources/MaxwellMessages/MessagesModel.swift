@@ -243,8 +243,11 @@ public final class MessagesModel {
         }
     }
 
-    public func fetchAttachment(_ attachment: MessageAttachment, of message: Message) async throws -> URL {
-        URL(fileURLWithPath: try await client.fetchAttachment(messageID: message.id, partID: attachment.partID))
+    /// Answers an attachment's file, or nil while the phone has yet to upload it. The message changes once it has.
+    public func fetchAttachment(_ attachment: MessageAttachment, of message: Message) async throws -> URL? {
+        guard !attachment.partID.isEmpty else { return nil }
+        let path = try await client.fetchAttachment(messageID: message.id, partID: attachment.partID)
+        return path.isEmpty ? nil : URL(fileURLWithPath: path)
     }
 
     // MARK: Changing

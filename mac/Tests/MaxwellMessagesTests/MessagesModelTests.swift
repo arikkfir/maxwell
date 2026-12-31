@@ -9,6 +9,8 @@ private final class FakeClient: MessagesClient {
     var error: Error?
     var phoneProblem: String?
     var failsToSend = false
+    var attachmentPath = ""
+    private(set) var sentRequestIDs = [String]()
     private(set) var changes = [String]()
     private(set) var listCount = 0
 
@@ -50,8 +52,11 @@ private final class FakeClient: MessagesClient {
         case "unpair":
             conversations = []
             return try result(["phoneProblem": phoneProblem])
+        case "fetchAttachment":
+            return try result(["path": attachmentPath])
         case "sendMessage":
             if failsToSend { throw MessagesError("no signal") }
+            sentRequestIDs.append(text("requestID"))
             changes.append("send \(text("text")) in answer to \(text("replyToID"))")
             return Data("{}".utf8)
         default:
@@ -284,6 +289,29 @@ final class MessagesModelTests: XCTestCase {
         XCTAssertEqual(client.changes.last, "send hello in answer to m1")
         XCTAssertEqual(model.openConversation?.canSend, false)
         XCTAssertNil(model.openConversation?.repliedMessage)
+    }
+
+    func testAFileThatWasSentIsKnownByThePhonesCopyOfItsMessage() async throws {
+        client.conversations = [makeConversation("7")]
+        model.open(client.conversations[0])
+        let conversation = try XCTUnwrap(model.openConversation)
+        let fileURL = URL(fileURLWithPath: "/tmp/cat.png")
+        conversation.draftFileURL = fileURL
+        await conversation.send()
+        XCTAssertNil(conversation.draftFileURL)
+        var copiedMessage = makeMessage("6393", from: "me", state: .sent)
+        copiedMessage.requestID = client.sentRequestIDs.first
+        XCTAssertEqual(conversation.sentFileURL(of: copiedMessage), fileURL)
+        XCTAssertNil(conversation.sentFileURL(of: makeMessage("from the phone", from: "me", state: .sent)))
+    }
+
+    func testAnAttachmentHasNoFileUntilThePhoneUploadedIt() async throws {
+        let attachment = MessageAttachment(partID: "p", name: "140", mediaType: "image/png", byteCount: 5, width: 3, height: 4, isUploaded: false)
+        let missingFileURL = try await model.fetchAttachment(attachment, of: makeMessage("6393"))
+        XCTAssertNil(missingFileURL)
+        client.attachmentPath = "/tmp/140.png"
+        let fileURL = try await model.fetchAttachment(attachment, of: makeMessage("6393"))
+        XCTAssertEqual(fileURL?.path, "/tmp/140.png")
     }
 
     func testAConversationThatIsGoneCloses() async {
