@@ -98,10 +98,14 @@ final class NotificationRulesTests: XCTestCase {
                                              title: "New error in weesp-ai")
         XCTAssertEqual(notification.headline.title, "New error in weesp-ai")
         XCTAssertEqual(notification.headline.subtitle, "Google Cloud")
+        notification.subText = "weesp-ai"
+        XCTAssertEqual(notification.headline.subtitle, "Google Cloud · weesp-ai")
         notification.conversation = "Team"
         XCTAssertEqual(notification.headline.subtitle, "Google Cloud · Team")
         notification.title = nil
         XCTAssertEqual(notification.headline.title, "Google Cloud")
         XCTAssertEqual(notification.headline.subtitle, "Team")
+        (notification.conversation, notification.subText) = (nil, nil)
+        XCTAssertEqual(notification.headline.subtitle, "")
     }
 }
