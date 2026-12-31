@@ -8,11 +8,14 @@ import Security
 /// downloads the disk image, checks its hash and Apple's signature for the owner's team, puts the new app in
 /// place of the running one and asks main to start it again. It waits while the phone rings or has a call.
 /// A build made outside a release, signed with a key of the Mac's own, never updates: to macOS a release is
-/// another app, and the owner would grant Maxwell's permissions again. Its menu item turns it off. Everything
+/// another app, and the owner would grant Maxwell's permissions again. Its menu has a switch that turns it off,
+/// and an item that checks at once, whatever the switch says, and tells what it found. Everything
 /// here runs on the main thread, except the download and the checks, which run on its own queue.
 final class Updater: NSObject {
     /// The menu's switch. Maxwell's menu shows it.
     let menuItem = NSMenuItem(title: "Update Automatically", action: #selector(toggleAutomatic), keyEquivalent: "")
+    /// The menu's item that checks at once. Maxwell's menu shows it under the switch.
+    let checkNowItem = NSMenuItem(title: "Check for Updates Now", action: #selector(checkNow), keyEquivalent: "")
     private static let automaticKey = "updatesAutomatically"
     private static let checkIntervalSeconds = 3600.0
     // Long enough for the phone's link to settle after a start, so the first check never competes with it.
@@ -41,6 +44,7 @@ final class Updater: NSObject {
         self.onRestart = onRestart
         super.init()
         menuItem.target = self
+        checkNowItem.target = self
         menuItem.state = state.automatic ? .on : .off
     }
 
@@ -72,6 +76,7 @@ final class Updater: NSObject {
     func start() {
         guard updatable else {
             menuItem.isHidden = true
+            checkNowItem.isHidden = true
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.firstCheckDelaySeconds) { [weak self] in self?.check() }
@@ -89,8 +94,18 @@ final class Updater: NSObject {
         return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
     }
 
-    private func check() {
-        guard state.beginCheck() else { return }
+    private func check(requested: Bool = false) {
+        switch state.beginCheck(requested: requested) {
+        case .started:
+            break
+        case .running, .off:
+            return
+        case .appWaits:
+            if requested {
+                tell("A new Maxwell is ready", "It installs as soon as the call ends.")
+            }
+            return
+        }
         var request = URLRequest(url: Release.latestURL)
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
@@ -105,13 +120,17 @@ final class Updater: NSObject {
             }
             switch outcome {
             case .success(nil):
-                DispatchQueue.main.async { self.state.endCheck() }
+                DispatchQueue.main.async {
+                    if self.state.endCheck() {
+                        self.tell("Maxwell is up to date", "\(AboutWindow.versionText) is the newest.")
+                    }
+                }
             case .success(let release?):
                 log("Release \(release.version) (\(release.commit.prefix(7))) is published; this is \(self.runningCommit). Downloading it.")
                 self.download(release)
             case .failure(let error):
                 log("Could not learn of a newer Maxwell: \(error)")
-                DispatchQueue.main.async { self.state.endCheck() }
+                DispatchQueue.main.async { self.endFailedCheck(error) }
             }
         }.resume()
     }
@@ -130,7 +149,7 @@ final class Updater: NSObject {
                 self.queue.async { self.stage(release, imageURL: imageURL, workURL: workURL) }
             } catch {
                 log("Could not download Maxwell \(release.commit.prefix(7)): \(error)")
-                DispatchQueue.main.async { self.state.endCheck() }
+                DispatchQueue.main.async { self.endFailedCheck(error) }
             }
         }.resume()
     }
@@ -140,10 +159,14 @@ final class Updater: NSObject {
             let appURL = try Self.checkedApp(release, imageURL: imageURL, workURL: workURL)
             log("Maxwell \(release.commit.prefix(7)) is checked and ready.")
             DispatchQueue.main.async {
+                let requested = self.state.requested
                 guard self.state.endCheck(staging: appURL) else {
                     log("Updates were turned off meanwhile: Maxwell \(release.commit.prefix(7)) is not installed.")
                     Self.deleteWorkFolder(of: appURL)
                     return
+                }
+                if requested && self.callInProgress {
+                    self.tell("Maxwell \(release.version) is ready", "It installs as soon as the call ends.")
                 }
                 self.installStagedApp()
             }
@@ -151,7 +174,7 @@ final class Updater: NSObject {
             log("Will not update to Maxwell \(release.commit.prefix(7)): \(error)")
             // A file it found wrong is never kept.
             Self.deleteWorkFolder(of: imageURL)
-            DispatchQueue.main.async { self.state.endCheck() }
+            DispatchQueue.main.async { self.endFailedCheck(error) }
         }
     }
 
@@ -273,6 +296,25 @@ final class Updater: NSObject {
         process.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$2\"",
                              "sh", String(ProcessInfo.processInfo.processIdentifier), appURL.path]
         try process.run()
+    }
+
+    private func endFailedCheck(_ error: Error) {
+        if state.endCheck() {
+            tell("Maxwell could not check for updates", "\(error)")
+        }
+    }
+
+    /// Tells the owner the result of a check they asked for, in front of whatever app they are in.
+    private func tell(_ title: String, _ detail: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    @objc private func checkNow() {
+        check(requested: true)
     }
 
     @objc private func toggleAutomatic() {
