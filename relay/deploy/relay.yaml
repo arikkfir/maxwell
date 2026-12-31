@@ -54,7 +54,7 @@ spec:
                   key: url
             # Client "Maxwell relay" of project arikkfir, which isn't secret.
             - name: MAXWELL_RELAY_GOOGLE_CLIENT_ID
-              value: ""
+              value: 8909046976-4jfr261l7n7dr8uk86bpb30b7oh1obot.apps.googleusercontent.com
             - name: MAXWELL_RELAY_GOOGLE_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
