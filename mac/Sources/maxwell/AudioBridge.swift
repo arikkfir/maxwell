@@ -10,8 +10,9 @@ struct AudioBridgeError: Error, CustomStringConvertible {
 
 /// AudioBridge is one call's audio on the Mac: it plays the far end's frames on the speakers
 /// and turns the microphone into frames for the call. It runs the microphone through WebRTC's
-/// echo canceller, so the far end does not hear itself echoed from the speakers. main creates one
-/// per call, which keeps the microphone off between calls.
+/// echo canceller, so the far end does not hear itself echoed from the speakers, then through
+/// Apple's voice isolation, so it does not hear the owner's room. main creates one per call,
+/// which keeps the microphone off between calls.
 final class AudioBridge {
     // Frames waiting to play are delay the far end's voice arrives with, so the queue is kept
     // short, yet long enough for the bursts that Wi-Fi delivers them in: 160 ms.
@@ -37,6 +38,8 @@ final class AudioBridge {
     private let captureQueue = DispatchQueue(label: "maxwell.capture")
     // Set before the engine starts, nil while echo cancelling is off.
     private var echoCanceller: EchoCanceller?
+    // Set before the engine starts, nil while the room is left in the owner's voice. Used on the capture queue.
+    private var voiceIsolator: VoiceIsolator?
     // Read and written on the capture queue.
     private var microphoneMuted = false
     private var sentFrameCount = 0
@@ -85,6 +88,13 @@ final class AudioBridge {
             throw AudioBridgeError(description: "WebRTC's echo canceller would not start")
         }
         self.echoCanceller = echoCanceller
+        // Runs a call with the room left in, to compare. A Mac that refuses the filter still gets its call.
+        if ProcessInfo.processInfo.environment["MAXWELL_VOICE_ISOLATION"] == "off" {
+            log("Voice isolation is off, as MAXWELL_VOICE_ISOLATION asks.")
+        } else {
+            voiceIsolator = VoiceIsolator(sampleRate: Int(wireFormat.sampleRate), frameSampleCount: frameByteCount / 2)
+            log(voiceIsolator == nil ? "macOS refused voice isolation: the far end hears the room." : "Voice isolation is on.")
+        }
         try startEngine()
     }
 
@@ -268,7 +278,9 @@ final class AudioBridge {
         }
         // Every frame goes through the canceller, muted or not: one it missed would leave what it
         // learned out of step with what the speakers played, and the echo would return at each unmute.
-        let sentSamples = echoCanceller.cancel(microphoneSamples, measured: !microphoneMuted).map { $0.littleEndian }
+        let echolessSamples = echoCanceller.cancel(microphoneSamples, measured: !microphoneMuted)
+        // The voice of a moment ago must not come out at the unmute, so this hears the muted frames too.
+        let sentSamples = isolateVoice(echolessSamples).map { $0.littleEndian }
         onUplinkFrame(microphoneMuted ? Data(count: frame.count) : sentSamples.withUnsafeBufferPointer { Data(buffer: $0) })
         sentFrameCount += 1
         // How much of the far end goes back into the call, every five seconds of it.
@@ -278,5 +290,16 @@ final class AudioBridge {
                 log(report)
             }
         }
+    }
+
+    // A filter that fails once is left out of the rest of the call, so the voice never jumps between the two.
+    private func isolateVoice(_ samples: [Int16]) -> [Int16] {
+        guard let voiceIsolator else { return samples }
+        guard let voiceSamples = voiceIsolator.isolate(samples) else {
+            log("Voice isolation failed: the far end hears the room for the rest of the call.")
+            self.voiceIsolator = nil
+            return samples
+        }
+        return voiceSamples
     }
 }
