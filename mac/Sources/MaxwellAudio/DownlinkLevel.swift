@@ -91,7 +91,7 @@ public struct DownlinkLevel: CustomStringConvertible {
         frame.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(max(frame.count, 1))
     }
 
-    private static func decibels(energy: Double) -> Double {
+    static func decibels(energy: Double) -> Double {
         10 * log10(max(energy, 1) / (32768 * 32768))
     }
 }

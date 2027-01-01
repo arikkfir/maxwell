@@ -48,6 +48,7 @@ final class AudioBridge {
     private var downlinkNoiseMeter: NoiseMeter
     // The downlink frames that found nothing left to play: a gap in the far end's voice.
     private var gapCount = 0
+    private var firstFramePlayed = false
     // Used on the capture queue.
     private var microphoneNoiseMeter: NoiseMeter
     private var uplinkNoiseMeter: NoiseMeter
@@ -209,7 +210,9 @@ final class AudioBridge {
         queuedBufferCountSum += queuedBufferCount
         playedFrameCount += 1
         droppedFrameCount += queueFull ? 1 : 0
-        gapCount += queuedBufferCount == 0 ? 1 : 0
+        // Nothing waits before the call's first frame either, which is no gap.
+        gapCount += queuedBufferCount == 0 && firstFramePlayed ? 1 : 0
+        firstFramePlayed = true
         if !queueFull {
             queuedBufferCount += 1
         }
@@ -256,8 +259,8 @@ final class AudioBridge {
         }
     }
 
-    // Runs on the capture queue. The speakers and the microphone run on one clock, whose samples
-    // follow on from each other: a jump is sound that the Mac's audio devices lost.
+    // Runs on the capture queue. The microphone's samples follow on from each other: a jump is sound
+    // that it lost. The speakers have no such count here.
     private func noteSampleTime(_ sampleTime: Double?, sampleCount: Int) {
         if let sampleTime, let nextSampleTime, abs(sampleTime - nextSampleTime) >= 1 {
             microphoneSkipCount += 1
@@ -306,14 +309,11 @@ final class AudioBridge {
 
     // Runs on the capture queue: takes the echo out of one frame and sends it.
     private func sendUplinkFrame(_ frame: Data) {
-        guard let echoCanceller, let uplinkVoice else {
-            onUplinkFrame(frame)
-            return
-        }
         let microphoneSamples = frame.withUnsafeBytes { bytes in
             bytes.bindMemory(to: Int16.self).map { Int16(littleEndian: $0) }
         }
-        let sentSamples = uplinkVoice.sentFrame(for: microphoneSamples, muted: microphoneMuted)
+        // Without echo cancelling the frame is sent as it is: capture silenced it already while muted.
+        let sentSamples = uplinkVoice?.sentFrame(for: microphoneSamples, muted: microphoneMuted) ?? microphoneSamples
         onUplinkFrame(sentSamples.map { $0.littleEndian }.withUnsafeBufferPointer { Data(buffer: $0) })
         microphoneNoiseMeter.add(microphoneSamples)
         uplinkNoiseMeter.add(sentSamples)
@@ -321,10 +321,10 @@ final class AudioBridge {
         // How much of the far end goes back into the call, every five seconds of it.
         if sentFrameCount == Self.reportedFrameCount {
             sentFrameCount = 0
-            if let report = echoCanceller.report() {
+            if let report = echoCanceller?.report() {
                 log(report)
             }
-            if let report = uplinkVoice.isolationReport() {
+            if let report = uplinkVoice?.isolationReport() {
                 log(report)
             }
             if let report = microphoneNoiseMeter.report() {
@@ -333,7 +333,7 @@ final class AudioBridge {
             if let report = uplinkNoiseMeter.report() {
                 log(report)
             }
-            log("The Mac's audio devices skipped \(microphoneSkipCount) times.")
+            log("The microphone skipped \(microphoneSkipCount) times.")
             microphoneSkipCount = 0
             log(CallReport.wifiDescription())
         }

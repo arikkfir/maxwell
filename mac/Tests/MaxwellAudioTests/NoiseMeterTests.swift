@@ -38,6 +38,15 @@ final class NoiseMeterTests: XCTestCase {
         XCTAssertTrue(report!.hasSuffix("0 of 0 frames with sound were noise."), report!)
     }
 
+    func testAHumBelowTheBandsIsNoSound() {
+        var meter = NoiseMeter(soundName: "of the microphone", frameSampleCount: frameSampleCount)
+        // A microphone's constant offset, and mains hum.
+        meter.add([Int16](repeating: 3000, count: frameSampleCount))
+        meter.add((0..<frameSampleCount).map { Int16(3000 * sin(2 * .pi * 50 * Double($0) / 16000)) })
+        let report = meter.report()
+        XCTAssertTrue(report!.hasSuffix("0 of 0 frames with sound were noise."), report!)
+    }
+
     func testAReportStartsOver() {
         var meter = NoiseMeter(soundName: "from the Pixel", frameSampleCount: frameSampleCount)
         XCTAssertNil(meter.report())
