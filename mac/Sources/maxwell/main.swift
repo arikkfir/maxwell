@@ -335,6 +335,12 @@ private final class Session {
         link?.sendMoveCall(toMac: toMac)
     }
 
+    /// Keeps the audio of the incoming call that rings or goes on on the phone.
+    func leaveCallToPhone() {
+        log("The incoming call is left to the phone.")
+        link?.sendMoveCall(toMac: false)
+    }
+
     func silenceRinger() {
         log("The Mac rings with its owner at hand: asking the phone to ring in silence.")
         link?.sendSilenceRinger()
@@ -521,6 +527,10 @@ private final class Phone {
         session?.moveCall(toMac: toMac)
     }
 
+    func leaveCallToPhone() {
+        session?.leaveCallToPhone()
+    }
+
     func silenceRinger() {
         session?.silenceRinger()
     }
@@ -664,12 +674,17 @@ private func run() throws {
         menu.insertItem(updater.checkNowItem, at: menu.index(of: updater.menuItem) + 1)
     }
     updater.start()
+    menuBar.addSetting(menuBar.incomingCallsItem)
+    menuBar.onCallLeftToPhone = {
+        mediaPause.callInProgress = false
+        queue.async { phone.leaveCallToPhone() }
+    }
     phone.onCallState = { callState, ringingNumber in
         DispatchQueue.main.async {
             callReport.note(callState, ringingNumber: ringingNumber)
             // The menu bar next: it asks how long ago the owner touched the Mac, before a key is pressed for the call.
-            menuBar.show(callState, ringingNumber: ringingNumber)
-            mediaPause.callInProgress = callState != .idle
+            menuBar.note(callState, ringingNumber: ringingNumber)
+            mediaPause.callInProgress = callState != .idle && !menuBar.callLeftToPhone
             updater.callInProgress = callState != .idle
             dialWindow.phoneHasCall = callState != .idle
             if callHistoryWindow.phoneHasCall && callState == .idle {
@@ -686,7 +701,13 @@ private func run() throws {
     }
     onDialled = { number in menuBar.noteDialled(number) }
     phone.onCallOnMac = { callOnMac in
-        DispatchQueue.main.async { menuBar.callOnMac = callOnMac }
+        DispatchQueue.main.async {
+            menuBar.callOnMac = callOnMac
+            // A call that was left to the phone paused nothing until its owner brought it over.
+            if callOnMac {
+                mediaPause.callInProgress = true
+            }
+        }
     }
     phone.onAudioStartFailed = {
         DispatchQueue.main.async { menuBar.noteAudioStartFailed() }

@@ -66,6 +66,16 @@ final class MenuBar: NSObject {
     private var searchStoppedTitle = ""
     private static let aboutTitle = "About Maxwell"
     private var settingsSeparatorAdded = false
+    private static let incomingCallsTakenKey = "takesIncomingCalls"
+    /// The switch that leaves incoming calls to the phone. The menu shows it with the other settings.
+    let incomingCallsItem = NSMenuItem(title: "Take Incoming Calls on This Mac", action: #selector(toggleIncomingCallsTaken), keyEquivalent: "")
+    // On until the owner turns it off, and kept between runs.
+    private var callsLeftToPhone = CallsLeftToPhone(
+        incomingCallsTaken: UserDefaults.standard.object(forKey: MenuBar.incomingCallsTakenKey) as? Bool ?? true)
+    /// Called on the main thread when the phone must keep the incoming call that rings or goes on.
+    var onCallLeftToPhone: () -> Void = {}
+    /// Whether the call that rings or goes on is the phone's alone, so that nothing on the Mac gives way to it.
+    var callLeftToPhone: Bool { callsLeftToPhone.callLeft }
     private var callState = Wire.CallState.idle
     private var ringingNumber = ""
 
@@ -134,6 +144,8 @@ final class MenuBar: NSObject {
         stateItem.isEnabled = false
         callHistoryItem.submenu = NSMenu()
         callHistoryItem.submenu?.autoenablesItems = false
+        incomingCallsItem.target = self
+        incomingCallsItem.state = callsLeftToPhone.incomingCallsTaken ? .on : .off
         menu.delegate = self
         statusItem.menu = menu
         show(.idle, ringingNumber: "")
@@ -162,6 +174,7 @@ final class MenuBar: NSObject {
     func showPhone(connected: Bool) {
         phoneConnected = connected
         searchStoppedTitle = ""
+        callsLeftToPhone.noteDisconnected()
         callOnMac = false
         phoneCalls = []
         show(.idle, ringingNumber: "")
@@ -176,6 +189,14 @@ final class MenuBar: NSObject {
         show(.idle, ringingNumber: "")
     }
 
+    /// Takes a call state that the phone reported, and shows it. Call it on the main thread.
+    func note(_ callState: Wire.CallState, ringingNumber: String) {
+        if callsLeftToPhone.note(callState) {
+            onCallLeftToPhone()
+        }
+        show(callState, ringingNumber: ringingNumber)
+    }
+
     /// Shows the phone's call state, and who rings: the contact with that number, the number, or
     /// an unknown caller when it is empty. Call it on the main thread.
     func show(_ callState: Wire.CallState, ringingNumber: String) {
@@ -185,7 +206,7 @@ final class MenuBar: NSObject {
             && (phoneCalls.isEmpty ? self.callState == .active || ringsDuringCall : phoneCalls.contains(where: { $0.state != .ringing }))
         self.callState = callState
         self.ringingNumber = ringingNumber
-        missedCallWatch.note(callState, ringingNumber: ringingNumber, handledOnMac: ringRequestSent, at: Date())
+        missedCallWatch.note(callState, ringingNumber: ringingNumber, handledOnMac: ringRequestSent || callLeftToPhone, at: Date())
         let knownCaller = contactBook.name(forNumber: ringingNumber) ?? ringingNumber
         let caller = knownCaller.isEmpty ? "Unknown caller" : knownCaller
         switch callState {
@@ -193,10 +214,10 @@ final class MenuBar: NSObject {
             statusItem.button?.title = missedCall == nil ? "☎︎" : "☎︎ Missed call"
             stateItem.title = phoneConnected ? "No call" : searchStoppedTitle.isEmpty ? "Looking for the Pixel…" : searchStoppedTitle
         case .ringing:
-            statusItem.button?.title = "☎︎ Ringing"
-            stateItem.title = "\(caller) is calling"
+            statusItem.button?.title = callLeftToPhone ? "☎︎" : "☎︎ Ringing"
+            stateItem.title = callLeftToPhone ? "\(caller) is calling the Pixel" : "\(caller) is calling"
         case .active:
-            statusItem.button?.title = "☎︎ On a call"
+            statusItem.button?.title = callLeftToPhone ? "☎︎" : "☎︎ On a call"
             stateItem.title = callOnMac ? "On a call" : "On a call, on the Pixel"
         }
         if callState != .ringing {
@@ -205,8 +226,8 @@ final class MenuBar: NSObject {
         if callState == .idle {
             pendingCallRequest = nil
         }
-        answerItem.isEnabled = callState == .ringing && !ringRequestSent && !ringsDuringCall
-        endCallItem.isEnabled = callState != .idle && !ringRequestSent
+        answerItem.isEnabled = callState == .ringing && !ringRequestSent && !ringsDuringCall && !callLeftToPhone
+        endCallItem.isEnabled = callState != .idle && !ringRequestSent && !(callState == .ringing && callLeftToPhone)
         endCallItem.title = callState == .ringing && !ringsDuringCall ? "Decline" : "Hang up"
         moveCallItem.isEnabled = callState == .active
         moveCallItem.title = callState == .active && !callOnMac ? "Move to Mac" : "Move to Pixel"
@@ -214,7 +235,7 @@ final class MenuBar: NSObject {
         showInstalledAppState()
         ringPanel?.close()
         // A banner whose request was sent stays, showing the request on its way, until the phone stops ringing.
-        ringPanel = callState == .ringing ? makeRingPanel(caller: caller) : nil
+        ringPanel = callState == .ringing && !callLeftToPhone ? makeRingPanel(caller: caller) : nil
         if ringsDuringCall, let ringPanel {
             // Under the call's banner, which keeps its place and its buttons.
             callBanner.showBelow(ringPanel)
@@ -223,7 +244,7 @@ final class MenuBar: NSObject {
         ringPanel?.orderFrontRegardless()
         // A second call does not ring over the call in progress, and the Pixel only beeps for it.
         ringSound.ringing = ringPanel != nil && !ringsDuringCall && !ringRequestSent
-        if callState != .ringing {
+        if callState != .ringing || callLeftToPhone {
             ringPlaceDecided = false
         } else if !ringPlaceDecided && ringsDuringCall {
             ringPlaceDecided = true
@@ -260,6 +281,8 @@ final class MenuBar: NSObject {
             if !ringsDuringCall {
                 callBanner.hide()
             }
+        case .active where callLeftToPhone:
+            callBanner.hide()
         case .active:
             // With two calls the banner is about the one that is not held. A merged call is one call.
             let frontCall = phoneCalls.first(where: { $0.state == .active || $0.state == .dialling })
@@ -470,7 +493,21 @@ final class MenuBar: NSObject {
         show(callState, ringingNumber: ringingNumber)
     }
 
+    @objc private func toggleIncomingCallsTaken() {
+        let incomingCallsTaken = !callsLeftToPhone.incomingCallsTaken
+        UserDefaults.standard.set(incomingCallsTaken, forKey: Self.incomingCallsTakenKey)
+        incomingCallsItem.state = incomingCallsTaken ? .on : .off
+        log(incomingCallsTaken ? "Incoming calls come to the Mac." : "Incoming calls are left to the phone.")
+        if callsLeftToPhone.setIncomingCallsTaken(incomingCallsTaken) {
+            onCallLeftToPhone()
+        }
+        show(callState, ringingNumber: ringingNumber)
+    }
+
     @objc private func moveCall() {
+        if !callOnMac {
+            callsLeftToPhone.noteMovedToMac()
+        }
         onMoveCall(!callOnMac)
     }
 

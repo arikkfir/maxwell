@@ -339,6 +339,10 @@ flowchart TD
 - **The Mac's ring**: `RingSound` plays a system sound through the selected output every two seconds while the ringing banner shows, and stops with it.
 - **The Pixel's ring**: `maxwell` sends `silence ringer` once for each ringing call, and the agent asks telecom to silence the ringer, as the volume key does when the phone rings. Only that call's ring and vibration stop: the ringer volume and Do Not Disturb are untouched, and the next call rings as usual.
 - **Away from the Mac**: when no key, pointer or scroll has reached the Mac for five minutes, `maxwell` does not ask, so a phone in a pocket still rings. The Mac rings either way.
+- **Left to the Pixel**: "Take Incoming Calls on This Mac" in the menu, on by default, turns all of this off ([KFIRS-1153](https://cobranch.app/kfirs/issues/KFIRS-1153)). An incoming call then rings on the Pixel as if Maxwell weren't there. The Mac shows no banner or missed call notice, pauses nothing, and doesn't silence the Pixel.
+  - Once answered, the call stays on the Pixel: `maxwell` sends `move call` with 0 as the phone rings, which the agent keeps for the whole call. "Move to Mac" still brings it over, and from then on it is a call like any other.
+  - `CallsLeftToPhone` decides it for each call as it starts to ring, so a dialled call, and a second call that rings during it, work as before. A call left to the Pixel stays so when the connection drops and returns. The agent may then hold its audio for a moment, until `maxwell` says again that the phone keeps it.
+  - Turned off while a call rings, the switch also takes that ring off the Mac. The Pixel stays silent for that call if it was already silenced, since Android can't undo that. Turned on, it holds from the next call.
 
 ## Design of slice 9
 
