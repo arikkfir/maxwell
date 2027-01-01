@@ -45,6 +45,15 @@ final class AudioBridge {
     private var sentFrameCount = 0
     // Used by play alone, which the agent link calls on one queue.
     private var downlinkLevel = DownlinkLevel()
+    private var downlinkNoiseMeter: NoiseMeter
+    // The downlink frames that found nothing left to play: a gap in the far end's voice.
+    private var gapCount = 0
+    private var firstFramePlayed = false
+    // Used on the capture queue.
+    private var microphoneNoiseMeter: NoiseMeter
+    private var uplinkNoiseMeter: NoiseMeter
+    private var nextSampleTime: Double?
+    private var microphoneSkipCount = 0
 
     init(sampleRate: Double, frameMillis: Int, onUplinkFrame: @escaping (Data) -> Void) throws {
         guard let wireFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: true),
@@ -56,6 +65,9 @@ final class AudioBridge {
         self.frameByteCount = Int(sampleRate) * frameMillis / 1000 * 2
         self.frameMillis = frameMillis
         self.onUplinkFrame = onUplinkFrame
+        downlinkNoiseMeter = NoiseMeter(soundName: "from the Pixel", frameSampleCount: frameByteCount / 2)
+        microphoneNoiseMeter = NoiseMeter(soundName: "of the microphone", frameSampleCount: frameByteCount / 2)
+        uplinkNoiseMeter = NoiseMeter(soundName: "sent into the call", frameSampleCount: frameByteCount / 2)
     }
 
     /// The names of the Mac's default output and input devices, for the log line of a start that failed.
@@ -116,13 +128,17 @@ final class AudioBridge {
         // A sink node, not a tap: a tap hands the microphone over 100 ms at a time, which the far
         // end hears as delay. The sink gets each few milliseconds as the hardware delivers them.
         let sampleStride = microphoneFormat.isInterleaved ? Int(microphoneFormat.channelCount) : 1
-        let sinkNode = AVAudioSinkNode { [weak self] _, frameCount, audioBufferList in
+        let sinkNode = AVAudioSinkNode { [weak self] timestamp, frameCount, audioBufferList in
             // The first channel is the voice.
             guard let self, let samples = audioBufferList.pointee.mBuffers.mData?.assumingMemoryBound(to: Float.self) else {
                 return noErr
             }
             let voiceSamples = (0..<Int(frameCount)).map { samples[$0 * sampleStride] }
-            self.captureQueue.async { self.capture(voiceSamples, format: voiceFormat) }
+            let sampleTime = timestamp.pointee.mFlags.contains(.sampleTimeValid) ? timestamp.pointee.mSampleTime : nil
+            self.captureQueue.async {
+                self.noteSampleTime(sampleTime, sampleCount: voiceSamples.count)
+                self.capture(voiceSamples, format: voiceFormat)
+            }
             return noErr
         }
         engine.attach(sinkNode)
@@ -194,17 +210,21 @@ final class AudioBridge {
         queuedBufferCountSum += queuedBufferCount
         playedFrameCount += 1
         droppedFrameCount += queueFull ? 1 : 0
+        // Nothing waits before the call's first frame either, which is no gap.
+        gapCount += queuedBufferCount == 0 && firstFramePlayed ? 1 : 0
+        firstFramePlayed = true
         if !queueFull {
             queuedBufferCount += 1
         }
         // What the delay of the far end's voice is made of, every five seconds of a call.
         let report = playedFrameCount == Self.reportedFrameCount
-            ? "Downlink, last \(playedFrameCount) frames: \(droppedFrameCount) dropped, \(queuedBufferCountSum * frameMillis / playedFrameCount) ms waited to play on average."
+            ? "Downlink, last \(playedFrameCount) frames: \(droppedFrameCount) dropped, \(queuedBufferCountSum * frameMillis / playedFrameCount) ms waited to play on average, \(gapCount) came after the speakers ran out."
             : nil
         if report != nil {
             playedFrameCount = 0
             droppedFrameCount = 0
             queuedBufferCountSum = 0
+            gapCount = 0
         }
         lock.unlock()
         if let report {
@@ -212,14 +232,19 @@ final class AudioBridge {
             if let levelReport = downlinkLevel.report() {
                 log(levelReport)
             }
+            if let noiseReport = downlinkNoiseMeter.report() {
+                log(noiseReport)
+            }
         }
+        let receivedSamples = frame.withUnsafeBytes { bytes in
+            bytes.bindMemory(to: Int16.self).map { Int16(littleEndian: $0) }
+        }
+        downlinkNoiseMeter.add(receivedSamples)
         if queueFull {
             return
         }
         // The canceller must learn what the speakers play, so the level is set first.
-        let wireSamples = downlinkLevel.apply(frame.withUnsafeBytes { bytes in
-            bytes.bindMemory(to: Int16.self).map { Int16(littleEndian: $0) }
-        })
+        let wireSamples = downlinkLevel.apply(receivedSamples)
         for index in 0..<sampleCount {
             samples[index] = Float(wireSamples[index]) / 32768
         }
@@ -232,6 +257,15 @@ final class AudioBridge {
             self.queuedBufferCount -= 1
             self.lock.unlock()
         }
+    }
+
+    // Runs on the capture queue. The microphone's samples follow on from each other: a jump is sound
+    // that it lost. The speakers have no such count here.
+    private func noteSampleTime(_ sampleTime: Double?, sampleCount: Int) {
+        if let sampleTime, let nextSampleTime, abs(sampleTime - nextSampleTime) >= 1 {
+            microphoneSkipCount += 1
+        }
+        nextSampleTime = sampleTime.map { $0 + Double(sampleCount) }
     }
 
     // Runs on the capture queue, one call for each delivery of the microphone.
@@ -275,25 +309,32 @@ final class AudioBridge {
 
     // Runs on the capture queue: takes the echo out of one frame and sends it.
     private func sendUplinkFrame(_ frame: Data) {
-        guard let echoCanceller, let uplinkVoice else {
-            onUplinkFrame(frame)
-            return
-        }
         let microphoneSamples = frame.withUnsafeBytes { bytes in
             bytes.bindMemory(to: Int16.self).map { Int16(littleEndian: $0) }
         }
-        let sentSamples = uplinkVoice.sentFrame(for: microphoneSamples, muted: microphoneMuted).map { $0.littleEndian }
-        onUplinkFrame(sentSamples.withUnsafeBufferPointer { Data(buffer: $0) })
+        // Without echo cancelling the frame is sent as it is: capture silenced it already while muted.
+        let sentSamples = uplinkVoice?.sentFrame(for: microphoneSamples, muted: microphoneMuted) ?? microphoneSamples
+        onUplinkFrame(sentSamples.map { $0.littleEndian }.withUnsafeBufferPointer { Data(buffer: $0) })
+        microphoneNoiseMeter.add(microphoneSamples)
+        uplinkNoiseMeter.add(sentSamples)
         sentFrameCount += 1
         // How much of the far end goes back into the call, every five seconds of it.
         if sentFrameCount == Self.reportedFrameCount {
             sentFrameCount = 0
-            if let report = echoCanceller.report() {
+            if let report = echoCanceller?.report() {
                 log(report)
             }
-            if let report = uplinkVoice.isolationReport() {
+            if let report = uplinkVoice?.isolationReport() {
                 log(report)
             }
+            if let report = microphoneNoiseMeter.report() {
+                log(report)
+            }
+            if let report = uplinkNoiseMeter.report() {
+                log(report)
+            }
+            log("The microphone skipped \(microphoneSkipCount) times.")
+            microphoneSkipCount = 0
             log(CallReport.wifiDescription())
         }
     }
