@@ -51,10 +51,10 @@ jobs:
                 echo "gofmt would change: $unformatted_paths" >&2
                 exit 1
               fi
-              sh ../ci/go-mod-download.sh
+              sh ../ci/retry.sh go mod download
               go vet ./...
               go test -race ./...
-              go generate ./...
+              sh ../ci/retry.sh go generate ./...
               if [ -n "$(git status --porcelain)" ]; then
                 echo "go generate changed these files, run it and commit them:" >&2
                 git status --short >&2
@@ -112,9 +112,9 @@ jobs:
             - sh
             - -euc
             - |
-              sh ../ci/go-mod-download.sh
+              sh ../ci/retry.sh go mod download
               go test -race ./...
-              go generate ./...
+              sh ../ci/retry.sh go generate ./...
               if [ -n "$(git status --porcelain)" ]; then
                 echo "go generate changed these files, run it and commit them:" >&2
                 git status --short >&2
@@ -134,7 +134,7 @@ jobs:
         - name: lint
           image: docker.io/golangci/golangci-lint:v2.15.0@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481
           workingDir: /workspace/relay
-          command: [sh, -ec, "sh ../ci/go-mod-download.sh && exec golangci-lint run ./..."]
+          command: [sh, -ec, "sh ../ci/retry.sh go mod download && exec golangci-lint run ./..."]
           env:
             - {name: HOME, value: /tmp}
             - {name: GOPATH, value: /tmp/go}

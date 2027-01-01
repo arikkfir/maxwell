@@ -6,9 +6,9 @@ ARG VERSION=dev
 ENV CGO_ENABLED=0
 COPY messages/go.mod messages/go.sum /source/messages/
 COPY relay/go.mod relay/go.sum /source/relay/
-COPY ci/go-mod-download.sh /source/ci/
+COPY ci/retry.sh /source/ci/
 WORKDIR /source/relay
-RUN sh ../ci/go-mod-download.sh
+RUN sh ../ci/retry.sh go mod download
 COPY messages/agenttools /source/messages/agenttools
 COPY messages/tunnelauth /source/messages/tunnelauth
 COPY relay /source/relay
