@@ -133,7 +133,7 @@ final class AudioBridge {
                 return noErr
             }
             let voiceSamples = (0..<Int(frameCount)).map { samples[$0 * sampleStride] }
-            let sampleTime = timestamp.pointee.mSampleTime
+            let sampleTime = timestamp.pointee.mFlags.contains(.sampleTimeValid) ? timestamp.pointee.mSampleTime : nil
             self.captureQueue.async {
                 self.noteSampleTime(sampleTime, sampleCount: voiceSamples.count)
                 self.capture(voiceSamples, format: voiceFormat)
@@ -258,11 +258,11 @@ final class AudioBridge {
 
     // Runs on the capture queue. The speakers and the microphone run on one clock, whose samples
     // follow on from each other: a jump is sound that the Mac's audio devices lost.
-    private func noteSampleTime(_ sampleTime: Double, sampleCount: Int) {
-        if let nextSampleTime, abs(sampleTime - nextSampleTime) >= 1 {
+    private func noteSampleTime(_ sampleTime: Double?, sampleCount: Int) {
+        if let sampleTime, let nextSampleTime, abs(sampleTime - nextSampleTime) >= 1 {
             microphoneSkipCount += 1
         }
-        nextSampleTime = sampleTime + Double(sampleCount)
+        nextSampleTime = sampleTime.map { $0 + Double(sampleCount) }
     }
 
     // Runs on the capture queue, one call for each delivery of the microphone.

@@ -704,7 +704,7 @@ private func run() throws {
         DispatchQueue.main.async {
             menuBar.callOnMac = callOnMac
             // A call that was left to the phone paused nothing until its owner brought it over.
-            if callOnMac {
+            if callOnMac && !menuBar.callLeftToPhone {
                 mediaPause.callInProgress = true
             }
         }
