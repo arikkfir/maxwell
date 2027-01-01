@@ -9,7 +9,7 @@ was tested on a Pixel 11 Pro XL with Android 17 and a MacBook Pro with macOS 27.
 messages are new and still being tested, and notifications are new and not yet tested. To build it yourself, see
 [Building from source](#building-from-source).
 
-The plan, and what works so far: [docs/maxwell/designs/plan.mdx](docs/maxwell/designs/plan.mdx). What comes next, in order: [docs/maxwell/roadmap.mdx](docs/maxwell/roadmap.mdx).
+The plan, and what works so far: [docs/maxwell/designs/plan.mdx](docs/maxwell/designs/plan.mdx). What is planned: [the issues](https://cobranch.app/kfirs/maxwell/issues).
 
 ## Hard rule
 
