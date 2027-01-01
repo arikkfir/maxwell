@@ -84,6 +84,7 @@ final class MenuBar: NSObject {
         didSet {
             if callOnMac != oldValue {
                 if callOnMac {
+                    callsLeftToPhone.noteOnMac()
                     dismissAudioStartFailure()
                 }
                 show(callState, ringingNumber: ringingNumber)
@@ -506,7 +507,7 @@ final class MenuBar: NSObject {
 
     @objc private func moveCall() {
         if !callOnMac {
-            callsLeftToPhone.noteMovedToMac()
+            callsLeftToPhone.noteMoveAsked()
         }
         onMoveCall(!callOnMac)
     }

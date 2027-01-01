@@ -22,6 +22,7 @@ final class CallsLeftToPhoneTests: XCTestCase {
 
     func testADialledCallIsTaken() {
         var calls = CallsLeftToPhone(incomingCallsTaken: false)
+        XCTAssertFalse(calls.note(.idle))
         XCTAssertFalse(calls.note(.active))
         XCTAssertFalse(calls.callLeft)
         // A second call, which rings during it, belongs with it.
@@ -33,9 +34,38 @@ final class CallsLeftToPhoneTests: XCTestCase {
         var calls = CallsLeftToPhone(incomingCallsTaken: false)
         _ = calls.note(.ringing)
         _ = calls.note(.active)
-        calls.noteMovedToMac()
+        calls.noteMoveAsked()
+        XCTAssertTrue(calls.callLeft)
+        calls.noteOnMac()
         XCTAssertFalse(calls.callLeft)
         XCTAssertFalse(calls.note(.ringing))
+        XCTAssertFalse(calls.callLeft)
+    }
+
+    func testAMoveThatFailedLeavesTheCallToThePhone() {
+        var calls = CallsLeftToPhone(incomingCallsTaken: false)
+        _ = calls.note(.ringing)
+        _ = calls.note(.active)
+        calls.noteMoveAsked()
+        calls.noteDisconnected()
+        XCTAssertTrue(calls.note(.active))
+        // The agent held the audio for a moment, unasked.
+        calls.noteOnMac()
+        XCTAssertTrue(calls.callLeft)
+    }
+
+    func testACallWhoseRingTheMacMissedIsLeft() {
+        var calls = CallsLeftToPhone(incomingCallsTaken: false)
+        XCTAssertTrue(calls.note(.active))
+        XCTAssertTrue(calls.callLeft)
+    }
+
+    func testADialledCallStaysTakenOverALostConnection() {
+        var calls = CallsLeftToPhone(incomingCallsTaken: false)
+        _ = calls.note(.idle)
+        _ = calls.note(.active)
+        calls.noteDisconnected()
+        XCTAssertFalse(calls.note(.active))
         XCTAssertFalse(calls.callLeft)
     }
 

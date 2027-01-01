@@ -7,8 +7,12 @@ public struct CallsLeftToPhone {
     public private(set) var incomingCallsTaken: Bool
     /// Whether the call that rings or goes on is the phone's alone.
     public private(set) var callLeft = false
-    private var callState = Wire.CallState.idle
+    // Whether it is known to belong on the Mac too, which a new connection must not undo.
+    private var callTaken = false
     private var ringsAlone = false
+    private var moveAsked = false
+    // The last state reported on this connection, nil before the first.
+    private var callState: Wire.CallState?
 
     public init(incomingCallsTaken: Bool) {
         self.incomingCallsTaken = incomingCallsTaken
@@ -18,40 +22,56 @@ public struct CallsLeftToPhone {
     public mutating func note(_ newCallState: Wire.CallState) -> Bool {
         let previousCallState = callState
         callState = newCallState
+        ringsAlone = newCallState == .ringing && (ringsAlone || previousCallState ?? .idle == .idle)
         switch newCallState {
         case .idle:
             callLeft = false
-            ringsAlone = false
+            callTaken = false
+            moveAsked = false
             return false
         case .ringing:
-            guard previousCallState == .idle else { return false }
-            ringsAlone = true
+            guard previousCallState ?? .idle == .idle else { return false }
             callLeft = !incomingCallsTaken
+            callTaken = incomingCallsTaken
             return callLeft
         case .active:
-            ringsAlone = false
-            // A call already left to the phone, first seen on a new connection: the phone's agent forgot it with the old one.
-            return callLeft && previousCallState == .idle
+            // A call in progress as the connection began may have rung unseen, and the phone's agent
+            // knows no call that an earlier connection left to the phone.
+            if previousCallState == nil && !callTaken && !incomingCallsTaken {
+                callLeft = true
+            }
+            callTaken = !callLeft
+            return callLeft && previousCallState == nil
         }
     }
 
-    /// The connection to the phone was lost, and with it what its calls do. A call left to the phone stays so.
+    /// The connection to the phone was lost, and with it what its calls do. A call stays where it was left.
     public mutating func noteDisconnected() {
-        callState = .idle
+        callState = nil
         ringsAlone = false
+        moveAsked = false
     }
 
-    /// The owner brings the call to the Mac.
-    public mutating func noteMovedToMac() {
+    /// The owner asked for the call on the Mac. It is left to the phone until its audio arrives, which may fail.
+    public mutating func noteMoveAsked() {
+        moveAsked = true
+    }
+
+    /// The call's audio is on the Mac.
+    public mutating func noteOnMac() {
+        guard moveAsked else { return }
+        moveAsked = false
         callLeft = false
+        callTaken = true
     }
 
-    /// Turns the switch, and says whether the phone must now be told to keep a call. Off, it takes the
-    /// call that rings off the Mac too. On, it holds from the next call.
+    /// Turns the switch, and says whether the phone must now be told to keep a call. Off, it takes a
+    /// call that rings alone off the Mac too. On, it holds from the next call.
     public mutating func setIncomingCallsTaken(_ taken: Bool) -> Bool {
         incomingCallsTaken = taken
         guard !taken, ringsAlone, !callLeft else { return false }
         callLeft = true
+        callTaken = false
         return true
     }
 }
